@@ -1,11 +1,11 @@
 // Koru Studio page tests: drives the real pages in a headless (no window) Chrome or Edge against a LOCAL koru-api.
-//   node studio/test/ui.mjs [--shots <folder>]
+//   node studio/test/ui.mjs [--shots <folder>] [--app]      --app: inside the Koru Studio Windows app, off-screen (the packed one if it's been built)
 // Starts its own throwaway database, server and browser profile, and stops only what it started.
 import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import http from 'node:http'; import { spawn, spawnSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
 import { serve } from '../serve.mjs';
 const STUDIO = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), API_ROOT = path.resolve(STUDIO, '../koru-api');
 const SHOTS = process.argv.includes('--shots') ? process.argv[process.argv.indexOf('--shots') + 1] : null;
-const API = 'http://127.0.0.1:8792', WEB = 'http://127.0.0.1:8793', CDP = 9351, KEY = 'local-test-login-key-0123456789abcdef0123';
+const API = 'http://127.0.0.1:8792', APP = process.argv.includes('--app'), WEB = APP ? 'korustudio://app' : 'http://127.0.0.1:8793', CDP = 9351, KEY = 'local-test-login-key-0123456789abcdef0123';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'koru-studio-ui-')), W = path.join(API_ROOT, 'node_modules/wrangler/bin/wrangler.js');
 const results = [], ok = (n, c, x = '') => { results.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'}  ${n}${c ? '' : '  ' + JSON.stringify(x)}`); };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -14,18 +14,24 @@ const kids = []; const stop = () => { for (const k of kids) if (k.pid) spawnSync
 const mg = spawnSync(process.execPath, [W, 'd1', 'migrations', 'apply', 'koru', '--local', '--persist-to', tmp], { cwd: API_ROOT, env: { ...process.env, CI: '1' }, encoding: 'utf8', windowsHide: true });
 if (mg.status !== 0) { console.log(mg.stdout, mg.stderr); process.exit(1); }
 kids.push(spawn(process.execPath, [W, 'dev', '--local', '--persist-to', tmp, '--port', '8792', '--inspector-port', '9242', '--ip', '127.0.0.1', '--var', 'ENVIRONMENT:dev', '--var', 'TEST_LOGIN_KEY:' + KEY, '--show-interactive-dev-session=false'], { cwd: API_ROOT, windowsHide: true, stdio: 'ignore' }));
-const web = serve(8793);
+const web = APP ? null : serve(8793);
 for (let i = 0; i < 120; i++) { if (await fetch(API + '/health').then(r => r.ok, () => false)) break; await sleep(500); }
-const exe = ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(f => fs.existsSync(f));
+const packed = path.join(STUDIO, 'dist/win-unpacked/Koru Studio.exe'), electron = path.join(STUDIO, '../node_modules/electron/dist/electron.exe');
+const exe = APP ? (fs.existsSync(packed) ? packed : electron) : ['C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe'].find(f => fs.existsSync(f));
+if (APP) console.log('In the app: ' + exe);
 if (!exe) { console.log('no Chrome or Edge'); stop(); process.exit(1); }
-kids.push(spawn(exe, ['--headless=new', '--disable-gpu', '--no-first-run', '--mute-audio', `--remote-debugging-port=${CDP}`, `--user-data-dir=${path.join(tmp, 'chrome')}`, 'about:blank'], { windowsHide: true, stdio: 'ignore' }));
+const env = { ...process.env, KORU_BG_TEST: '1' }; delete env.ELECTRON_RUN_AS_NODE;
+if (APP) kids.push(spawn(exe, [...(exe === packed ? [] : [STUDIO]), '--test-api=' + API, `--remote-debugging-port=${CDP}`, `--user-data-dir=${path.join(tmp, 'app')}`, '--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-features=CalculateNativeWinOcclusion'], { env, windowsHide: true, stdio: 'ignore' }));
+else kids.push(spawn(exe, ['--headless=new', '--disable-gpu', '--no-first-run', '--mute-audio', `--remote-debugging-port=${CDP}`, `--user-data-dir=${path.join(tmp, 'chrome')}`, 'about:blank'], { windowsHide: true, stdio: 'ignore' }));
 let page; for (let i = 0; i < 60 && !page; i++) { await sleep(500); page = await fetch(`http://127.0.0.1:${CDP}/json`).then(r => r.json()).then(l => l.find(t => t.type === 'page'), () => null); }
 const ws = new WebSocket(page.webSocketDebuggerUrl); await new Promise(r => { ws.onopen = r; });
 let id = 0; const wait = new Map(), errors = [];
 ws.onmessage = e => { const m = JSON.parse(e.data); if (m.id) { wait.get(m.id)?.(m); wait.delete(m.id); } else if (m.method === 'Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text); else if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && !/favicon|CONNECTION_REFUSED|status of 4\d\d/.test(m.params.entry.text + m.params.entry.url)) errors.push(m.params.entry.text); else if (m.method === 'Page.javascriptDialogOpening') send('Page.handleJavaScriptDialog', { accept: dialog }); };
 let dialog = true;
-const send = (method, params = {}) => new Promise(r => { const i = ++id; wait.set(i, r); ws.send(JSON.stringify({ id: i, method, params })); });
+const send = (method, params = {}) => new Promise((r, no) => { const i = ++id, t = setTimeout(() => { wait.delete(i); no(new Error('no answer to ' + method + ' ' + JSON.stringify(params).slice(0, 200))); }, 45000); wait.set(i, m => { clearTimeout(t); r(m); }); ws.send(JSON.stringify({ id: i, method, params })); });
 await send('Runtime.enable'); await send('Log.enable'); await send('Page.enable');
+// the app's own question boxes would open on screen, so tests answer them in the page
+if (APP) await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.confirm = () => window.__answer !== false;' });
 const ev = async js => { const r = await send('Runtime.evaluate', { expression: js, awaitPromise: true, returnByValue: true }); return r.result?.exceptionDetails ? 'ERR ' + (r.result.exceptionDetails.exception?.description || '') : r.result?.result?.value; };
 const until = async (js, ms = 8000) => { for (let t = 0; t < ms; t += 150) { if (await ev(js) === true) return true; await sleep(150); } return false; };
 const text = () => ev('document.body.innerText');
@@ -33,31 +39,43 @@ const go = async h => { await ev(`location.hash=${JSON.stringify(h)}`); await sl
 const size = (w, h, dark = false, mobile = false) => send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 1, mobile }).then(() => send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] }));
 const shot = async n => { if (!SHOTS) return; fs.mkdirSync(SHOTS, { recursive: true }); const r = await send('Page.captureScreenshot', { format: 'png' }); fs.writeFileSync(path.join(SHOTS, n + '.png'), Buffer.from(r.result.data, 'base64')); };
 // fill a field by its label, like a person would; click a button by its text
-const fill = (label, v) => ev(`(()=>{const l=[...document.querySelectorAll('.view:not(.leave) label')].find(l=>l.innerText.trim().startsWith(${JSON.stringify(label)}));if(!l)return 'no label';const i=l.querySelector('input,textarea,select');if(i.type==='checkbox'){if(i.checked!==${JSON.stringify(v)})i.click();}else{i.value=${JSON.stringify(v)};i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new Event('change',{bubbles:true}));}return true})()`);
+const fill = (label, v) => ev(`(()=>{const l=[...document.querySelectorAll('.view:not(.leave) label')].find(l=>l.innerText.trim().startsWith(${JSON.stringify(label)}));if(!l)return 'no label';const i=l.querySelector('input,textarea,select');if(i.type==='checkbox'||i.type==='radio'){if(i.checked!==${JSON.stringify(v)})i.click();}else{i.value=${JSON.stringify(v)};i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new Event('change',{bubbles:true}));}return true})()`);
 const click = (t, nth = 0) => ev(`(()=>{const b=[...document.querySelectorAll('.view:not(.leave) button,.view:not(.leave) a')].filter(b=>b.textContent.trim()===${JSON.stringify(t)})[${nth}];if(!b)return 'no button';b.click();return true})()`);
-const login = async (n, roles) => { const r = await (await fetch(API + '/v1/test/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Test-Key': KEY }, body: JSON.stringify({ login: 'tester' + n, ...(roles ? { roles } : {}) }) })).json(); return r.token; };
+const login = async (n, roles, nameless) => { const r = await (await fetch(API + '/v1/test/login', { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Test-Key': KEY }, body: JSON.stringify({ login: 'tester' + n, ...(roles ? { roles } : {}) }) })).json(); if (!nameless) await fetch(API + '/v1/me/name', { method: 'POST', headers: { Authorization: 'Bearer ' + r.token, 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Tester ' + n }) }); return r.token; };
 const be = async t => { dialog = true; await ev(`localStorage.setItem('koru-studio-token:${API}',${JSON.stringify(t)})`); await send('Page.navigate', { url: `${WEB}/?api=${encodeURIComponent(API)}` }); await until("!!document.querySelector('main h1')"); await sleep(400); };
 const files = async (sel, names) => { const doc = await send('DOM.getDocument'); const n = await send('DOM.querySelector', { nodeId: doc.result.root.nodeId, selector: sel }); await send('DOM.setFileInputFiles', { nodeId: n.result.nodeId, files: names }); };
 
 try {
   await size(1280, 900); await send('Page.navigate', { url: `${WEB}/?api=${encodeURIComponent(API)}` }); await until("!!document.querySelector('h1')");
+  if (APP) {
+    ok('app: its own title bar, marked TEST', await ev("getComputedStyle(document.querySelector('.titlebar')).display") === 'flex' && /KORU STUDIO[\s\S]*TEST ON THIS COMPUTER/.test(await ev("document.querySelector('.titlebar').innerText")));
+    ok('app: pages have no Node access', await ev("typeof require==='undefined'&&typeof process==='undefined'&&typeof module==='undefined'"));
+    const got = JSON.parse(await ev("Promise.all(['electron/main.js','package.json','test/ui.mjs','web/koru.css','reader/../electron/main.js','reader/%2e%2e%2f%2e%2e%2fpackage.json','reader/..%5c..%5celectron%5cmain.js','reader/koru.css','index.html'].map(p=>fetch('korustudio://app/'+p).then(r=>r.status,()=>0))).then(JSON.stringify)"));
+    ok('app: only its pages can be opened, not its own code or other folders', got.slice(0, 7).every(x => x !== 200) && got[7] === 200 && got[8] === 200, got);
+    ok('app: a link can\'t open a window inside Studio', await ev("window.open('https://example.com')===null"));
+  }
   ok('signed out: the sign-in page', /Sign in with GitHub/.test(await text())); await shot('01-sign-in');
+  const N = await login(5199, null, true); await be(N);
+  ok('a new account picks its name first', /Welcome to Koru/.test(await text()) && await ev("document.querySelector('.sidebar').hidden") === true, await text()); await shot('00-welcome');
+  await fill('Your name', 'Nova'); await click('Continue'); ok('and then Studio opens with it', await until("document.body.innerText.includes('Overview')&&ST.me.user.name==='Nova'")); await ev("ST.me=null;ST.render()"); ok('and doesn\'t ask again', await until("!!document.querySelector('.nav-btn.on')"));
   const A = await login(5101), B = await login(5102), R = await login(5103, ['reviewer', 'rights', 'legal']);
   await be(A);
   ok('overview opens', /Overview/.test(await text()), await text());
   ok('the team workspace isn\'t in a creator\'s menu', !(await ev("!!document.querySelector('[data-nav=staff]')")));
-  ok('sections that aren\'t built say so', await ev("document.querySelectorAll('.nav-btn.soon').length") === 5);
+  ok('sections that aren\'t built say so', await ev("document.querySelectorAll('.nav-btn.soon').length") === 4);
   await go('#/works'); ok('works ask for a profile first', /Make your creator profile first/.test(await text()));
   await go('#/profile'); await fill('Pen name', 'Aki <b>x</b>'); await click('Make my profile');
   ok('under 18 is refused with the reason', await until("document.body.innerText.includes('Not saved: Studio is open to creators aged 18')"), await text());
-  await fill('I\'m 18 or over', true); await fill('I make manga', true); await click('Make my profile');
+  await fill('I\'m 18 or over', true); ok('eight named formats to pick from, each with a drawing', await ev("document.querySelectorAll('.fmt').length===8&&[...document.querySelectorAll('.fmt')].every(f=>f.querySelector('svg *')&&f.innerText.trim().length>5)")); await fill('Manga', true); await fill('Dynamic Panels', true); const own = t => ev(`(()=>{const i=document.querySelector('.view:not(.leave) .fmt-own input');i.value=${JSON.stringify(t)};i.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true}));return true})()`); await own('Painted <i>novel</i>'); await own('long scroll'); ok('you can type your own format; a known name picks the known one', await ev("[...document.querySelectorAll('.fmt')].length===9&&[...document.querySelectorAll('.fmt input:checked')].map(i=>i.value).join('|')==='manga|dynamic|manhwa|own:Painted <i>novel</i>'&&!document.querySelector('.fmt i')"), await ev("[...document.querySelectorAll('.fmt input:checked')].map(i=>i.value).join('|')")); await click('Make my profile');
   ok('profile made', await until("location.hash==='#/works'") && await until("document.body.innerText.includes('No works yet')"), await text());
-  await go('#/works/new'); await fill('Title', 'Moon Fox'); await fill('Synopsis', 'A fox finds the moon.'); await fill('Contributors', 'Ada, colours'); await click('Make this work');
+  await go('#/works/new'); await fill('Title', 'Moon Fox'); await fill('Dynamic Panels', true); await fill('Synopsis', 'A fox finds the moon.'); await fill('Contributors', 'Ada, colours'); await click('Make this work');
   ok('work made', await until("/^#\\/works\\/[a-z2-9]{12}$/.test(location.hash)"));
   await sleep(600); const work = (await ev('location.hash')).slice(2); await shot('02-work');
+  await go('#/profile'); ok('your own formats are kept in your profile', await ev("[...document.querySelectorAll('.fmt input:checked')].map(i=>i.value).join('|')==='manga|dynamic|manhwa|own:Painted <i>novel</i>'")); await go('#/' + work);
+  ok('the work keeps its format', /Dynamic Panels/.test(await ev("document.querySelector('.view:not(.leave) .sub').innerText")) && await ev("document.querySelector('.fmt input:checked').value") === 'dynamic');
   // unsaved changes are protected
   await fill('Title', 'Changed'); ok('unsaved changes are shown', /Not saved yet/.test(await text()));
-  dialog = false; await ev("location.hash='#/settings'"); await sleep(500); ok('leaving asks first, and staying keeps the text', (await ev('location.hash')).includes(work.slice(0, 18)) && await ev("[...document.querySelectorAll('.view:not(.leave) label')].find(l=>l.innerText.startsWith('Title')).querySelector('input').value") === 'Changed'); dialog = true;
+  dialog = false; if (APP) await ev('window.__answer=false'); await ev("location.hash='#/settings'"); await sleep(500); ok('leaving asks first, and staying keeps the text', (await ev('location.hash')).includes(work.slice(0, 18)) && await ev("[...document.querySelectorAll('.view:not(.leave) label')].find(l=>l.innerText.startsWith('Title')).querySelector('input').value") === 'Changed'); dialog = true; if (APP) await ev('window.__answer=true');
   await fill('Title', 'Moon Fox'); await click('Save details'); ok('"Saved" after the server answers', await until("document.querySelector('.save')?.textContent==='Saved'"));
   ok('names are shown as text, never run as code', await ev("document.querySelectorAll('main b').length>=0 && !document.body.innerHTML.includes('<b>x</b>')") === true);
   // server unreachable: never says saved
@@ -69,7 +87,7 @@ try {
   await files('input[type=file]', [png]); ok('cover uploads and shows', await until("!!document.querySelector('.coverbox img')?.src.startsWith('blob:')"));
   await go('#/' + work + '/chapters'); await click('Add chapter'); ok('chapter added', await until("document.body.innerText.includes('Chapter 1')"));
   await sleep(400); await files('input[type=file]', [png, bad]); ok('one good page, one fake: says exactly what failed', await until("document.body.innerText.includes('Not uploaded: 2.png')"), await text());
-  await go('#/' + work + '/details'); await go('#/' + work + '/chapters'); ok('the good page is there', /1 page\b/.test(await text())); await shot('03-chapters');
+  await go('#/' + work + '/details'); await go('#/' + work + '/chapters'); ok('the good page is there', /1 page\b/.test(await text())); await files('input[type=file]', [png]); await until("document.querySelectorAll('.pages div').length===2"); { const ids = () => ev("[...document.querySelectorAll('.view:not(.leave) .pages img')].map(i=>i.src).join()"), was = await ids(); await ev("document.querySelector('.view:not(.leave) [aria-label=\"Move page 1 later\"]').click()"); ok('pages can be moved', await until(`(x=>x&&x!==${JSON.stringify(was)}&&x.split(',').length===2)([...document.querySelectorAll('.view:not(.leave) .pages img')].map(i=>i.src).join())`)); await sleep(500); await ev("document.querySelector('.view:not(.leave) [aria-label=\"Remove page 2\"]').click()"); await sleep(400); ok('removing asks first', await ev("document.querySelectorAll('.view:not(.leave) .pages div').length") === 2); await ev("document.querySelector('.view:not(.leave) [aria-label=\"Remove page 2\"]').click()"); ok('and then removes it', await until("document.querySelectorAll('.view:not(.leave) .pages div').length===1")); } await shot('03-chapters');
   // rights and submitting
   await go('#/' + work + '/submit'); await click('Submit'); ok('the declaration is required', await until("document.body.innerText.includes('tick the declaration')"));
   await go('#/settings'); await go('#/' + work + '/rights'); await fill('How', 'I made it'); await click('Add right'); ok('right recorded as not checked', await until("document.body.innerText.includes('Claimed, not checked')")); await shot('04-rights');
@@ -87,7 +105,7 @@ try {
   await be(A);
   for (const [w, h, dark, m] of [[1280, 800, true, false], [1600, 900, true, false], [1920, 1080, true, false]]) {
     await size(w, h, dark, m); const bads = [];
-    for (const p of ['overview', 'works', work, work + '/chapters', work + '/rights', work + '/submit', 'create', 'submissions', 'rights', 'originals', 'market', 'events', 'insights', 'earnings', 'profile', 'settings']) {
+    for (const p of ['overview', 'works', work, work + '/chapters', work + '/rights', work + '/submit', 'create', 'submissions', 'rights', 'originals', 'market', 'events', 'dashboard', 'earnings', 'profile', 'settings']) {
       await go('#/' + p);
       const x = await ev(`(()=>{const o=[];if((v=>v.scrollWidth>v.clientWidth+1)(document.querySelector('.view:not(.leave)')))o.push('sideways scroll');for(const i of (location.hash.includes('settings')?[]:document.querySelectorAll('.view:not(.leave) input:not([hidden]),.view:not(.leave) textarea,.view:not(.leave) select')))if(!i.labels?.length&&!i.getAttribute('aria-label'))o.push('unnamed field');for(const b of document.querySelectorAll('.view:not(.leave) button:not(.del):not(.toggle),.view:not(.leave) .btn,.nav a')){const r=b.getBoundingClientRect();if(r.width&&r.height<29.5)o.push('small target '+b.textContent.trim()+' '+Math.round(r.height))}if(document.querySelectorAll('.view:not(.leave) h1').length!==1)o.push('h1 count');return o.join('; ')})()`);
       if (x) bads.push(p + ': ' + x);
@@ -128,6 +146,40 @@ try {
   await ev("ST.look.sync()"); ok('sync off: the look stays', /0, ?255, ?0/.test(await acc()));
   await ev("K.data.settings.studioHideSoon=true;ST.paintNav()"); ok('unbuilt sections can be hidden', await ev("document.querySelectorAll('.nav-btn.soon').length") === 0); await ev("delete K.data.settings.studioHideSoon;K.theme.reset();ST.paintNav()");
   for (const [p, n] of [['overview', '11-overview'], ['works', '12-works'], [work, '13-work']]) { await go('#/' + p); await sleep(600); await shot(n); }
+  // ---- the linked account ----
+  await fetch(API + '/v1/me/sync/reader-pc-9', { method: 'PUT', headers: hd(A), body: JSON.stringify({ v: 1, device: 'reader-pc-9', name: 'My PC', data: { library: { 'x:hidden-one': { at: 1, title: 'HIDDEN ONE' } } }, stats: { days: { '2026-11-01': {} } }, prefs: {} }) });
+  await go('#/overview'); await go('#/settings'); await ev("[...document.querySelectorAll('.set-nav-btn')].find(b=>b.textContent.startsWith('Account')).click()"); await sleep(500);
+  const at = await text(); ok('the account page says Reader is linked, and what\'s saved from where', /Linked with Koru Reader/.test(at) && /My PC/.test(at) && /Library and history, Streaks and stats/.test(at) && !/HIDDEN ONE/.test(at), at); await shot('17-account');
+  await fill('Your name', 'Aki Two'); await click('Save name'); ok('the name is changed for the whole account', await until("document.body.innerText.includes('Aki Two')") && (await (await fetch(API + '/v1/me', { headers: hd(A) })).json()).user.name === 'Aki Two');
+  const other = await login(5101); await go('#/overview'); await go('#/settings'); await sleep(300); await ev("(()=>{const b=[...document.querySelectorAll('.set-main button')].find(b=>b.textContent==='Sign out'&&b.classList.contains('small'));b.click();setTimeout(()=>b.click(),300)})()"); ok('one other device can be signed out', await until("[...document.querySelectorAll('.toast')].some(x=>x.innerText.includes('Signed out'))") && ((await fetch(API + '/v1/me', { headers: hd(other) })).status === 401 || /\d device/.test(await text())));
+  // ---- dropdown lists wear the look ----
+  await go('#/works/new'); await sleep(300); await ev("document.querySelector('.view:not(.leave) select.sel-in').scrollIntoView({block:'center'})"); await sleep(200);
+  ok('lists are styled, not Windows\' own', await ev("getComputedStyle(document.querySelector('.view:not(.leave) select.sel-in')).appearance") === 'base-select');
+  { const b = JSON.parse(await ev("JSON.stringify((r=>({x:r.x+r.width/2,y:r.y+r.height/2}))(document.querySelector('.view:not(.leave) select.sel-in').getBoundingClientRect()))")); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...b, button: 'left', clickCount: 1 }); await sleep(500);
+    ok('the list opens', await ev("document.querySelector('.view:not(.leave) select.sel-in').matches(':open')") === true); await shot('18-list');
+    for (const key of ['ArrowDown', 'Enter']) for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key, code: key, windowsVirtualKeyCode: key === 'Enter' ? 13 : 40, ...(key === 'Enter' && type === 'keyDown' ? { text: '\r' } : {}) }); await sleep(400);
+    ok('arrow keys and Enter choose', await ev("document.querySelector('.view:not(.leave) select.sel-in').value") === 'everyone' && await ev("document.querySelector('.view:not(.leave) select.sel-in').matches(':open')") === false, await ev("document.querySelector('.view:not(.leave) select.sel-in').value")); }
+  // ---- dashboard ----
+  await ev('ST.dirty=false'); await go('#/dashboard');
+  ok('no published works: says so, and shows zeros, not made-up numbers', /None of your works are published yet/.test(await text()) && await ev("[...document.querySelectorAll('.view:not(.leave) .stat .num')].map(x=>x.textContent).join()") === '0,0,None yet,0', await ev("[...document.querySelectorAll('.view:not(.leave) .stat .num')].map(x=>x.textContent).join()")); await shot('19-dashboard');
+  await click('Show example figures'); await until("document.body.innerText.includes('EXAMPLE. Made-up figures')"); await sleep(500);
+  ok('example figures are marked', /EXAMPLE\. Made-up figures/.test(await text()) && await ev("document.querySelectorAll('.view:not(.leave) .ch-line').length") === 1); await shot('20-dashboard-example');
+  { const r = JSON.parse(await ev("JSON.stringify(document.querySelector('.view:not(.leave) .ch').getBoundingClientRect())")); await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: r.x + r.width / 2, y: r.y + 80 }); await sleep(200); ok('pointing at the chart shows that day', await ev("!document.querySelector('.view:not(.leave) .ch-tip').hidden&&/views/.test(document.querySelector('.view:not(.leave) .ch-tip').innerText)")); await shot('21-dashboard-tip'); }
+  const ds = await ev(`(()=>{const D=ST.dash,d={days:7,from:'2026-11-24',daily:[{day:'2026-11-24',series_id:'a',views:3,readers:2,done:1},{day:'2026-11-30',series_id:'b',views:5,readers:5,done:0}],prev:[{series_id:'a',views:6,readers:1,done:1}],ever:[{series_id:'a',views:90},{series_id:'b',views:5}]};
+    const p=D.perDay(d,'views',''),t=D.totals(d,''),ta=D.totals(d,'a'),e=D.example(28,[]);
+    return [p.length===7,p[0].v===3,p[6].v===5,p[3].v===0,D.perDay(d,'views','a')[6].v===0,t.views===8&&t.readers===7&&t.ever===95&&t.pViews===6,ta.views===3&&ta.ever===90,D.change(8,6)[0]==='up 33%',D.change(3,6)[0]==='down 50%',D.change(0,0)===null,D.change(2,0)[0]==='new',D.weekly(p.concat(p.slice(0,3))).map(w=>w.v).join()==='8,3',D.nice(0)===4&&D.nice(7)===10&&D.nice(130)===200,D.num(12900)==='12.9K',e.daily.every(x=>x.done<=x.views&&x.readers<=x.views)].map((x,i)=>x?'':i).filter(x=>x!=='').join()})()`);
+  ok('the dashboard sums are right', ds === '', ds);
+  for (const [w2, h2] of [[900, 700], [1280, 800], [1920, 1080]]) { await size(w2, h2, true); await sleep(400); ok(`the dashboard fits at ${w2}px`, await ev("(v=>v.scrollWidth<=v.clientWidth+1)(document.querySelector('.view:not(.leave)'))&&(c=>c.querySelector('svg').clientWidth<=c.clientWidth+1)(document.querySelector('.view:not(.leave) .ch'))")); } await size(1440, 900, true);
+  await ev("document.querySelector('.view:not(.leave) .ch').closest('.panel').querySelector('.seg').children[2].click()"); await sleep(200); ok('the chart switches what it shows', /^Readers per day/.test(await ev("document.querySelector('.view:not(.leave) .dash-head h2').innerText")));
+  await click('Back to my real figures'); await sleep(600); ok('and back to real figures', !/EXAMPLE/.test(await text()));
+  // ---- Discord ----
+  const dz = await ev(`(()=>{const f=ST.discordShow;return [f('#/works/abc/chapters','Secret Title',{}).details==='Making a comic',!JSON.stringify(f('#/works/abc','Secret Title',{})).includes('Secret'),f('#/works/abc/chapters','Moon Fox',{titles:true}).details==='Moon Fox',f('#/works/abc/chapters','x',{}).state==='Working on chapters',f('#/staff/review','Their Title',{titles:true}).details==='Making a comic',f('#/works/new','New work',{titles:true}).details==='Making a comic',f('#/overview','',{button:false}).button===false].map((x,i)=>x?'':i).filter(x=>x!=='').join()})()`);
+  ok('Discord: titles of your works stay hidden unless you show them', dz === '', dz);
+  if (APP) {
+    await go('#/overview'); await go('#/settings'); await ev("[...document.querySelectorAll('.set-nav-btn')].find(b=>b.textContent.startsWith('Studio')).click()"); await sleep(600);
+    ok('app: the Discord switches are in Settings, off at first', /Show what I'm doing/.test(await text()) && await ev("K.data.settings.discord===undefined"), await text()); await shot('22-discord');
+    ok('app: it says when Discord isn\'t set up', await until("/isn't registered with Discord yet/.test(document.body.innerText)")); await ev("[...document.querySelectorAll('.set-nav-btn')].find(b=>b.textContent.startsWith('Account')).click()");
+  }
   // ---- earnings ----
   await go('#/earnings');
   ok('real earnings are zero and say payments are off', /Payments are off/.test(await text()) && await ev("[...document.querySelectorAll('.view:not(.leave) .num')].every(x=>x.textContent==='$0.00')")); await shot('15-earnings');

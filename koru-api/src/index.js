@@ -192,7 +192,7 @@ async function route(req, env, ctx) {
   if (path === '/memes' && M === 'GET') return memes(env, url, origin, ctx);
 
   // ---- GitHub device sign-in ----
-  if (url.pathname.startsWith('/v1/catalogue')) return catalogue({ env, path, M, url, origin });   // published works, for Koru Reader
+  if (url.pathname.startsWith('/v1/catalogue')) return catalogue({ req, env, path, M, url, origin });   // published works, for Koru Reader
   if (path === '/auth/start' && M === 'POST') {
     if (!env.GITHUB_CLIENT_ID) return err(503, 'Sign-in isn\'t set up on the server yet.');
     const { status, j } = await ghForm(env, '/login/device/code', { client_id: env.GITHUB_CLIENT_ID, scope: '' });
@@ -544,7 +544,7 @@ async function route(req, env, ctx) {
     if ((m = path.match(/^\/admin\/export\/vault\/(\d{1,12})$/)) && M === 'GET') return json({ files: await vault(env, Number(m[1])).list() });
     if (path === '/admin/export/studio' && M === 'GET') {
       const out = { at: Date.now() };
-      for (const t of ['creator_profiles', 'series', 'chapters', 'studio_files', 'submissions', 'submission_events', 'rights_records', 'contracts', 'contract_versions', 'publications', 'publication_files']) out[t] = await all(env, 'SELECT * FROM ' + t);
+      for (const t of ['creator_profiles', 'series', 'chapters', 'studio_files', 'submissions', 'submission_events', 'rights_records', 'contracts', 'contract_versions', 'publications', 'publication_files', 'stats_daily']) out[t] = await all(env, 'SELECT * FROM ' + t);
       return json(out);
     }
     if ((m = path.match(/^\/admin\/export\/studio-file\/([a-z2-9]{20})$/)) && M === 'GET') { const o = await env.MEDIA.get('studio/' + m[1]); return o ? new Response(o.body, { headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' } }) : err(404, 'Not found'); }

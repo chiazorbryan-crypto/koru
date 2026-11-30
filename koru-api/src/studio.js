@@ -7,12 +7,16 @@
 //    publisher (the catalogue), admin (all)
 // A Reader's library, history and chats are not reachable from any of these routes.
 // Nothing here signs a contract or moves money. Publishing works on the test server only (ENVIRONMENT=dev).
-import { json, err, fail, rand, clean, IMAGE_TYPES } from './util.js';
+import { json, err, fail, rand, clean, person, IMAGE_TYPES } from './util.js';
 import { LABELS } from './catalogue.js';
+import { dashboard } from './stats.js';
 
 export const RIGHTS = ['ownership', 'publishing', 'distribution', 'hosting', 'display', 'offline', 'translation', 'commercial', 'adaptation', 'merchandise', 'promotion'];
 // what has to be documented before a work can be accepted (accepting still isn't publishing)
 export const NEEDED = ['ownership', 'publishing', 'distribution', 'hosting', 'display'];
+const ownFormat = f => { const n = f.startsWith('own:') ? clean(f.slice(4), 30).replace(/\s+/g, ' ').trim() : ''; return n ? 'own:' + n : ''; };   // a format someone named themselves
+const readsOf = (layout, base) => (Object.hasOwn(FORMATS, layout) ? FORMATS[layout] : base === 'manhwa' ? 's' : 'p') === 's' ? 'scroll' : 'pages';
+const formatsOf = t => { try { const j = JSON.parse(t || '[]'); return Array.isArray(j) ? j : []; } catch { return String(t).split(' ').filter(Boolean); } };   // older profiles: words with spaces between
 const FLOW = {   // from -> to, for reviewers
   submitted: ['in_review', 'declined'],
   in_review: ['changes', 'accepted', 'declined'],
@@ -34,6 +38,9 @@ export const CONTRACT_FIELDS = {
   contributor: [...COMMON, 'responsibilities', 'credit', 'compensation']
 };
 const DRAFT_NOTICE = 'DRAFT. Not a binding agreement. Must be reviewed by a qualified lawyer before anyone signs or relies on it.';
+
+// the named formats, and how each one is read (p = pages, s = one long scroll)
+export const FORMATS = { manga: 'p', pages: 'p', dynamic: 'p', splash: 'p', strip: 'p', manhwa: 's', cinema: 's', mixed: 's' };
 
 export async function studio({ env, req, path, M, me, url, ctx, h }) {
   const { one, all, run, audit, notify, body, isAdmin } = h;
@@ -66,12 +73,12 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
   const rightsOf = async id => (await all(env, 'SELECT * FROM rights_records WHERE series_id = ? ORDER BY right_kind, created', id)).map(r => ({ ...r, state: r.status === 'documented' && expired(r) ? 'expired' : r.status }));
   const missingRights = rows => NEEDED.filter(k => !rows.some(r => r.right_kind === k && r.state === 'documented' && (!r.starts || r.starts <= now)) || rows.some(r => r.right_kind === k && r.state === 'disputed'));
   const parse = (t, d) => { try { return JSON.parse(t); } catch { return d; } };
-  const showSeries = s => ({ ...s, contributors: parse(s.contributors, []) });
+  const showSeries = ({ layout, ...s }) => ({ ...s, format: layout || s.format, reads: readsOf(layout || s.format, s.format), contributors: parse(s.contributors, []) });
 
   // ---- who am I in Studio ----
   if (p === '/me' && M === 'GET') {
     const c = await profileOf(me.id);
-    return json({ user: { id: me.id, login: me.login, name: me.nick || me.name || me.login }, profile: c ? { ...c, links: parse(c.links, []) } : null, staff, required: NEEDED, rights: RIGHTS, contractFields: staff.legal ? CONTRACT_FIELDS : undefined });
+    return json({ user: { ...person(me), named: !!me.nick }, profile: c ? { ...c, formats: formatsOf(c.formats), links: parse(c.links, []) } : null, staff, required: NEEDED, rights: RIGHTS, contractFields: staff.legal ? CONTRACT_FIELDS : undefined });
   }
   if (p === '/profile' && M === 'POST') {
     const b = await body(req), old = await profileOf(me.id);
@@ -80,13 +87,25 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
     if (!pen) return err(400, 'Type a pen name.');
     if (!old && b.adult !== true) return err(403, 'Studio is open to creators aged 18 or over for now. The guardian system for ages 15 to 17 isn\'t open yet.');
     const links = (Array.isArray(b.links) ? b.links : []).map(x => str(x, 200)).filter(x => /^https:\/\/[^\s<>"']+\.[^\s<>"']+$/.test(x)).slice(0, 6);
-    const formats = ['manga', 'manhwa'].filter(f => (Array.isArray(b.formats) ? b.formats : []).includes(f)).join(' ');
+    // named formats, and any they typed themselves
+    const formats = JSON.stringify([...new Set((Array.isArray(b.formats) ? b.formats : []).filter(f => typeof f === 'string').map(f => Object.hasOwn(FORMATS, f) ? f : ownFormat(f)).filter(Boolean))].slice(0, 16));
     await run(env, `INSERT INTO creator_profiles (user_id, pen_name, bio, links, languages, formats, adult_at, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(user_id) DO UPDATE SET pen_name = excluded.pen_name, bio = excluded.bio, links = excluded.links, languages = excluded.languages, formats = excluded.formats, updated = excluded.updated`,
       me.id, pen, str(b.bio, 1500), JSON.stringify(links), str(b.languages, 100), formats, now, now, now);
     if (!old) ctx.waitUntil(audit(env, me.id, 'studio.profile.create', me.id));
     const c = await profileOf(me.id);
-    return json({ profile: { ...c, links: parse(c.links, []) } });
+    return json({ profile: { ...c, formats: formatsOf(c.formats), links: parse(c.links, []) } });
+  }
+
+  // ---- the linked account: which devices save to it, and what kinds of things, never what's inside them ----
+  if (p === '/account' && M === 'GET') {
+    const v = h.vault(env, me.id), at = Object.fromEntries((await v.times()).map(x => [x.device, x.at]));
+    const any = o => !!o && typeof o === 'object' && Object.keys(o).length > 0;
+    const devices = (await v.list()).filter(f => f?.device).map(f => ({
+      device: String(f.device).slice(0, 40), name: clean(f.name || 'Device', 60), studio: f.device === 'koru-studio', at: at[f.device] || 0,
+      has: { look: any(f.prefs?.look), library: ['library', 'liked', 'bookmarks', 'history', 'read', 'notes', 'shelves'].some(k => any(f.data?.[k])), streaks: any(f.stats?.days), sources: any(f.prefs?.sources) }
+    })).sort((a, b) => b.at - a.at);
+    return json({ user: { ...person(me), named: !!me.nick }, joined: me.joined || null, devices }, 200, { 'Cache-Control': 'private, no-store' });
   }
 
   // ---- look sync: only the look part of a person's own sync files, never their library or history ----
@@ -101,6 +120,8 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
     return json({ ok: true });
   }
 
+  if (p === '/dashboard' && M === 'GET') return dashboard({ env, me, url, h });   // how their own published works are doing
+
   // ---- works ----
   if (p === '/series' && M === 'GET') {
     const rows = await all(env, 'SELECT s.*, (SELECT COUNT(*) FROM chapters c WHERE c.series_id = s.id) AS chapters, (SELECT f.id FROM studio_files f WHERE f.series_id = s.id AND f.role = \'cover\' AND f.pos >= 0) AS cover, (SELECT status FROM submissions b WHERE b.series_id = s.id ORDER BY b.created DESC LIMIT 1) AS submission, (SELECT CASE WHEN p.status = \'published\' AND p.publish_at > ' + now + ' THEN \'scheduled\' ELSE p.status END FROM publications p WHERE p.series_id = s.id) AS publication FROM series s WHERE s.owner = ? ORDER BY s.updated DESC', me.id);
@@ -108,17 +129,18 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
   }
   const seriesFields = b => {
     const title = str(b.title, 120); if (!title) fail(400, 'Type a title.');
-    if (!['manga', 'manhwa'].includes(b.format)) fail(400, 'Pick manga or manhwa.');
+    const fmt = typeof b.format !== 'string' ? '' : Object.hasOwn(FORMATS, b.format) ? b.format : ownFormat(b.format);
+    if (!fmt) fail(400, 'Pick a format, or type your own.');
     const people = (Array.isArray(b.contributors) ? b.contributors : []).slice(0, 20).map(x => ({ name: str(x?.name, 60), role: str(x?.role, 40) })).filter(x => x.name);
     const rating = ['everyone', 'teen', 'mature'].includes(b.rating) ? b.rating : '';
-    return [title, b.format, str(b.synopsis, 3000), str(b.genres, 150), str(b.language, 20) || 'en', JSON.stringify(people), rating];
+    return [title, (FORMATS[fmt] || (b.reads === 'scroll' ? 's' : 'p')) === 's' ? 'manhwa' : 'manga', fmt, str(b.synopsis, 3000), str(b.genres, 150), str(b.language, 20) || 'en', JSON.stringify(people), rating];
   };
   if (p === '/series' && M === 'POST') {
     await creator();
     const f = seriesFields(await body(req));
     if ((await one(env, 'SELECT COUNT(*) AS n FROM series WHERE owner = ?', me.id)).n >= MAX_SERIES) return err(429, `You can have ${MAX_SERIES} works.`);
     const id = rand(12);
-    await run(env, 'INSERT INTO series (id, owner, title, format, synopsis, genres, language, contributors, rating, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id, me.id, ...f, now, now);
+    await run(env, 'INSERT INTO series (id, owner, title, format, layout, synopsis, genres, language, contributors, rating, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id, me.id, ...f, now, now);
     return json({ series: showSeries(await one(env, 'SELECT * FROM series WHERE id = ?', id)) });
   }
   if ((m = p.match(new RegExp(`^/series/${ID}$`)))) {
@@ -134,7 +156,7 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
     }
     if (M === 'POST') {
       await editable(m[1]);
-      await run(env, 'UPDATE series SET title = ?, format = ?, synopsis = ?, genres = ?, language = ?, contributors = ?, rating = ?, updated = ? WHERE id = ?', ...seriesFields(await body(req)), now, m[1]);
+      await run(env, 'UPDATE series SET title = ?, format = ?, layout = ?, synopsis = ?, genres = ?, language = ?, contributors = ?, rating = ?, updated = ? WHERE id = ?', ...seriesFields(await body(req)), now, m[1]);
       return json({ series: showSeries(await one(env, 'SELECT * FROM series WHERE id = ?', m[1])) });
     }
   }
@@ -173,6 +195,31 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
     }
     await run(env, 'INSERT INTO studio_files (id, series_id, chapter_id, role, pos, type, size, owner, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', id, m[1], role === 'page' ? chapter : null, role, pos, type, buf.byteLength, me.id, now);
     return json({ file: { id, role, pos, type, size: buf.byteLength, chapter_id: role === 'page' ? chapter : null } });
+  }
+  // take pages out, or move one. A page that was part of an accepted submission is kept (readers may be seeing it), just no longer in the draft.
+  async function takeOut(series, ids) {
+    if (!ids.length) return;
+    const keep = await one(env, 'SELECT 1 AS x FROM submissions WHERE series_id = ? AND snapshot IS NOT NULL', series);
+    await env.DB.batch(ids.map(id => keep ? env.DB.prepare('UPDATE studio_files SET pos = -1, chapter_id = NULL WHERE id = ?').bind(id) : env.DB.prepare('DELETE FROM studio_files WHERE id = ?').bind(id)));
+    if (!keep) ctx.waitUntil(env.MEDIA.delete(ids.map(id => 'studio/' + id)));
+  }
+  if ((m = p.match(new RegExp(`^/series/${ID}/files/([a-z2-9]{20})/(remove|move)$`))) && M === 'POST') {
+    await editable(m[1]);
+    const f = await one(env, 'SELECT * FROM studio_files WHERE id = ? AND series_id = ? AND role = \'page\' AND pos >= 0', m[2], m[1]);
+    if (!f) return err(404, 'Not found');
+    if (m[3] === 'remove') await takeOut(m[1], [f.id]);
+    else {
+      const b = await body(req), other = b.by === -1 ? await one(env, 'SELECT id, pos FROM studio_files WHERE chapter_id = ? AND pos >= 0 AND pos < ? ORDER BY pos DESC LIMIT 1', f.chapter_id, f.pos) : b.by === 1 ? await one(env, 'SELECT id, pos FROM studio_files WHERE chapter_id = ? AND pos > ? ORDER BY pos LIMIT 1', f.chapter_id, f.pos) : fail(400, 'Bad request');
+      if (other) await env.DB.batch([env.DB.prepare('UPDATE studio_files SET pos = ? WHERE id = ?').bind(other.pos, f.id), env.DB.prepare('UPDATE studio_files SET pos = ? WHERE id = ?').bind(f.pos, other.id)]);
+    }
+    await run(env, 'UPDATE series SET updated = ? WHERE id = ?', now, m[1]);
+    return json({ ok: true });
+  }
+  if ((m = p.match(new RegExp(`^/series/${ID}/chapters/${ID}/clear$`))) && M === 'POST') {
+    await editable(m[1]);
+    const ids = (await all(env, 'SELECT id FROM studio_files WHERE series_id = ? AND chapter_id = ? AND role = \'page\'', m[1], m[2])).map(f => f.id);
+    await takeOut(m[1], ids);
+    return json({ removed: ids.length });
   }
   if ((m = p.match(/^\/files\/([a-z2-9]{20})$/)) && M === 'GET') {
     const f = await one(env, 'SELECT * FROM studio_files WHERE id = ?', m[1]);
@@ -225,7 +272,7 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
     const s = await one(env, 'SELECT s.*, c.pen_name FROM series s LEFT JOIN creator_profiles c ON c.user_id = s.owner WHERE s.id = ?', id);
     const files = await all(env, 'SELECT id, chapter_id, role, pos FROM studio_files WHERE series_id = ? AND pos >= 0 ORDER BY pos', id);
     const chapters = await all(env, 'SELECT id, number, title FROM chapters WHERE series_id = ? ORDER BY number', id);
-    return { title: s.title, synopsis: s.synopsis, creator: s.pen_name || '', contributors: parse(s.contributors, []), genres: s.genres, language: s.language, format: s.format, rating: s.rating,
+    return { title: s.title, synopsis: s.synopsis, creator: s.pen_name || '', contributors: parse(s.contributors, []), genres: s.genres, language: s.language, format: s.layout || s.format, reads: readsOf(s.layout || s.format, s.format), rating: s.rating,
       cover: files.find(f => f.role === 'cover')?.id || null, chapters: chapters.map(c => ({ ...c, pages: files.filter(f => f.chapter_id === c.id).map(f => f.id) })) };
   }
   // a right was disputed, withdrawn or revoked: the work leaves the catalogue until it's sorted out
@@ -277,7 +324,7 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
   if (p === '/staff/submissions' && M === 'GET') {
     need('reviewer');
     const st = url.searchParams.get('status') || 'submitted';
-    return json({ submissions: await all(env, 'SELECT b.*, s.title, s.format, c.pen_name FROM submissions b JOIN series s ON s.id = b.series_id LEFT JOIN creator_profiles c ON c.user_id = s.owner WHERE b.status = ? ORDER BY b.updated LIMIT 100', st) });
+    return json({ submissions: await all(env, 'SELECT b.*, s.title, COALESCE(NULLIF(s.layout, \'\'), s.format) AS format, c.pen_name FROM submissions b JOIN series s ON s.id = b.series_id LEFT JOIN creator_profiles c ON c.user_id = s.owner WHERE b.status = ? ORDER BY b.updated LIMIT 100', st) });
   }
   if ((m = p.match(new RegExp(`^/staff/submissions/${ID}$`))) && M === 'POST') {
     need('reviewer');
@@ -296,7 +343,7 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
   // ---- the catalogue (Koru Reader reads it at /v1/catalogue) ----
   if (p === '/staff/publications' && M === 'GET') {
     need('publisher');
-    const ready = await all(env, `SELECT b.id AS submission, b.series_id, b.track, s.title, s.format, b.updated FROM submissions b JOIN series s ON s.id = b.series_id LEFT JOIN publications p ON p.series_id = b.series_id
+    const ready = await all(env, `SELECT b.id AS submission, b.series_id, b.track, s.title, COALESCE(NULLIF(s.layout, ''), s.format) AS format, b.updated FROM submissions b JOIN series s ON s.id = b.series_id LEFT JOIN publications p ON p.series_id = b.series_id
       WHERE b.status = 'accepted' AND b.snapshot IS NOT NULL AND (p.series_id IS NULL OR p.submission != b.id) AND b.created = (SELECT MAX(x.created) FROM submissions x WHERE x.series_id = b.series_id AND x.status = 'accepted') ORDER BY b.updated LIMIT 100`);
     return json({ open: env.ENVIRONMENT === 'dev', labels: LABELS, ready, publications: (await all(env, 'SELECT series_id, title, status, label, publish_at, first_at, updated, reason FROM publications ORDER BY updated DESC LIMIT 200')) });
   }

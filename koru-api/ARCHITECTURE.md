@@ -1,6 +1,6 @@
 # koru-api: how it fits together
 
-Koru's own backend, running on Koru's own Cloudflare account (`Clippilot.support@gmail.com's Account`, `a32ecee0…`).
+Koru's own backend, running on Koru's own Cloudflare account (`a32ecee0…`).
 It shares nothing with ClipPilot.
 
 ## Where each piece of data lives: the source of truth
@@ -90,3 +90,11 @@ member list for each one made Cloudflare cut connections in a crew of 200.
 | D1 | `koru-dev` | `koru` (not created yet) |
 | R2 | `koru-media-dev` | `koru-media` (not created yet) |
 | Test sign-in `/v1/test/login` | on (`ENVIRONMENT=dev` plus the `TEST_LOGIN_KEY` secret) | **off**, always answers 404 |
+
+## Added 30 November 2026 (local and tests only; not on the Cloudflare test server yet)
+
+- **Counting** (`src/stats.js`, migration 0004): `POST /v1/catalogue/count` takes a chapter and nothing about the person. One network counts once per chapter per UTC day, using a one-way code made with a random text that lives for that day; codes and text are deleted when the next day starts. Only daily totals are kept. `GET /v1/studio/dashboard?days=` gives a creator their own works only. Known limits: one home or office counts as one reader, and someone with many addresses can add views.
+- **Formats** (migration 0005): `series.layout` holds the named format or `own:Name`; the older `format` column keeps how it's read (manga = pages, manhwa = scroll).
+- **Linked account:** `GET /v1/studio/account` says which devices save to the account and which kinds of things, never their contents.
+- **Pages:** `/v1/studio/series/<id>/files/<id>/remove|move` and `/chapters/<id>/clear`. A page that was in an accepted submission is kept, so readers keep the approved version.
+- Tests: `node test/stats.mjs`, `test/studio.mjs`, `test/publish.mjs`.

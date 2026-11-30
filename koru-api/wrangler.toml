@@ -5,7 +5,7 @@
 # Before the first deploy, create the database and bucket once (see README.md) and paste the database ids below.
 name = "koru-api"
 main = "src/index.js"
-# Koru's own Cloudflare account (Clippilot.support@gmail.com's Account). Not a secret.
+# Koru's own Cloudflare account. Not a secret.
 account_id = "a32ecee0bcee0014bfa38b242f2e7235"
 compatibility_date = "2026-10-01"
 workers_dev = true

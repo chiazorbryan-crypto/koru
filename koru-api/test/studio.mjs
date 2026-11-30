@@ -31,15 +31,26 @@ async function tests() {
   ok('under 18: not open', (await post(a, '/profile', { pen_name: 'Aki', adult: false })).status === 403);
   ok('a pen name is needed', (await post(a, '/profile', { pen_name: ' ', adult: true })).status === 400);
   const pr = await post(a, '/profile', { pen_name: 'Aki', bio: 'hi', adult: true, formats: ['manga', 'evil'], links: ['https://example.com/a', 'javascript:alert(1)', 'http://plain.example'] });
-  ok('profile saved; only https links, known formats', pr.profile?.pen_name === 'Aki' && pr.profile.links.length === 1 && pr.profile.formats === 'manga', pr);
+  ok('profile saved; only https links, known formats', pr.profile?.pen_name === 'Aki' && pr.profile.links.length === 1 && pr.profile.formats.join() === 'manga', pr);
   await post(b, '/profile', { pen_name: 'Bo', adult: true });
   for (const s of [rev, rig]) await post(s, '/profile', { pen_name: 'Staff', adult: true });
 
   // ---- works and permissions ----
   ok('format is checked', (await post(a, '/series', { title: 'x', format: 'novel' })).status === 400);
+  for (const f of ['pages', 'dynamic', 'splash', 'strip', 'cinema', 'mixed']) { const x = await post(a, '/series', { title: 'F ' + f, format: f }); ok('format ' + f, x.series?.format === f && x.series.reads === (['cinema', 'mixed'].includes(f) ? 'scroll' : 'pages') && !('layout' in x.series), x); }
+  const ownF = await post(a, '/series', { title: 'Own', format: 'own:  Painted   novel ', reads: 'scroll' }); ok('a format they named themselves', ownF.series?.format === 'own:Painted novel' && ownF.series.reads === 'scroll' && (await post(a, '/series', { title: 'x', format: 'own:   ' })).status === 400, ownF);
+  ok('own formats in the profile too, cleaned and limited', (await post(a, '/profile', { pen_name: 'Aki', formats: ['manga', 'own:Zine', 'own:Zine', 'own:' + 'x'.repeat(90), 'own: ', 7, 'evil'] })).profile.formats.join('|') === 'manga|own:Zine|own:' + 'x'.repeat(30));
+  ok('made-up formats are refused', (await post(a, '/series', { title: 'x', format: 'toString' })).status === 400 && (await post(a, '/series', { title: 'x', format: ['manga'] })).status === 400 && (await post(a, '/series', { title: 'x' })).status === 400);
+  const acc0 = await get(a, '/account'); ok('a new account: nothing linked yet', acc0.user?.named === false && acc0.devices.length === 0, acc0);
+  await api(a.token, '/v1/me/name', { method: 'POST', body: { name: 'Aki R' } });
+  await api(a.token, '/v1/me/sync/reader-pc-1', { method: 'PUT', body: { v: 1, device: 'reader-pc-1', name: 'PC', at: Date.now(), data: { library: { 'x:secret-title': { at: 1, title: 'SECRET' } }, read: {} }, removed: {}, stats: { days: { '2026-11-30': { ms: 5 } } }, prefs: { look: { at: 1, theme: {}, looks: [], looksGone: {} } } } });
+  const acc = await get(a, '/account'), dv = acc.devices?.[0];
+  ok('the linked account: name, device and what kinds are saved', acc.user?.named === true && acc.user.name === 'Aki R' && dv?.name === 'PC' && dv.at > 0 && dv.has.look && dv.has.library && dv.has.streaks && !dv.has.sources && !dv.studio, acc);
+  ok('never what\'s in it', !/SECRET|secret-title|2026-11-30/.test(JSON.stringify(acc)), acc);
+  ok('another person sees nothing of it', (await get(b, '/account')).devices?.length === 0 && (await api(null, '/v1/studio/account')).status === 401);
   const w = (await post(a, '/series', { title: 'Moon Fox', format: 'manhwa', synopsis: 's', contributors: [{ name: 'Z', role: 'ink' }] })).series;
   ok('make a work', w?.title === 'Moon Fox' && w.contributors[0].name === 'Z', w);
-  ok('listed for the owner only', (await get(a, '/series')).series.length === 1 && (await get(b, '/series')).series.length === 0);
+  ok('listed for the owner only', (await get(a, '/series')).series.length === 8 && (await get(b, '/series')).series.length === 0);
   ok('another creator can\'t open it', (await get(b, '/series/' + w.id)).status === 404);
   ok('another creator can\'t change it', (await post(b, '/series/' + w.id, { title: 'hacked', format: 'manga' })).status === 404);
   ok('a reviewer can open but not change it', (await get(rev, '/series/' + w.id)).status === 200 && (await post(rev, '/series/' + w.id, { title: 'hacked', format: 'manga' })).status === 404);

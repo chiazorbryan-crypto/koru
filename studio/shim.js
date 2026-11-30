@@ -1,4 +1,4 @@
-// The Reader keeps settings through its app; Studio runs in a browser, so it keeps its own in browser storage.
+// The Reader keeps settings through its app; Studio keeps its own in its window's storage (in its app and in a browser).
 // Nothing from the Reader's library is loaded here. Only settings (your look and Studio's own options) exist.
 'use strict';
 (function () {

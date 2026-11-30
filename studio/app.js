@@ -2,7 +2,7 @@
 'use strict';
 (function () {
   const { el, icon, $, $$ } = K;
-  const NAV = [['overview', 'Overview', 'library'], ['works', 'My works', 'book'], ['create', 'Forge', 'pencil', 1], ['submissions', 'Submit', 'send'], ['rights', 'Rights', 'lock'], ['originals', 'Originals', 'sparkle', 1], ['market', 'Market', 'folder', 1], ['events', 'Events', 'calendar', 1], ['insights', 'Insights', 'eye', 1], ['earnings', 'Earnings', 'chart'], ['staff', 'Team', 'users'], ['profile', 'Profile', 'smile'], ['settings', 'Settings', 'settings']];
+  const NAV = [['overview', 'Overview', 'library'], ['dashboard', 'Dashboard', 'chart'], ['works', 'My works', 'book'], ['create', 'Forge', 'pencil', 1], ['submissions', 'Submit', 'send'], ['rights', 'Rights', 'lock'], ['originals', 'Originals', 'sparkle', 1], ['market', 'Market', 'folder', 1], ['events', 'Events', 'calendar', 1], ['earnings', 'Earnings', 'coin'], ['staff', 'Team', 'users'], ['profile', 'Profile', 'smile'], ['settings', 'Settings', 'settings']];
   let turn = 0, last = '', view = null;
 
   // ---------- sidebar (the Reader's) ----------
@@ -23,6 +23,11 @@
     pill.style.opacity = 1; pill.style.width = on.offsetWidth + 'px'; pill.style.height = on.offsetHeight + 'px'; pill.style.transform = `translate(${on.offsetLeft}px, ${on.offsetTop}px)`;
   }
   K.movePill = movePill;
+  if (ST.inApp) {   // the Windows app's own title bar
+    document.documentElement.classList.add('desktop');
+    $('#tb-fox').append(K.fox());
+    if (ST.server.includes('//127.0.0.1')) $('.titlebar').append(el('span', { text: '· TEST ON THIS COMPUTER' }));
+  }
   $('.side-logo').append(K.fox());
   $('.side-min-btn').append(icon('collapse'));
   $('.side-min-btn').onclick = () => { const m = !K.theme.current().sideMin; K.theme.set({ sideMin: m }); $('.side-min-btn').title = m ? 'Expand sidebar' : 'Minimize sidebar'; setTimeout(movePill, 380); };
@@ -30,15 +35,15 @@
 
   // ---------- pages ----------
   const parts = () => (location.hash.replace(/^#\/?/, '') || K.data.settings.studioStart || 'overview').split('/').filter(Boolean).map(decodeURIComponent);
-  const section = () => { const a = parts()[0]; return a === 'contracts' ? 'rights' : a; };
+  const section = () => { const a = parts()[0]; return a === 'contracts' ? 'rights' : a === 'insights' ? 'dashboard' : a; };
   function page(path) {
-    const [a, b, c] = path, P = ST.pages;
+    const [a0, b, c] = path, a = a0 === 'insights' ? 'dashboard' : a0, P = ST.pages;
     if (a === 'works' && b === 'new') return P.newWork();
     if (a === 'works' && b) return P.work(b, c);
     if (a === 'contracts' && b) return P.contract(b);
     if (a === 'staff') return P.staff(b, c);
-    if (['create', 'originals', 'market', 'events', 'insights'].includes(a)) return P.planned(a);
-    return (P[['works', 'submissions', 'rights', 'earnings', 'profile', 'settings'].includes(a) ? a : 'overview'])();
+    if (['create', 'originals', 'market', 'events'].includes(a)) return P.planned(a);
+    return (P[['dashboard', 'works', 'submissions', 'rights', 'earnings', 'profile', 'settings'].includes(a) ? a : 'overview'])();
   }
   // a new view slides in and the old one leaves, like the Reader
   function show(...kids) {
@@ -58,6 +63,7 @@
       if (mine !== turn) return;
       ST.look.sync();
     }
+    if (ST.me.user.named === false && !K.data.settings.studioNameLater) { $('.sidebar').hidden = true; return pickName(); }
     $('.sidebar').hidden = false;
     ST.paintNav();
     const scroll = same ? view?.scrollTop : 0;
@@ -79,17 +85,26 @@
     ST.render();
   });
 
+  // a new account, made here or in the Reader: the name is shared by both
+  function pickName() {
+    const go = () => { ST.dirty = false; ST.render(); };
+    show(el('div.login', el('div.panel.glass', el('div.acc-mid', ST.face(ST.me.user)), el('h1', { text: 'Welcome to Koru' }), el('p', { text: `You're signed in as @${ST.me.user.login}. This is your Koru account, the same one Koru Reader uses.` }),
+      el('div.acc-left', ST.nameForm(ST.me.user, go, 'Continue')), el('button.btn', { type: 'button', onclick: () => { K.data.settings.studioNameLater = true; K.save('settings'); go(); } }, 'Not now'))));
+    document.title = 'Koru Studio'; last = '';
+  }
+
   function signIn() {
     const box = el('div'), start = el('button.btn.primary', { type: 'button' }, icon('users'), 'Sign in with GitHub');
     start.onclick = async () => {
       start.disabled = true;
       try {
         const s = await ST.api('/auth/start', { method: 'POST' });
-        box.replaceChildren(el('p', { text: 'On GitHub, enter this code and press Authorize:' }), el('div.code', { text: s.code }), el('a.btn', { href: s.url, target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Open GitHub'), el('p.muted', { role: 'status', text: 'Waiting for GitHub…' }));
+        const copied = await navigator.clipboard?.writeText(s.code).then(() => true, () => false);
+        box.replaceChildren(el('p', { text: 'On GitHub, enter this code and press Authorize:' }), el('div.code', { text: s.code }), copied ? el('p.muted.fine', { text: 'The code is copied already.' }) : null, el('a.btn', { href: s.url, target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Open GitHub'), el('p.muted', { role: 'status', text: 'Waiting for GitHub…' }));
         let every = (s.interval || 5) * 1000; const until = Date.now() + (s.expires || 900) * 1000;
         while (Date.now() < until && box.isConnected) {
           await new Promise(r => setTimeout(r, every));
-          const p = await ST.api('/auth/poll', { method: 'POST', body: { device: s.device } });
+          const p = await ST.api('/auth/poll', { method: 'POST', body: { device: s.device, label: ST.inApp ? 'Koru Studio for Windows' : 'Koru Studio' } });
           if (p.wait) { if (p.interval) every = p.interval * 1000; continue; }
           ST.setToken(p.token); return ST.render();
         }

@@ -32,14 +32,14 @@
     const { series } = await get('/series');
     return [head('My works', null, needProfile() ? null : link('#/works/new', 'New work', '.btn.primary')),
       needProfile() ? profileFirst() : !series.length ? el('div.panel.glass.empty', el('h2', { text: 'No works yet' }), el('p.muted', { text: 'A work is one comic: its details, chapters, pages and rights.' }), link('#/works/new', 'New work', '.btn.primary'))
-        : el('div.grid', series.map(s => el('a.card', { href: '#/works/' + s.id }, el('div.cv' + (s.cover ? '' : '.letter'), s.cover ? Object.assign(ST.img(s.cover, ''), { className: 'ready' }) : s.title[0].toUpperCase(), el('div.cap', el('div.t', { text: s.title }), el('div.s', { text: `${cap(s.format)} · ${s.chapters} ${s.chapters === 1 ? 'chapter' : 'chapters'}` }), el('div.s', { text: s.publication ? ST.PUB[s.publication][0] : s.submission ? ST.STATUS[s.submission][0] : 'Private draft' })))))) ];
+        : el('div.grid', series.map(s => el('a.card', { href: '#/works/' + s.id }, el('div.cv' + (s.cover ? '' : '.letter'), s.cover ? Object.assign(ST.img(s.cover, ''), { className: 'ready' }) : s.title[0].toUpperCase(), el('div.cap', el('div.t', { text: s.title }), el('div.s', { text: `${ST.formatName(s.format)} · ${s.chapters} ${s.chapters === 1 ? 'chapter' : 'chapters'}` }), el('div.s', { text: s.publication ? ST.PUB[s.publication][0] : s.submission ? ST.STATUS[s.submission][0] : 'Private draft' })))))) ];
   };
 
   function detailsForm(s, save) {
-    const t = val(s.title, { maxLength: 120, required: true }), f = select([['manga', 'Manga (pages)'], ['manhwa', 'Manhwa (vertical scroll)']], s.format || 'manga'), y = area(s.synopsis, { maxLength: 3000 }), g = val(s.genres, { maxLength: 150 }), l = val(s.language || 'en', { maxLength: 20 }), ra = select([['', 'Choose…'], ['everyone', 'Everyone'], ['teen', 'Teen'], ['mature', 'Mature']], s.rating || '');
+    const t = val(s.title, { maxLength: 120, required: true }), f = ST.formatPicker(s.format || 'manga', false, s.reads), y = area(s.synopsis, { maxLength: 3000 }), g = val(s.genres, { maxLength: 150 }), l = val(s.language || 'en', { maxLength: 20 }), ra = select([['', 'Choose…'], ['everyone', 'Everyone'], ['teen', 'Teen'], ['mature', 'Mature']], s.rating || '');
     const c = area((s.contributors || []).map(x => x.name + (x.role ? ', ' + x.role : '')).join('\n'), { placeholder: 'One per line: Name, role' });
-    return form([field('Title', t), field('Format', f), field('Synopsis', y, 'What the story is about, for readers and reviewers.'), field('Genres', g, 'Separate with commas.'), field('Language', l), field('Audience', ra, 'Needed before it can be published.'), field('Contributors', c, 'Everyone who worked on it, one per line, like: Ada, colours')],
-      () => save({ title: t.value, format: f.value, synopsis: y.value, genres: g.value, language: l.value, rating: ra.value, contributors: c.value.split('\n').map(x => { const [n, ...r] = x.split(','); return { name: n.trim(), role: r.join(',').trim() }; }).filter(x => x.name) }), s.id ? 'Save details' : 'Make this work');
+    return form([field('Title', t), el('div.f', el('span', { text: 'Format' }), f), field('Synopsis', y, 'What the story is about, for readers and reviewers.'), field('Genres', g, 'Separate with commas.'), field('Language', l), field('Audience', ra, 'Needed before it can be published.'), field('Contributors', c, 'Everyone who worked on it, one per line, like: Ada, colours')],
+      () => save({ title: t.value, format: f.value, reads: f.reads, synopsis: y.value, genres: g.value, language: l.value, rating: ra.value, contributors: c.value.split('\n').map(x => { const [n, ...r] = x.split(','); return { name: n.trim(), role: r.join(',').trim() }; }).filter(x => x.name) }), s.id ? 'Save details' : 'Make this work');
   }
   P.newWork = async () => needProfile() ? [head('New work'), profileFirst()] : [head('New work', 'Only you can see it until you submit it.'), el('div.panel.glass.s8', detailsForm({}, async b => { const r = await post('/series', b); ST.dirty = false; location.hash = '#/works/' + r.series.id; return 'Made'; }))];
 
@@ -48,20 +48,23 @@
     const again = () => ST.render();
     const tabs = [['details', 'Details'], ['chapters', 'Chapters'], ['rights', 'Rights'], ['submit', 'Submission']];
     const body = { details, chapters, rights, submit }[tab] ? { details, chapters, rights, submit }[tab]() : details();
-    return [head(s.title, [cap(s.format), pubState ? ST.PUB[pubState][0] + (pubState === 'scheduled' ? ' for ' + when(pub.publish_at) : '') : null, sub ? ST.STATUS[sub.status][0] : 'Private draft'].filter(Boolean).join(' · '), link(d.mine ? '#/works' : '#/staff', 'Back')),
+    return [head(s.title, [ST.formatName(s.format), pubState ? ST.PUB[pubState][0] + (pubState === 'scheduled' ? ' for ' + when(pub.publish_at) : '') : null, sub ? ST.STATUS[sub.status][0] : 'Private draft'].filter(Boolean).join(' · '), link(d.mine ? '#/works' : '#/staff', 'Back')),
       locked && d.mine ? el('p.note', { text: 'The reviewers have this work, so it can\'t be changed. Withdraw the submission to edit it.' }) : null,
-      d.mine ? null : el('p.note', { text: 'You\'re looking at another creator\'s private work as Koru staff. You can\'t change it.' }),
+      d.mine ? null : el('p.note.staff-view', { text: 'You\'re looking at another creator\'s private work as Koru staff. You can\'t change it.' }),
       el('div.tabs', { role: 'tablist' }, tabs.map(([k, t]) => el('button.chip' + (k === tab ? '.on' : ''), { type: 'button', role: 'tab', 'aria-selected': String(k === tab), onclick: () => { location.hash = `#/works/${id}/${k}`; } }, t))), body];
 
     function details() {
       const cover = d.files.find(f => f.role === 'cover');
       const pick = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true, onchange: async () => { const f = pick.files[0]; if (!f) return; try { await ST.upload(`/series/${id}/files?role=cover`, f); toast('Cover saved'); again(); } catch (e) { toast('Cover not saved: ' + e.message); } } });
       return el('div.panels', el('div.panel.glass.s8', edit ? detailsForm(s, async b => { await post('/series/' + id, b); return 'Saved'; })
-        : el('dl.kv', [['Title', s.title], ['Format', cap(s.format)], ['Synopsis', s.synopsis || 'None'], ['Genres', s.genres || 'None'], ['Language', s.language], ['Audience', s.rating ? cap(s.rating) : 'Not chosen'], ['Contributors', s.contributors.map(x => x.name + (x.role ? ' (' + x.role + ')' : '')).join(', ') || 'None']].flatMap(([k, v]) => [el('dt', { text: k }), el('dd', { text: v })]))),
+        : el('dl.kv', [['Title', s.title], ['Format', ST.formatName(s.format)], ['Synopsis', s.synopsis || 'None'], ['Genres', s.genres || 'None'], ['Language', s.language], ['Audience', s.rating ? cap(s.rating) : 'Not chosen'], ['Contributors', s.contributors.map(x => x.name + (x.role ? ' (' + x.role + ')' : '')).join(', ') || 'None']].flatMap(([k, v]) => [el('dt', { text: k }), el('dd', { text: v })]))),
         el('div.panel.glass.s4', el('h2', { text: 'Cover' }), el('div.coverbox', cover ? ST.img(cover.id, 'Cover of ' + s.title) : s.title[0].toUpperCase()), edit ? [pick, el('button.btn', { type: 'button', onclick: () => pick.click() }, cover ? 'Replace cover' : 'Add a cover')] : null, el('p.muted.fine', { text: 'PNG, JPEG or WebP, up to 10 MB.' })));
     }
     function chapters() {
       const no = el('input.txt', { type: 'number', min: 0, step: 'any', value: String((d.chapters.at(-1)?.number || 0) + 1) }), ti = val('', { maxLength: 120 });
+      // fn answers false when it only wants a second press
+      const tool = (ic, title, fn) => el('button', { type: 'button', title, 'aria-label': title, onclick: async e => { const t = e.currentTarget; if (t.disabled) return; t.disabled = true; try { if (await fn() !== false) again(); } catch (x) { toast(x.message, 'error'); } t.disabled = false; } }, K.icon(ic));
+      const removeTool = (f, i) => { let at = 0; return tool('trash', `Remove page ${i + 1}`, () => { if (Date.now() - at > 4000) { at = Date.now(); toast('Press again to remove this page.'); return false; } return post(`/series/${id}/files/${f.id}/remove`); }); };
       return el('div.panels', d.chapters.length ? d.chapters.map(c => {
         const files = d.files.filter(f => f.chapter_id === c.id), bar = el('progress', { max: 1, value: 0, hidden: true, 'aria-label': 'Upload progress' }), line = el('p.save', { role: 'status' });
         const pick = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp,image/gif', multiple: true, hidden: true, onchange: async () => {
@@ -75,8 +78,8 @@
           if (failed.length) { line.className = 'err'; line.textContent = 'Not uploaded: ' + failed.join(' · ') + '. The pages already there are safe.'; } else again();
         } });
         return el('div.panel.glass', el('h2', { text: `Chapter ${c.number}${c.title ? ': ' + c.title : ''}` }), el('p.muted.fine', { text: `${files.length} ${files.length === 1 ? 'page' : 'pages'}` }),
-          files.length ? el('div.pages', files.slice(0, 60).map(f => el('div', ST.img(f.id, 'Page ' + f.pos)))) : null, files.length > 60 ? el('p.muted', { text: `and ${files.length - 60} more` }) : null,
-          edit ? [pick, el('button.btn', { type: 'button', onclick: () => pick.click() }, 'Add pages'), el('p.muted.fine', { text: 'Pages go in by file name (1, 2, 3…). Up to 10 MB each.' }), bar, line] : null);
+          files.length ? el('div.pages', files.slice(0, 300).map((f, i) => el('div', ST.img(f.id, 'Page ' + (i + 1)), edit ? el('span.pg-tools', i ? tool('back', `Move page ${i + 1} earlier`, () => post(`/series/${id}/files/${f.id}/move`, { by: -1 })) : null, removeTool(f, i), i < files.length - 1 ? tool('next', `Move page ${i + 1} later`, () => post(`/series/${id}/files/${f.id}/move`, { by: 1 })) : null) : null))) : null, 
+          edit ? [pick, el('div.row', el('button.btn', { type: 'button', onclick: () => pick.click() }, 'Add pages'), files.length ? sure('Remove all pages', async () => { const r = await post(`/series/${id}/chapters/${c.id}/clear`); toast(`${r.removed} ${r.removed === 1 ? 'page' : 'pages'} removed`); again(); }) : null), el('p.muted.fine', { text: 'Pages go in by file name (1, 2, 3…). Up to 10 MB each.' }), bar, line] : null);
       }) : el('div.panel.glass.empty', el('h2', { text: 'No chapters yet' }), el('p.muted', { text: 'Add one, then add its pages.' })),
       edit ? el('div.panel.glass.s6', el('h2', { text: 'Add a chapter' }), form([field('Number', no), field('Title', ti, 'Optional.')], async () => { await post(`/series/${id}/chapters`, { number: no.value, title: ti.value }); ST.dirty = false; again(); return 'Added'; }, 'Add chapter')) : null);
     }
@@ -127,11 +130,11 @@
   P.profile = async () => {
     const p = ST.me.profile || {}, isNew = !ST.me.profile;
     const pen = val(p.pen_name || ST.me.user.name, { maxLength: 60 }), bio = area(p.bio, { maxLength: 1500 }), links = area((p.links || []).join('\n'), { placeholder: 'https://…' }), lang = val(p.languages, { maxLength: 100 });
-    const mg = el('input', { type: 'checkbox', checked: /manga/.test(p.formats || '') }), mh = el('input', { type: 'checkbox', checked: /manhwa/.test(p.formats || '') }), adult = el('input', { type: 'checkbox' });
+    const fm = ST.formatPicker(p.formats || [], true), adult = el('input', { type: 'checkbox' });
     return [head('Creator profile', isNew ? 'This is the same Koru account as the Reader. Studio can\'t see your library, history or chats.' : `Creator since ${when(p.created)}. Not shown publicly yet.`),
-      el('div.panel.glass.s8', form([field('Pen name', pen), field('About you', bio), field('Links', links, 'One per line, starting with https://. Up to 6.'), field('Languages', lang), el('label.c', mg, 'I make manga'), el('label.c', mh, 'I make manhwa'),
+      el('div.panel.glass.s8', form([field('Pen name', pen), field('About you', bio), field('Links', links, 'One per line, starting with https://. Up to 6.'), field('Languages', lang), el('div.f', el('span', { text: 'What you make' }), fm, el('small', { text: 'Pick as many as you like, and add your own.' })),
         isNew ? el('label.c', adult, el('span', 'I\'m 18 or over. ', el('span.muted', { text: 'Ages 15 to 17 need a verified guardian, and that system isn\'t open yet.' }))) : null],
-      async () => { const r = await post('/profile', { pen_name: pen.value, bio: bio.value, links: links.value.split('\n').map(x => x.trim()).filter(Boolean), languages: lang.value, formats: [mg.checked && 'manga', mh.checked && 'manhwa'].filter(Boolean), adult: adult.checked }); ST.me.profile = r.profile; if (isNew) { ST.dirty = false; location.hash = '#/works'; } return 'Saved'; }, isNew ? 'Make my profile' : 'Save profile'))];
+      async () => { const r = await post('/profile', { pen_name: pen.value, bio: bio.value, links: links.value.split('\n').map(x => x.trim()).filter(Boolean), languages: lang.value, formats: fm.value, adult: adult.checked }); ST.me.profile = r.profile; if (isNew) { ST.dirty = false; location.hash = '#/works'; } return 'Saved'; }, isNew ? 'Make my profile' : 'Save profile'))];
   };
 
   // sections that aren't built: said plainly, with nothing to press
@@ -139,8 +142,7 @@
     create: ['Koru Forge', 'The creative workspace: pages, panels, speech bubbles, captions and sound effects, for page-based and vertical-scroll comics.', 'Until it\'s ready, draw in your own software and add the finished pages to a chapter in My works.'],
     originals: ['Koru Originals', 'Koru\'s own publishing programme. Every agreement is negotiated on its own, with no set percentage and no promised payments.', 'You can already mark a submission as Originals so reviewers know. Proposals, milestones and agreements come later.'],
     market: ['Koru Market', 'Digital products and publishing services from creators.', 'No listings, orders or payments exist yet, and the commission hasn\'t been decided.'],
-    events: ['Koru Events', 'A directory of conventions, competitions, showcases and launches.', 'No events are listed yet.'],
-    insights: ['Insights', 'How your published works are doing, without showing any single reader\'s activity.', 'There\'s nothing to measure until works are public in Koru Reader.']
+    events: ['Koru Events', 'A directory of conventions, competitions, showcases and launches.', 'No events are listed yet.']
   };
   P.planned = async k => { const [t, what, now] = PLANNED[k]; return [head(t, null, el('span.tag.warn', { text: 'Not built yet' })), el('div.empty', K.fox(), el('h3', { text: what }), el('p', { text: now }))]; };
 })();

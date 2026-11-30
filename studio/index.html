@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Koru Studio</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data: https://avatars.githubusercontent.com; connect-src 'self' https://koru-api-dev.koru-app.workers.dev http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data: https://avatars.githubusercontent.com https://koru-api-dev.koru-app.workers.dev http://127.0.0.1:*; connect-src 'self' https://koru-api-dev.koru-app.workers.dev http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <link rel="icon" href="icon.svg">
 <!-- /reader/ is Koru Reader's own web folder: Studio uses the same styles, themes and Appearance settings (serve.mjs) -->
 <link rel="stylesheet" href="reader/koru.css">
@@ -15,6 +15,7 @@
 </head>
 <body>
 <div class="bgfx" aria-hidden="true"><div class="orb o1 base"></div><div class="orb o2 base"></div><div class="orb o3 base"></div><div class="dl"><div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div></div><div class="dl"><div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div></div></div>
+<div class="titlebar" aria-hidden="true"><span id="tb-fox"></span><span>KORU STUDIO</span></div>
 <div class="shell">
   <nav class="sidebar" aria-label="Koru Studio" hidden>
     <a class="side-logo" href="#/overview" title="Koru Studio"></a>
@@ -31,9 +32,13 @@
 <script src="reader/js/look-settings.js"></script>
 <script src="reader/js/sync-prefs.js"></script>
 <script src="core.js"></script>
+<script src="formats.js"></script>
+<script src="account.js"></script>
 <script src="pages.js"></script>
 <script src="staff.js"></script>
 <script src="earnings.js"></script>
+<script src="dashboard.js"></script>
+<script src="discord.js"></script>
 <script src="settings.js"></script>
 <script src="app.js"></script>
 </body>

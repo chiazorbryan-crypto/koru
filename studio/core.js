@@ -3,8 +3,8 @@
 const ST = window.ST = {};
 ST.el = K.el;   // the Reader's helpers (reader/js/core.js)
 const store = ST.store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} } };
-// The TEST server. A different one can be used only while developing on this computer (?api=http://127.0.0.1:...).
-const dev = /^(localhost|127\.0\.0\.1)$/.test(location.hostname), ask = new URLSearchParams(location.search).get('api');
+// The TEST server. A different one can be used on this computer (?api=http://127.0.0.1:..., or the app's --test-api).
+const inApp = ST.inApp = location.protocol === 'korustudio:', dev = inApp || /^(localhost|127\.0\.0\.1)$/.test(location.hostname), ask = new URLSearchParams(location.search).get('api');
 ST.server = dev && /^http:\/\/127\.0\.0\.1:\d+$/.test(ask || '') ? ask : 'https://koru-api-dev.koru-app.workers.dev';
 const TK = 'koru-studio-token:' + ST.server;
 ST.token = () => store.get(TK);
@@ -16,7 +16,7 @@ ST.api = async function (path, { method = 'GET', body } = {}) {
   const j = await r.json().catch(() => ({}));
   if (r.status === 401 && ST.token()) {
     // the sign-in ended: keep what's typed on screen, so it isn't lost
-    const e = new Error('You\'ve been signed out. Open Koru Studio in another tab and sign in, then save again.'); e.status = 401;
+    const e = new Error(inApp ? 'You\'ve been signed out. Copy anything you haven\'t saved, then press F5 and sign in again.' : 'You\'ve been signed out. Open Koru Studio in another tab and sign in, then save again.'); e.status = 401;
     if (!ST.dirty) { ST.setToken(null); ST.me = null; ST.render?.(); e.message = 'You\'ve been signed out. Sign in again.'; }
     throw e;
   }

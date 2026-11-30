@@ -61,6 +61,14 @@ async function tests() {
   ok('republishing before approval changes nothing', (await post(pbl, '/staff/publish/' + id)).chapters === 1);
   await accept(); await post(pbl, '/staff/publish/' + id); const s2 = await pub('/' + id);
   ok('a second chapter appears after approval', s2.chapters.length === 2 && s2.title === 'CHANGED' && s2.chapters[0].date === s.chapters[0].date && s2.latest === 2, s2);
+  // pages out and moved, after publishing
+  const F = async () => (await get(a, '/series/' + id)).files.filter(f => f.chapter_id === c1.id).map(f => f.id), f0 = await F();
+  ok('someone else can\'t remove or move pages', (await post(other, `/series/${id}/files/${f0[0]}/remove`)).status === 404 && (await post(other, `/series/${id}/chapters/${c1.id}/clear`)).status === 404 && (await post(rev, `/series/${id}/files/${f0[0]}/remove`)).status === 404);
+  await post(a, `/series/${id}/files/${f0[0]}/move`, { by: 1 }); ok('a page moves one place', (await F()).join() === [f0[1], f0[0], f0[2]].join(), await F());
+  await post(a, `/series/${id}/files/${f0[0]}/move`, { by: 1 }); await post(a, `/series/${id}/files/${f0[0]}/move`, { by: 1 }); ok('the last page can\'t go further', (await F()).at(-1) === f0[0] && (await post(a, `/series/${id}/files/${f0[0]}/move`, { by: 5 })).status === 400);
+  await post(a, `/series/${id}/files/${f0[1]}/remove`); ok('a removed page leaves the draft', (await F()).length === 2);
+  ok('but readers still see the version that was approved', (await fetch(`${API}/v1/catalogue/files/${f0[1]}?x=9`)).status === 200 && (await pub(`/${id}/${c1.id}`)).pages.length === 3);
+  ok('all pages of a chapter out', (await post(a, `/series/${id}/chapters/${c1.id}/clear`)).removed === 2 && (await F()).length === 0); for (let k = 11; k <= 13; k++) await up('role=page&chapter=' + c1.id, k);
   ok('its page opens now', (await fetch(`${API}/v1/catalogue/files/${f2.id}?x=1`)).status === 200);
   // pause, rights
   ok('pausing needs a reason', (await post(pbl, `/staff/publications/${id}/status`, { status: 'paused' })).status === 400);

@@ -35,6 +35,7 @@ export class Vault extends DurableObject {
     for (const t of by.values()) { try { out.push(JSON.parse(t)); } catch {} }
     return out;
   }
+  async times() { return this.sql.exec('SELECT device, at FROM hashes').toArray(); }
   async drop(device) { this.sql.exec('DELETE FROM files WHERE device = ?', device); this.sql.exec('DELETE FROM hashes WHERE device = ?', device); }
   async dropAll() { this.sql.exec('DELETE FROM files'); this.sql.exec('DELETE FROM hashes'); }
 }

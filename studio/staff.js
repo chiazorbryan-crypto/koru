@@ -18,7 +18,7 @@
     const NEXT = { submitted: [['in_review', 'Start review'], ['declined', 'Reject']], in_review: [['accepted', 'Approve'], ['changes', 'Request changes'], ['declined', 'Reject']], changes: [['in_review', 'Take back into review'], ['declined', 'Reject']] };
     return el('div.panels', el('div.panel.glass.s4', field('Show', pick)), submissions.length ? submissions.map(b => {
       const note = area('', { placeholder: 'Reason (needed to reject or request changes)', 'aria-label': 'Reason' });
-      return el('div.panel.glass', el('div.head', el('div', el('h2', { text: b.title }), el('p.muted.fine', { text: `${b.pen_name || 'Creator'} · ${cap(b.format)} · ${cap(b.track)} · ${when(b.updated)}` })), link(`#/works/${b.series_id}`, 'Open the work')), b.pitch ? el('p', { text: b.pitch }) : null,
+      return el('div.panel.glass', el('div.head', el('div', el('h2', { text: b.title }), el('p.muted.fine', { text: `${b.pen_name || 'Creator'} · ${ST.formatName(b.format)} · ${cap(b.track)} · ${when(b.updated)}` })), link(`#/works/${b.series_id}`, 'Open the work')), b.pitch ? el('p', { text: b.pitch }) : null,
         NEXT[b.status] ? [note, el('div.row', NEXT[b.status].map(([to, t]) => act(t, async () => { await post('/staff/submissions/' + b.id, { status: to, note: note.value }); toast('Done: ' + ST.STATUS[to][0]); ST.render(); }, to === 'accepted' ? '.primary' : to === 'declined' ? '.bad' : '')))] : null);
     }) : el('div.panel.glass.empty', el('p.muted', { text: 'Nothing here.' })));
   }
@@ -27,7 +27,7 @@
     return el('div.panels', d.open ? el('p.note', { text: 'Test server: publishing here only reaches a Koru Reader that has the test catalogue switched on.' }) : el('p.note.draft', { text: 'Publishing isn\'t open on this server.' }),
       el('div.panel.glass', el('h2', { text: 'Approved, ready to publish' }), d.ready.length ? el('ul.list', d.ready.map(r => {
         const day = el('input.txt', { type: 'date', 'aria-label': 'Publish date for ' + r.title });
-        return el('li', el('div.grow', el('b', { text: r.title }), el('span.muted.fine', { text: cap(r.format) + ' · approved ' + when(r.updated) })), el('div.row', el('span.muted.fine', { text: 'On (empty = now)' }), day, act('Publish', async () => { await post('/staff/publish/' + r.series_id, { label: 'independent', publish_at: day.value ? new Date(day.value + 'T00:00').getTime() : undefined }); toast('Published'); ST.render(); }, '.primary'), link(`#/works/${r.series_id}`, 'Open the work')));
+        return el('li', el('div.grow', el('b', { text: r.title }), el('span.muted.fine', { text: ST.formatName(r.format) + ' · approved ' + when(r.updated) })), el('div.row', el('span.muted.fine', { text: 'On (empty = now)' }), day, act('Publish', async () => { await post('/staff/publish/' + r.series_id, { label: 'independent', publish_at: day.value ? new Date(day.value + 'T00:00').getTime() : undefined }); toast('Published'); ST.render(); }, '.primary'), link(`#/works/${r.series_id}`, 'Open the work')));
       })) : el('p.muted', { text: 'Nothing waiting.' })),
       el('div.panel.glass', el('h2', { text: 'In the catalogue' }), d.publications.length ? el('ul.list', d.publications.map(x => {
         const why = val('', { placeholder: 'Reason', 'aria-label': 'Reason for ' + x.title }), st = x.status === 'published' && x.publish_at > Date.now() ? 'scheduled' : x.status;
