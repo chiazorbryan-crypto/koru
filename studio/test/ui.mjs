@@ -171,7 +171,7 @@ try {
   ok('the dashboard sums are right', ds === '', ds);
   for (const [w2, h2] of [[900, 700], [1280, 800], [1920, 1080]]) { await size(w2, h2, true); await sleep(400); ok(`the dashboard fits at ${w2}px`, await ev("(v=>v.scrollWidth<=v.clientWidth+1)(document.querySelector('.view:not(.leave)'))&&(c=>c.querySelector('svg').clientWidth<=c.clientWidth+1)(document.querySelector('.view:not(.leave) .ch'))")); } await size(1440, 900, true);
   await ev("document.querySelector('.view:not(.leave) .ch').closest('.panel').querySelector('.seg').children[2].click()"); await sleep(200); ok('the chart switches what it shows', /^Readers per day/.test(await ev("document.querySelector('.view:not(.leave) .dash-head h2').innerText")));
-  await click('Back to my real figures'); await sleep(600); ok('and back to real figures', !/EXAMPLE/.test(await text()));
+  await click('Back to my real figures'); ok('and back to real figures', await until("!/EXAMPLE/.test(document.body.innerText)"));
   // ---- Discord ----
   const dz = await ev(`(()=>{const f=ST.discordShow;return [f('#/works/abc/chapters','Secret Title',{}).details==='Making a comic',!JSON.stringify(f('#/works/abc','Secret Title',{})).includes('Secret'),f('#/works/abc/chapters','Moon Fox',{titles:true}).details==='Moon Fox',f('#/works/abc/chapters','x',{}).state==='Working on chapters',f('#/staff/review','Their Title',{titles:true}).details==='Making a comic',f('#/works/new','New work',{titles:true}).details==='Making a comic',f('#/overview','',{button:false}).button===false].map((x,i)=>x?'':i).filter(x=>x!=='').join()})()`);
   ok('Discord: titles of your works stay hidden unless you show them', dz === '', dz);
