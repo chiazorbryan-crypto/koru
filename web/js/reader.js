@@ -34,6 +34,7 @@
     saveProgress();
     state?.cleanup?.();
     const b = box; box = null; state = null;
+    document.body.classList.remove('rd-bars');
     document.documentElement.classList.remove('reading');
     if (b.classList.contains('zen')) K.api.post('/k/fullscreen', { on: false }).catch(() => {});
     b.style.animation = 'fade-out var(--t-fast) both';
@@ -62,6 +63,9 @@
     if (first) {
       box = el('div.reader');
       document.body.append(box);
+      // the bars showing is a class on the body (body:has() restyled everything each time a page piece arrived)
+      const b = box, bars = () => document.body.classList.toggle('rd-bars', box === b && !b.classList.contains('hide-ui') && !b.classList.contains('zen'));
+      new MutationObserver(bars).observe(b, { attributes: true, attributeFilter: ['class'] }); bars();
       document.documentElement.classList.add('reading');
     } else { saveProgress(); state?.cleanup?.(); }
     const my = state = { provider, slug, chapterSlug, page: 0, pages: [] };
@@ -394,7 +398,7 @@
       try {
         const file = await fileOf(i);
         if (!live()) return;
-        const layer = el('div.slices.tiles');
+        const layer = el('div.slices.pieces');
         let tail = Promise.resolve();
         // the part you're looking at comes first (you may be in the middle of the page)
         const r0 = wrap.getBoundingClientRect(), from = r0.height > 0 ? Math.max(0, Math.min(0.98, -r0.top / r0.height)) : 0;
@@ -934,8 +938,7 @@
       pagesBox.addEventListener('scroll', () => {
         K.moving?.(); scrolledAt = performance.now();
         if (follows()) kickAmb();
-        guard.until = performance.now() + 250;
-        if (!guard.raf) guard.raf = requestAnimationFrame(guardTick);
+        if (!ambHidden) { guard.until = performance.now() + 250; if (!guard.raf) guard.raf = requestAnimationFrame(guardTick); }
         if (ticking) return;
         ticking = true;
         requestAnimationFrame(() => { ticking = false; const y = pagesBox.scrollTop; if (Math.abs(y - lastY) > 80) { if (y > lastY && !box?.classList.contains('hide-ui')) box?.classList.add('hide-ui'); lastY = y; } });

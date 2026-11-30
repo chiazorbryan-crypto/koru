@@ -416,8 +416,8 @@ input.txt:focus { border-color: var(--accent); }
 .reader .pg .slices { animation: fade-in var(--t-fast) both; }
 .reader .pg .slices canvas { display: block; width: 100%; height: auto; }
 /* phones: pieces are placed exactly, and nothing fades in (fading a page 12,000 px tall is what stutters) */
-.reader .pg .slices.tiles { position: absolute; inset: 0; animation: none; }
-.reader .pg .slices.tiles canvas { position: absolute; left: 0; width: 100%; }
+.reader .pg .slices.pieces { position: absolute; inset: 0; animation: none; }
+.reader .pg .slices.pieces canvas { position: absolute; left: 0; width: 100%; }
 .reader .pg.prev { background: 0 0 / 100% 100% no-repeat; }
 .reader .pg.prev .ph { opacity: 0; }
 .reader.paged .pages { display: grid; place-items: center; overflow: hidden; }

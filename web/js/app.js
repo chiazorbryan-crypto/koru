@@ -168,7 +168,7 @@
   const bgfx = document.querySelector('.bgfx');
   let stillT = 0, away = !document.hasFocus();
   const still = ms => { bgfx?.classList.add('still'); clearTimeout(stillT); stillT = setTimeout(() => { if (!away) bgfx?.classList.remove('still'); }, ms); };
-  document.addEventListener('scroll', () => still(260), { capture: true, passive: true });
+  document.addEventListener('scroll', () => { if (!document.documentElement.classList.contains('reading')) still(260); }, { capture: true, passive: true });
   window.addEventListener('hashchange', () => still(700));
   window.addEventListener('blur', () => { away = true; bgfx?.classList.add('still'); });
   window.addEventListener('focus', () => { away = false; still(150); });

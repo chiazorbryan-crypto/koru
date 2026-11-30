@@ -198,7 +198,7 @@ html.reading .mu-spot { display: block; }
 .mu-spot[data-c=bl] { left: 0; bottom: 0; } .mu-spot[data-c=br] { right: 0; bottom: 0; }
 .mu-spot[data-c=tl] { left: 0; top: var(--titlebar); } .mu-spot[data-c=tr] { right: 0; top: var(--titlebar); }
 /* while the reader's own bars show, the spot is only the thin strip beside them */
-body:has(.reader:not(.hide-ui):not(.zen)) .mu-spot { width: 12px; }
+body.rd-bars .mu-spot { width: 12px; }
 .mu-spot-tab { display: none; }
 @media (pointer: coarse) {
   .mu-spot { width: 22px; height: 54px; }

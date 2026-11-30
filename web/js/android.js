@@ -436,6 +436,7 @@
   let barView = null, io = null, ioTarget = null, setPage = false;
   function refreshBar() {
     refreshT = 0;
+    document.body.classList.toggle('an-selbar', !!main.querySelector('.selbar'));   // (a class instead of html:has(): that one restyled the whole app on every change)
     const v = curView(), r = routeName();
     const deep = !isTop(r) || setPage;
     html.classList.toggle('an-nonav', r !== 'read' && !isTop(r));
