@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en" data-side="left" data-side-style="island" data-transition="zoom" class="studio">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Koru Studio</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' blob: data: https://avatars.githubusercontent.com; connect-src 'self' https://koru-api-dev.koru-app.workers.dev http://127.0.0.1:*; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="icon" href="icon.svg">
+<!-- /reader/ is Koru Reader's own web folder: Studio uses the same styles, themes and Appearance settings (serve.mjs) -->
+<link rel="stylesheet" href="reader/koru.css">
+<link rel="stylesheet" href="reader/lively.css">
+<link rel="stylesheet" href="reader/extras.css">
+<link rel="stylesheet" href="studio.css">
+</head>
+<body>
+<div class="bgfx" aria-hidden="true"><div class="orb o1 base"></div><div class="orb o2 base"></div><div class="orb o3 base"></div><div class="dl"><div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div></div><div class="dl"><div class="orb o1"></div><div class="orb o2"></div><div class="orb o3"></div></div></div>
+<div class="shell">
+  <nav class="sidebar" aria-label="Koru Studio" hidden>
+    <a class="side-logo" href="#/overview" title="Koru Studio"></a>
+    <div class="nav"><div class="nav-pill"></div></div>
+    <button class="side-min-btn" title="Minimize sidebar" aria-label="Minimize sidebar"></button>
+  </nav>
+  <main class="main" id="main"></main>
+</div>
+<noscript>Koru Studio needs JavaScript.</noscript>
+<script src="reader/js/core.js"></script>
+<script src="shim.js"></script>
+<script src="reader/js/theme.js"></script>
+<script src="reader/js/look-preview.js"></script>
+<script src="reader/js/look-settings.js"></script>
+<script src="reader/js/sync-prefs.js"></script>
+<script src="core.js"></script>
+<script src="pages.js"></script>
+<script src="staff.js"></script>
+<script src="earnings.js"></script>
+<script src="settings.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

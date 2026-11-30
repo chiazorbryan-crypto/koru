@@ -122,6 +122,21 @@ export default {
         ctx.waitUntil(cache.put(key, res.clone()));
         return res;
       }
+      // ---- read-only backup export (Koru staff only, with the EXPORT_KEY secret; nothing here changes data) ----
+      if (path.startsWith('/admin/export/') && req.method === 'GET') {
+        const key = req.headers.get('X-Koru-Export') || '';
+        const want = env.EXPORT_KEY || '';
+        let diff = want.length === key.length && want.length >= 32 ? 0 : 1;
+        for (let i = 0; i < Math.min(want.length, key.length); i++) diff |= want.charCodeAt(i) ^ key.charCodeAt(i);
+        if (diff) return err(404, 'Not found');
+        if (path === '/admin/export/hub') return json(await hub(env).exportAll());
+        if (path === '/admin/export/media') return json(await media(env).listAll());
+        let x = path.match(/^\/admin\/export\/crew\/([a-z2-9]{8})$/);
+        if (x) return json(await crewStub(env, x[1]).exportAll());
+        x = path.match(/^\/admin\/export\/vault\/(\d{1,12})$/);
+        if (x) return json(await vault(env, Number(x[1])).exportAll());
+        return err(404, 'Not found');
+      }
       // ---- GitHub device sign-in ----
       if (path === '/auth/start' && req.method === 'POST') {
         if (!env.GITHUB_CLIENT_ID) return err(503, 'Sign-in isn\'t set up on the server yet.');
@@ -318,6 +333,11 @@ export class Hub extends DurableObject {
     if (viewer !== id && !this.rows('SELECT 1 FROM members a JOIN members b ON a.crew = b.crew WHERE a.user = ? AND b.user = ? LIMIT 1', viewer, id).length) return null;
     const u = this.user(id); return u ? card(u) : null;
   }
+  // backup: everything except sign-in sessions (only how many there are)
+  async exportAll() {
+    return { at: Date.now(), users: this.rows('SELECT * FROM users ORDER BY id'), crews: this.rows('SELECT * FROM crews ORDER BY created'),
+      members: this.rows('SELECT * FROM members ORDER BY crew, added'), sessions: this.rows('SELECT COUNT(*) AS n FROM sessions')[0].n };
+  }
   async signOut(hash) { this.sql.exec('DELETE FROM sessions WHERE hash = ?', hash); return true; }
   membersOf(crew) { return this.rows('SELECT u.* FROM members m JOIN users u ON u.id = m.user WHERE m.crew = ? ORDER BY m.added', crew).map(person); }
   async crew(id) { const c = this.rows('SELECT * FROM crews WHERE id = ?', id)[0]; return c ? { id: c.id, name: c.name, owner: c.owner, members: this.membersOf(c.id) } : null; }
@@ -381,6 +401,9 @@ export class Media extends DurableObject {
     for (let i = 0, part = 0; i < buf.byteLength; i += PART, part++) this.sql.exec('INSERT INTO media (id, part, type, size, owner, at, data) VALUES (?, ?, ?, ?, ?, ?, ?)', id, part, type, buf.byteLength, owner, t, buf.slice(i, i + PART));
     return true;
   }
+  async listAll() {
+    return { at: Date.now(), media: this.sql.exec('SELECT id, type, size, owner, at, COUNT(*) AS parts, SUM(length(data)) AS stored FROM media GROUP BY id ORDER BY at').toArray() };
+  }
   async get(id) {
     if (!MEDIA_RE.test(id)) return null;
     const rows = this.sql.exec('SELECT type, size, data FROM media WHERE id = ? ORDER BY part', id).toArray();
@@ -418,6 +441,7 @@ export class Vault extends DurableObject {
     return out;
   }
   async drop(device) { this.sql.exec('DELETE FROM files WHERE device = ?', device); }
+  async exportAll() { return { at: Date.now(), rows: this.sql.exec('SELECT device, part, at, body FROM files ORDER BY device, part').toArray() }; }
 }
 
 // ---------- Crew: the chat and the live connections ----------
@@ -496,6 +520,7 @@ export class Crew extends DurableObject {
     return rows.reverse().map(r => this.out(r, cache));
   }
   lastId() { return this.sql.exec('SELECT MAX(id) AS id FROM msgs').toArray()[0]?.id || 0; }
+  async exportAll() { return { at: Date.now(), meta: this.sql.exec('SELECT k, v FROM meta').toArray(), msgs: this.sql.exec('SELECT * FROM msgs ORDER BY id').toArray() }; }
   broadcast(o, except) {
     const s = JSON.stringify(o);
     for (const ws of this.ctx.getWebSockets()) if (ws !== except && ws.readyState === 1) { try { ws.send(s); } catch {} }

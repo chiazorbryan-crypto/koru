@@ -56,8 +56,11 @@
   const RESTORES = 5;
   const keep = () => { const k = (K.data.stats.keep ||= {}); k.restored ||= {}; k.pauses ||= []; k.used ||= {}; return k; };
   const monthKey = (d = new Date()) => day(d).slice(0, 7);
-  const isPaused = k => keep().pauses.some(([a, b]) => k >= a && (!b || k <= b));
-  const kept = (days, d) => readDay(days, d) || !!keep().restored[day(d)];
+  // what counts: this device's and the others' together (sync.js). Restored days add up, the month's restores add up,
+  // and for pauses the device that changed them last wins.
+  const keepAll = () => K.streakKeep?.(keep()) || keep();
+  const isPaused = k => keepAll().pauses.some(([a, b]) => k >= a && (!b || k <= b));
+  const kept = (days, d) => readDay(days, d) || !!keepAll().restored[day(d)];
   function streak() {
     const days = (K.statsAll?.() || K.data.stats)?.days || {};   // with GitHub sync: both PCs
     const d = new Date(); d.setHours(12, 0, 0, 0);
@@ -69,13 +72,13 @@
       else if (!isPaused(day(d))) break;   // a paused day: skipped, the streak carries on past it
       d.setDate(d.getDate() - 1);
     }
-    const pausedNow = keep().pauses.some(([, b]) => !b);
+    const pausedNow = keepAll().pauses.some(([, b]) => !b);
     // days missed since the streak (yesterday backwards), which restores can fill in
     const missed = [];
     const m = new Date(); m.setHours(12, 0, 0, 0); m.setDate(m.getDate() - 1);
     while (missed.length < 8 && !kept(days, m) && !isPaused(day(m))) { missed.push(day(m)); m.setDate(m.getDate() - 1); }
     let before = 0; { const b = new Date(m); while (before < 5000 && (kept(days, b) || isPaused(day(b)))) { if (kept(days, b)) before++; b.setDate(b.getDate() - 1); } }
-    const left = Math.max(0, RESTORES - (keep().used[monthKey()] || 0));
+    const left = Math.max(0, RESTORES - (keepAll().used[monthKey()] || 0));
     const canRestore = missed.length > 0 && missed.length <= 7 && before > 0 && missed.length <= left;
     return { n, today, paused: pausedNow, missed, lost: before, left, canRestore };
   }
@@ -92,6 +95,7 @@
   }
   function pauseStreak(on) {
     const k = keep(), t = day(new Date());
+    k.pauses = keepAll().pauses.map(p => [...p]); k.pausesAt = Date.now();   // start from what every device has agreed on
     if (on) { if (!k.pauses.some(([, b]) => !b)) k.pauses.push([t, null]); K.toast('Streak paused ⏸ Days you skip won\'t break it until you resume.', 'ok'); }
     else {
       const p = k.pauses.find(([, b]) => !b);

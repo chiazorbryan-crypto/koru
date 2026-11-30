@@ -1,0 +1,144 @@
+// Koru Studio: the frame around the pages (the Reader's sidebar, addresses, sign-in, look sync).
+'use strict';
+(function () {
+  const { el, icon, $, $$ } = K;
+  const NAV = [['overview', 'Overview', 'library'], ['works', 'My works', 'book'], ['create', 'Forge', 'pencil', 1], ['submissions', 'Submit', 'send'], ['rights', 'Rights', 'lock'], ['originals', 'Originals', 'sparkle', 1], ['market', 'Market', 'folder', 1], ['events', 'Events', 'calendar', 1], ['insights', 'Insights', 'eye', 1], ['earnings', 'Earnings', 'chart'], ['staff', 'Team', 'users'], ['profile', 'Profile', 'smile'], ['settings', 'Settings', 'settings']];
+  let turn = 0, last = '', view = null;
+
+  // ---------- sidebar (the Reader's) ----------
+  const isStaff = () => { const s = ST.me?.staff; return !!s && (s.reviewer || s.rights || s.legal || s.publisher); };
+  ST.paintNav = () => {
+    const nav = $('.nav'), here = section();
+    $$('.nav-btn').forEach(b => b.remove());
+    for (const [id, label, ic, soon] of NAV) {
+      if (id === 'staff' && !isStaff()) continue;
+      if (soon && K.data.settings.studioHideSoon) continue;
+      nav.append(el('a.nav-btn' + (soon ? '.soon' : '') + (id === here ? '.on' : ''), { href: '#/' + id, dataset: { nav: id }, title: label + (soon ? ' (planned, not built yet)' : ''), ...(id === here ? { 'aria-current': 'page' } : {}) }, icon(ic), el('span', { text: label })));
+    }
+    movePill();
+  };
+  function movePill() {
+    const pill = $('.nav-pill'), on = $('.nav-btn.on');
+    if (!on || K.theme.current().sideMin) { pill.style.opacity = 0; return; }
+    pill.style.opacity = 1; pill.style.width = on.offsetWidth + 'px'; pill.style.height = on.offsetHeight + 'px'; pill.style.transform = `translate(${on.offsetLeft}px, ${on.offsetTop}px)`;
+  }
+  K.movePill = movePill;
+  $('.side-logo').append(K.fox());
+  $('.side-min-btn').append(icon('collapse'));
+  $('.side-min-btn').onclick = () => { const m = !K.theme.current().sideMin; K.theme.set({ sideMin: m }); $('.side-min-btn').title = m ? 'Expand sidebar' : 'Minimize sidebar'; setTimeout(movePill, 380); };
+  window.addEventListener('resize', K.debounce(movePill, 80));
+
+  // ---------- pages ----------
+  const parts = () => (location.hash.replace(/^#\/?/, '') || K.data.settings.studioStart || 'overview').split('/').filter(Boolean).map(decodeURIComponent);
+  const section = () => { const a = parts()[0]; return a === 'contracts' ? 'rights' : a; };
+  function page(path) {
+    const [a, b, c] = path, P = ST.pages;
+    if (a === 'works' && b === 'new') return P.newWork();
+    if (a === 'works' && b) return P.work(b, c);
+    if (a === 'contracts' && b) return P.contract(b);
+    if (a === 'staff') return P.staff(b, c);
+    if (['create', 'originals', 'market', 'events', 'insights'].includes(a)) return P.planned(a);
+    return (P[['works', 'submissions', 'rights', 'earnings', 'profile', 'settings'].includes(a) ? a : 'overview'])();
+  }
+  // a new view slides in and the old one leaves, like the Reader
+  function show(...kids) {
+    const old = view; view = el('section.view.enter', { tabIndex: -1 }, el('div.inner', ...kids));
+    const mine = view; mine.addEventListener('animationend', () => mine.classList.remove('enter'), { once: true });
+    if (old) { old.classList.add('leave'); old.inert = true; setTimeout(() => old.remove(), 220); }
+    $('#main').append(view);
+    return view.firstChild;
+  }
+  ST.render = async function () {
+    const mine = ++turn, same = last === location.hash;
+    if (!ST.token()) { $('.sidebar').hidden = true; return signIn(); }
+    if (!ST.me) {
+      show(el('p.muted', { role: 'status', text: 'Opening Koru Studio…' }));
+      try { ST.me = await ST.get('/me'); }
+      catch (e) { if (mine === turn && ST.token()) show(el('div.empty', K.fox(), el('h3', { text: 'Couldn\'t open Studio' }), el('p', { text: e.message }), el('button.btn', { type: 'button', onclick: ST.render }, icon('refresh'), 'Try again'))); return; }
+      if (mine !== turn) return;
+      ST.look.sync();
+    }
+    $('.sidebar').hidden = false;
+    ST.paintNav();
+    const scroll = same ? view?.scrollTop : 0;
+    let kids;
+    try { kids = await page(parts()); }
+    catch (e) { if (mine !== turn || !ST.token()) return; kids = [el('div.empty', K.fox(), el('h3', { text: e.status === 404 ? 'Not found' : 'That didn\'t load' }), el('p', { text: e.status === 404 ? 'It doesn\'t exist, or it isn\'t yours to see.' : e.message }), el('button.btn', { type: 'button', onclick: ST.render }, icon('refresh'), 'Try again'))]; }
+    if (mine !== turn) return;
+    const inner = show([kids].flat(4).filter(Boolean));
+    inner.dataset.hash = location.hash;
+    if (scroll) view.scrollTop = scroll;
+    document.title = (inner.querySelector('h1')?.textContent || 'Koru Studio') + ' · Koru Studio';
+    if (last && !same) view.focus({ preventScroll: true });
+    last = location.hash;
+  };
+  window.addEventListener('hashchange', () => {
+    if (location.hash === last) return;
+    if (ST.dirty && K.data.settings.studioWarn !== false) { if (!confirm('You have changes that aren\'t saved. Leave without saving?')) { history.replaceState(null, '', last || '#/'); return; } }
+    ST.dirty = false;
+    ST.render();
+  });
+
+  function signIn() {
+    const box = el('div'), start = el('button.btn.primary', { type: 'button' }, icon('users'), 'Sign in with GitHub');
+    start.onclick = async () => {
+      start.disabled = true;
+      try {
+        const s = await ST.api('/auth/start', { method: 'POST' });
+        box.replaceChildren(el('p', { text: 'On GitHub, enter this code and press Authorize:' }), el('div.code', { text: s.code }), el('a.btn', { href: s.url, target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Open GitHub'), el('p.muted', { role: 'status', text: 'Waiting for GitHub…' }));
+        let every = (s.interval || 5) * 1000; const until = Date.now() + (s.expires || 900) * 1000;
+        while (Date.now() < until && box.isConnected) {
+          await new Promise(r => setTimeout(r, every));
+          const p = await ST.api('/auth/poll', { method: 'POST', body: { device: s.device } });
+          if (p.wait) { if (p.interval) every = p.interval * 1000; continue; }
+          ST.setToken(p.token); return ST.render();
+        }
+        if (box.isConnected) throw new Error('The code ran out. Try again.');
+      } catch (e) { box.replaceChildren(el('p.err', { role: 'alert', text: e.message })); start.disabled = false; }
+    };
+    show(el('div.login', el('div.panel.glass', el('div.side-logo', K.fox()), el('h1', { text: 'Koru Studio' }), el('p', { text: 'Make your comics, keep your rights on record and send work for review. Use the same account as Koru Reader.' }), el('p.muted.fine', { text: 'This is a test version. Nothing here is live, signed or paid.' }), start, box)));
+    document.title = 'Koru Studio'; last = '';
+  }
+
+  // ---------- the light that follows the pointer on glass (the Reader's) ----------
+  let lit = null, frame = 0;
+  document.addEventListener('pointermove', e => {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      if (!document.documentElement.classList.contains('spot')) return;
+      const g = e.target.closest?.('.glass');
+      if (lit && lit !== g) lit.classList.remove('lit');
+      if (g) { const r = g.getBoundingClientRect(); g.style.setProperty('--mx', e.clientX - r.left + 'px'); g.style.setProperty('--my', e.clientY - r.top + 'px'); g.classList.add('lit'); }
+      lit = g;
+    });
+  }, { passive: true });
+
+  // ---------- look sync with Koru Reader (only your look; nothing else of the Reader's comes here) ----------
+  let at = 0, busy = null, err = '';
+  ST.look = {
+    state: () => K.data.settings.syncLook === false ? 'Off on this device.' : err ? 'Couldn\'t sync: ' + err : at ? 'Synced ' + K.ago(at) : 'Not synced yet.',
+    sync(loud) {
+      if (K.data.settings.syncLook === false || !ST.token()) return Promise.resolve();
+      return busy ||= (async () => {
+        try {
+          const { looks = [] } = await ST.api('/studio/look');
+          let changed = false;
+          for (const l of looks) if (K.syncPrefs.merge({ look: l })) changed = true;
+          await ST.api('/studio/look', { method: 'POST', body: { look: K.syncPrefs.collect().look } });
+          if (changed) K.save('settings');
+          err = ''; at = Date.now();
+          if (loud) K.toast('Look synced', 'ok');
+        } catch (e) { err = e.message; if (loud) K.toast(err, 'error'); }
+      })().finally(() => { busy = null; });
+    }
+  };
+  const save0 = K.save, stamp = () => { const l = K.syncPrefs.collect().look; return JSON.stringify(l || null); };
+  let sent = '';
+  const push = K.debounce(() => { const j = stamp(); if (j !== sent) { sent = j; ST.look.sync(); } }, 4000);
+  K.save = function (k) { const r = save0.apply(this, arguments); if (k === 'settings') push(); return r; };
+  window.addEventListener('focus', () => { if (Date.now() - at > 60e3) ST.look.sync(); });
+
+  K.theme.apply?.();
+  ST.render();
+})();

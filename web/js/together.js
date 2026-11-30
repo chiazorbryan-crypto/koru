@@ -791,7 +791,7 @@
           if (p.wait) { if (p.interval) every = p.interval * 1000; continue; }
           setCfg({ token: p.token, user: p.user, crew: null });
           K.toast('Signed in as ' + p.user.login, 'ok');
-          K.sync?.start(); K.sync?.now(true).catch(() => {});   // your library is saved to your account from now on
+          K.sync?.start(); K.sync?.now(true).catch(() => {});   // asks once whether to save your library to your account (sync.js)
           await refresh().catch(() => {});
           setCfg({ named: false });
           route(); return;
