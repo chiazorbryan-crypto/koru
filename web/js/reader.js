@@ -18,12 +18,12 @@
   // Background worker that decodes pages and draws their slices (see slicer.js).
   let slicer = null, sliceSeq = 0;
   const waits = new Map();
-  const ask = (msg, transfer) => {
+  const ask = (msg, transfer, step) => {
     if (!slicer) {
       slicer = new Worker('js/slicer.js');
-      slicer.onmessage = e => { const w = waits.get(e.data.id); if (!w) return; waits.delete(e.data.id); e.data.type === 'error' ? w.reject(new Error(e.data.error)) : w.resolve(e.data); };
+      slicer.onmessage = e => { const w = waits.get(e.data.id); if (!w) { e.data.bitmap?.close?.(); return; } if (e.data.step) { w.step?.(e.data); return; } waits.delete(e.data.id); e.data.type === 'error' ? w.reject(new Error(e.data.error)) : w.resolve(e.data); };
     }
-    return new Promise((resolve, reject) => { waits.set(msg.id, { resolve, reject }); slicer.postMessage(msg, transfer || []); });
+    return new Promise((resolve, reject) => { waits.set(msg.id, { resolve, reject, step }); slicer.postMessage(msg, transfer || []); });
   };
   const freeJob = id => { if (id && slicer) slicer.postMessage({ type: 'free', id }); };
 
@@ -54,6 +54,7 @@
     if (state.finished || loc.page >= loc.total - 1) K.finishChapter?.(chapter);
   }
 
+  K.readerSave = () => { if (box && state?.pages?.length) saveProgress(); };
   K.openReader = async function (provider, slug, chapterSlug) {
     if (K.data.settings.reader && !K.data.settings.reader.v3) setReader({ ambMode: 'page', v3: true });
     const opt = K.readerSettings();
@@ -258,12 +259,13 @@
       if (now < ambUntil) ambRaf = requestAnimationFrame(ambFrame);
       else ambLast = 0;
     };
+    const ambHidden = K.info?.platform === 'android' && opt.mode === 'strip' && innerWidth <= opt.width + 24;   // the pages cover it all
     const kickAmb = () => {
-      if (!ambO.ambient) return;
+      if (!ambO.ambient || ambHidden) return;
       ambUntil = performance.now() + tau() * 4 + 200;
       if (!ambRaf) ambRaf = requestAnimationFrame(ambFrame);
     };
-    const applyAmb = o => { ambO = o; amb.style.display = o.ambient ? '' : 'none'; amb.style.setProperty('--amb-o', o.ambStrength / 100); kickAmb(); };
+    const applyAmb = o => { ambO = o; amb.style.display = o.ambient && !ambHidden ? '' : 'none'; amb.style.setProperty('--amb-o', o.ambStrength / 100); kickAmb(); };
     applyAmb(opt);
     const follows = () => ambO.ambMode === 'scroll' && opt.mode === 'strip';
     const setAmb = i => { if (follows() ? Math.abs(i - s.page) <= 2 : i === s.page) kickAmb(); };
@@ -282,25 +284,77 @@
     const SLICE = 1536, OV = 2;
     const dims = s.pages.map(p => (p.w && p.h ? [p.w, p.h] : null));   // page sizes once known (two-page view)
     const st = s.pages.map(() => '');   // '', 'loading', 'ready'
+    // Phones: pieces are made at the screen's size, pages are prepared one at a time (the nearest first), and only a few
+    // screens around you are kept in memory. The files come from Koru's own disk cache, so going back is still instant.
+    const phone = K.info?.platform === 'android';
+    const lowMem = phone && (() => { try { return KoruNative.lowMemory() || KoruNative.memoryMb() < 3400; } catch { return false; } })();
+    const AHEAD = phone ? (lowMem ? 3600 : 5000) : 3000, KEEP = phone ? (lowMem ? 4600 : 6200) : 9000;
+    const near = new Set(), queue = new Set();   // pages close enough to draw; pages waiting their turn
+    let working = -1, getting = 0;
     const files = new Map();            // page -> downloaded file, kept for this chapter so scrolling back is instant
     const job = s.pages.map(() => '');  // current worker job per page
     const freeSlices = wrap => {
       const i = Number(wrap.dataset.i);
+      if (phone) { if (job[i] && st[i] !== 'ready' && slicer) slicer.postMessage({ type: 'stop', id: job[i] }); job[i] = ''; wrap.querySelectorAll('.slices').forEach(dropTiles); wrap.classList.remove('sliced'); return; }
       freeJob(job[i]); job[i] = '';
       if (wrap._oldJob) { freeJob(wrap._oldJob); wrap._oldJob = ''; }   // a page being swapped for a sharpened copy
       wrap.querySelectorAll('.slices').forEach(b => b.remove()); wrap.classList.remove('sliced');
     };
+    const ACCEPT = 'image/avif,image/webp,image/*;q=0.8';
+    // the site's own address of a page (some sources hand out '/k/fetch?u=...'); '' for downloaded pages
+    const site = k => { const u = s.pages[k]?.url || ''; if (/^https:/.test(u)) return u; if (!u.startsWith('/k/fetch?')) return ''; return new URLSearchParams(u.slice(9)).get('u') || ''; };
+    const sharpened = new Set();   // pages whose file is a better copy (Sharpen): not in the disk cache, so kept
+    // phones: the next pages are put on disk before you get to them
+    let fetched = '';
+    // pages not drawn yet get their real height as soon as their file is here, so nothing jumps while you scroll
+    // a soft small copy of the page, seen only if you get there before the real one is ready
+    const preview = k => {
+      const wrap = pg(k), url = site(k);
+      if (!phone || K.incognito() || !wrap || wrap._prev || !url) return;
+      wrap._prev = true;
+      wrap.style.backgroundImage = `url("/k/preview?u=${encodeURIComponent(url)}&accept=${encodeURIComponent(ACCEPT)}")`;
+      wrap.classList.add('prev');
+    };
+    let sizing = 0;
+    const sized = new Set();
+    const sizes = i => {
+      for (let k = i + 1; k < s.pages.length && k <= i + 8 && sizing < 2; k++) {
+        const wrap = pg(k), url = site(k);
+        if (sized.has(k) || !wrap || !url) continue;
+        sized.add(k);
+        if (wrap.style.aspectRatio) { if (st[k] !== 'ready' && k <= i + 4) preview(k); else if (st[k] !== 'ready') sized.delete(k); continue; }
+        sizing++;
+        fetch('/k/size?u=' + encodeURIComponent(url) + '&accept=' + encodeURIComponent(ACCEPT)).then(r => (r.ok ? r.json() : null)).then(d => {
+          if (state !== s || !d?.w || !d.h || wrap.style.aspectRatio) return;
+          wrap.style.minHeight = ''; wrap.style.aspectRatio = `${d.w} / ${d.h}`;
+          if (st[k] !== 'ready') preview(k);
+        }).catch(() => {}).finally(() => { sizing--; if (state === s) sizes(Math.max(i, s.page)); });
+      }
+    };
+    const prefetch = i => {
+      if (!phone || K.incognito() || getting) return;   // the pages you're about to see come first
+      const urls = [];
+      for (let k = i + 1; k < s.pages.length && urls.length < (lowMem ? 4 : 7); k++) if (site(k)) urls.push(site(k));
+      const key = urls.join('\n');
+      if (!urls.length || key === fetched) return;
+      fetched = key;
+      K.api.post('/k/prefetch', { urls, accept: ACCEPT }).catch(() => {});
+      sizes(i);
+    };
+    const trimFiles = i => { if (phone) for (const k of [...files.keys()]) if (!near.has(k) && Math.abs(k - i) > 1 && !sharpened.has(k)) files.delete(k); };
     const fileOf = async i => {
       if (files.has(i)) return files.get(i);
       const url = s.pages[i].url;
-      const u = /^(\/|koru:)/.test(url) ? url : '/k/fetch?u=' + encodeURIComponent(url) + '&accept=' + encodeURIComponent('image/avif,image/webp,image/*;q=0.8');
+      const own = phone && site(i);
+      const u = own ? '/k/fetch?u=' + encodeURIComponent(own) + '&accept=' + encodeURIComponent(ACCEPT) + (K.incognito() ? '' : '&img=1')
+        : /^(\/|koru:)/.test(url) ? url : '/k/fetch?u=' + encodeURIComponent(url) + '&accept=' + encodeURIComponent(ACCEPT);
       const r = await fetch(u);
       if (!r.ok) throw new Error('Page answered ' + r.status);
       const b = await r.blob();
       files.set(i, b);
       return b;
     };
-    const failed = i => { const ph = imgs[i].nextSibling; ph.textContent = 'Page didn\'t load · tap to retry'; ph.style.fontSize = '14px'; ph.style.cursor = 'pointer'; };
+    const failed = i => { imgs[i].parentElement.classList.remove('prev'); const ph = imgs[i].nextSibling; ph.textContent = 'Page didn\'t load · tap to retry'; ph.style.fontSize = '14px'; ph.style.cursor = 'pointer'; };
     const ambFrom = (i, src, w, h) => {
       if (ambCache.has(i) || !w) return;
       ambCache.set(i, null);
@@ -312,7 +366,77 @@
         ambCache.set(i, { w: rw, h: rh, d: cx.getImageData(0, 0, rw, rh).data }); setAmb(i);
       }).catch(() => ambCache.delete(i));
     };
+    // ---- phones ----
+    // the nearest waiting page is prepared next; one that's no longer close is skipped
+    function pump() {
+      if (working >= 0 || state !== s) return;
+      let best = -1, bd = 1e9;
+      for (const i of queue) {
+        if (st[i] !== 'loading') { queue.delete(i); continue; }
+        if (!near.has(i) && i !== s.page) { queue.delete(i); st[i] = ''; continue; }
+        const d = i === s.page ? -1 : i > s.page ? i - s.page : (s.page - i) * 1.5;
+        if (d < bd) { bd = d; best = i; }
+      }
+      if (best < 0) return;
+      queue.delete(best); working = best;
+      let freed = false;
+      const free = () => { if (freed) return; freed = true; working = -1; pump(); };
+      drawPhone(best, null, false, free).finally(free);
+    }
+    const pixels = () => Math.max(320, Math.round((strip.clientWidth || innerWidth) * Math.min(3, devicePixelRatio || 1)));
+    // swapped: a page that's already shown is drawn again (sharpened, or at full size while zoomed)
+    // decoded: called once the worker is done with this page (the next one can start while its pieces go on screen)
+    async function drawPhone(i, swapped, full, decoded) {
+      const wrap = imgs[i]?.parentElement, id = 'p' + (++sliceSeq);
+      if (!wrap) return;
+      job[i] = id;
+      const live = () => state === s && st[i] === 'loading' && job[i] === id;
+      try {
+        const file = await fileOf(i);
+        if (!live()) return;
+        const layer = el('div.slices.tiles');
+        let tail = Promise.resolve();
+        // the part you're looking at comes first (you may be in the middle of the page)
+        const r0 = wrap.getBoundingClientRect(), from = r0.height > 0 ? Math.max(0, Math.min(0.98, -r0.top / r0.height)) : 0;
+        await ask({ type: 'tiles', id, blob: file, width: full ? 8192 : pixels(), slice: 1024, over: 2, from: jump?.i === i ? jump.off : from }, null, m => {
+          if (!live()) { m.bitmap?.close(); return; }
+          if (m.type === 'size') {
+            wrap.style.minHeight = ''; wrap.style.aspectRatio = `${m.w} / ${m.h}`;
+            if (jump && i <= jump.i) requestAnimationFrame(doJump);
+            return;
+          }
+          const c = el('canvas', { width: m.bitmap.width, height: m.bitmap.height });
+          c.style.top = m.y / m.H * 100 + '%'; c.style.height = m.sh / m.H * 100 + '%';
+          // one piece a frame, so a page arriving never holds up the scrolling
+          // (and while the pages are moving, only pages about to be seen get theirs; the rest wait for a still moment)
+          tail = tail.then(() => new Promise(r => requestAnimationFrame(() => {
+            if (live()) {
+              c.getContext('2d', { alpha: false }).drawImage(m.bitmap, 0, 0); m.bitmap.close();
+              layer.append(c);
+              if (!layer.isConnected && wrap.isConnected) { wrap.append(layer); wrap.classList.add('sliced'); }
+            } else m.bitmap.close();
+            r();
+          })));
+        });
+        decoded?.();
+        await tail;
+        if (live()) { st[i] = 'ready'; swapped?.(true); } else dropTiles(layer);
+      } catch { if (live()) { if (swapped) { st[i] = 'ready'; swapped(false); } else { st[i] = ''; freeSlices(wrap); failed(i); } } }
+    }
+    let scrolledAt = 0;
+    const seen = new Set();   // pages within a screen of what you're looking at
+    const settled = async i => { for (let n = 0; n < 60 && state === s && !seen.has(i) && i !== s.page && performance.now() - scrolledAt < 140; n++) await new Promise(r => setTimeout(r, 60)); };
+    const dropTiles = layer => { for (const c of layer.querySelectorAll('canvas')) { c.width = c.height = 0; } layer.remove(); };
+    // Android is short of memory: only the page on screen stays
+    window.KoruTrim = () => { if (state !== s) return; for (let i = 0; i < st.length; i++) if (st[i] && Math.abs(i - s.page) > 1) { near.delete(i); unload(i); } files.clear(); };
     async function loadStrip(i, swapped) {
+      if (phone) { if (swapped) return drawPhone(i, swapped);
+        // fetched straight away (several at once); it joins the drawing queue when its file is here, so one slow page
+        // never holds up the others
+        getting++;
+        fileOf(i).then(() => { if (state === s && st[i] === 'loading') { preview(i); queue.add(i); pump(); } }, () => { if (state === s && st[i] === 'loading') { st[i] = ''; failed(i); } })
+          .finally(() => { getting--; if (state === s && !getting) prefetch(s.page); });
+        return; }
       const wrap = imgs[i].parentElement;
       const id = 'p' + (++sliceSeq);
       job[i] = id;
@@ -340,7 +464,7 @@
     }
     // Sharpen (reader-extras.js): a better copy of a page. Its new slices are drawn over the old ones, which then go.
     const swapFile = (i, blob) => {
-      files.set(i, blob);
+      files.set(i, blob); sharpened.add(i);
       const wrap = pg(i), old = wrap?.querySelector('.slices');
       if (opt.mode !== 'strip' || st[i] !== 'ready' || !old) return;
       const oldJob = job[i];
@@ -350,6 +474,16 @@
         if (ok) { old.remove(); freeJob(oldJob); return; }
         freeJob(job[i]); job[i] = oldJob; wrap.querySelectorAll('.slices:not(.old)').forEach(b => b.remove()); old.classList.remove('old');
       });
+    };
+    // phones: pieces are made at the screen's size, so a page you zoom into is drawn once more at its full size
+    const sharpZoom = i => {
+      const wrap = pg(i), old = wrap?.querySelector('.slices');
+      if (!phone || lowMem || opt.mode !== 'strip' || !wrap || wrap._full || st[i] !== 'ready' || !old) return;
+      wrap._full = true; old.classList.add('old'); st[i] = 'loading';
+      drawPhone(i, ok => {
+        if (ok) { dropTiles(old); return; }
+        wrap.querySelectorAll('.slices:not(.old)').forEach(dropTiles); old.classList.remove('old');
+      }, true);
     };
     const addPage = (p, i) => {
       const im = el('img', { alt: `Page ${i + 1}`, decoding: 'async', referrerPolicy: 'no-referrer', draggable: false });
@@ -383,6 +517,8 @@
       const im = imgs[i];
       if (!im || !st[i] || i === s.page) return;
       st[i] = '';
+      if (phone && opt.mode === 'strip') preview(i);
+      im.parentElement._full = false;
       im.classList.remove('ready'); im.removeAttribute('src');
       freeSlices(im.parentElement);
     };
@@ -638,9 +774,10 @@
       slider.style.setProperty('--p', (g.count > 1 ? (li / (g.count - 1)) * 100 : 100) + '%');
       pc.textContent = e > i ? `${li + 1}–${li + 1 + e - i} / ${g.count}` : `${li + 1} / ${g.count}`;
       paintMark();
-      for (let k = i; k <= Math.max(e, i + opt.preload); k++) load(k);
+      // phones (strip): what's close is loaded by the observers; the next pages are only put on disk
+      if (phone && opt.mode === 'strip') { load(i); trimFiles(i); prefetch(i); }
+      else { for (let k = i; k <= Math.max(e, i + opt.preload); k++) load(k); if (i > 0) load(i - 1); }
       setAmb(i);
-      if (i > 0) load(i - 1);
       if (opt.mode === 'paged') {
         if (turned && !keepZoom) zoomReset();
         strip.querySelectorAll('.pg.cur').forEach(p => p.classList.remove('cur', 'sl', 'sr'));
@@ -653,7 +790,7 @@
       }
       saveSoon();
     }
-    const saveSoon = K.debounce(saveProgress, 800);
+    const saveSoon = K.debounce(saveProgress, phone ? 1600 : 800);
     // Halfway through a chapter, the next free chapter(s) are saved quietly in the background, so they open
     // instantly and work offline. Koru removes these once you've read them (Settings → Reader).
     const autoDone = new Set();
@@ -735,8 +872,8 @@
       // the page whose top passed the middle of the screen is the current page
       // Pages start loading well before you reach them.
       const io = new IntersectionObserver(entries => {
-        for (const e of entries) if (e.isIntersecting) load(Number(e.target.dataset.i));
-      }, { root: pagesBox, rootMargin: '3000px 0px' });
+        for (const e of entries) { const i = Number(e.target.dataset.i); if (e.isIntersecting) { near.add(i); load(i); } else near.delete(i); }
+      }, { root: pagesBox, rootMargin: AHEAD + 'px 0px' });
       // The current page is the one crossing a line 40% down the screen. The browser tracks this off the
       // main thread, so scrolling never stops to measure the page (that caused the stutter).
       const line = new IntersectionObserver(entries => {
@@ -746,16 +883,17 @@
       // far away (above or below): free the picture; its space stays so nothing jumps
       const far = new IntersectionObserver(entries => {
         for (const e of entries) if (!e.isIntersecting) unload(Number(e.target.dataset.i));
-      }, { root: pagesBox, rootMargin: '9000px 0px' });
+      }, { root: pagesBox, rootMargin: KEEP + 'px 0px' });
       const atEnd = new IntersectionObserver(es => {
         if (!es[0].isIntersecting || jump) return;
         if (seamless && nextAfter(segs[segs.length - 1].chapter)) return;   // the next chapter is joining underneath
         s.page = s.pages.length - 1; s.finished = true; saveProgress();
       }, { root: pagesBox });
-      const nearEnd = new IntersectionObserver(es => { if (es[0].isIntersecting && seamless && !jump) appendNext(); }, { root: pagesBox, rootMargin: '0px 0px 2500px 0px' });
+      const nearEnd = new IntersectionObserver(es => { if (es[0].isIntersecting && seamless && !jump) appendNext(); }, { root: pagesBox, rootMargin: `0px 0px ${phone ? 6000 : 2500}px 0px` });
       // the countdown runs while most of the Up next card is on screen
       const cdSeen = new IntersectionObserver(es => { cdVisible = es[0].isIntersecting; if (cdVisible && !jump) startCountdown(); else stopCountdown(false); }, { root: pagesBox, threshold: 0.6 });
-      observe = p => { io.observe(p); line.observe(p); far.observe(p); };
+      const close = phone ? new IntersectionObserver(es => { for (const e of es) { const i = Number(e.target.dataset.i); if (e.isIntersecting) seen.add(i); else seen.delete(i); } }, { root: pagesBox, rootMargin: '100% 0px' }) : null;
+      observe = p => { io.observe(p); line.observe(p); far.observe(p); close?.observe(p); };
       [...strip.querySelectorAll('.pg')].forEach(observe);
       atEnd.observe(end); nearEnd.observe(end); if (cdOn()) cdSeen.observe(end);
       let lastY = 0, ticking = false;
@@ -768,6 +906,7 @@
         const g = guard.gaps.sort((a, b) => a - b); guard.gaps = [];
         if (K.perfChecking) return;   // Settings → Graphics → Check performance is measuring on purpose
         const bad = g.filter(x => x > 25).length / g.length > 0.2;   // a fifth of frames slower than 40 fps
+      if (ambHidden) return;   // a phone: there's no light to test, and Koru already picked its light mode
         const o = K.readerSettings();
         if (guard.testing) {
           guard.testing = false; ambFrozen = false; kickAmb();
@@ -793,6 +932,7 @@
         if (t < guard.until) guard.raf = requestAnimationFrame(guardTick); else guard.last = 0;
       };
       pagesBox.addEventListener('scroll', () => {
+        K.moving?.(); scrolledAt = performance.now();
         if (follows()) kickAmb();
         guard.until = performance.now() + 250;
         if (!guard.raf) guard.raf = requestAnimationFrame(guardTick);
@@ -800,7 +940,7 @@
         ticking = true;
         requestAnimationFrame(() => { ticking = false; const y = pagesBox.scrollTop; if (Math.abs(y - lastY) > 80) { if (y > lastY && !box?.classList.contains('hide-ui')) box?.classList.add('hide-ui'); lastY = y; } });
       }, { passive: true });
-      s.cleanup = () => { io.disconnect(); line.disconnect(); far.disconnect(); atEnd.disconnect(); nearEnd.disconnect(); cdSeen.disconnect(); stopCountdown(false); files.clear(); st.fill(''); strip.querySelectorAll('.pg').forEach(w => { if (job[Number(w.dataset.i)]) freeSlices(w); }); };
+      s.cleanup = () => { close?.disconnect(); io.disconnect(); line.disconnect(); far.disconnect(); atEnd.disconnect(); nearEnd.disconnect(); cdSeen.disconnect(); stopCountdown(false); files.clear(); st.fill(''); strip.querySelectorAll('.pg').forEach(w => { if (job[Number(w.dataset.i)]) freeSlices(w); }); };
     }
 
     // Auto-scroll: the strip glides down by itself (in page mode, pages turn by themselves).
@@ -910,10 +1050,11 @@
     const act = () => { lastAct = performance.now(); };
     for (const ev of ['scroll', 'wheel', 'pointerdown', 'touchstart']) pagesBox.addEventListener(ev, act, { passive: true });
     document.addEventListener('keydown', act);
+    const every = phone ? 15000 : 5000;   // phones: written less often, it's a big file to save while reading
     const statT = setInterval(() => {
       if (state !== s || document.hidden) return;
-      if (performance.now() - lastAct < 60000 || autoOn) K.stats.add(s, 5000);
-    }, 5000);
+      if (performance.now() - lastAct < 60000 || autoOn) K.stats.add(s, every);
+    }, every);
 
     slider.oninput = () => setPage(segOf(s.page).start + Number(slider.value) - 1);
     const step = d => {
@@ -949,7 +1090,7 @@
     const zScaling = () => {
       if (!zm.wc) { zm.wc = true; pagesBox.style.willChange = 'transform'; }
       clearTimeout(zm.settleT);
-      zm.settleT = setTimeout(() => { zm.wc = false; pagesBox.style.willChange = ''; }, 320);
+      zm.settleT = setTimeout(() => { zm.wc = false; pagesBox.style.willChange = ''; if (zm.z > 1.3) sharpZoom(s.page); }, 320);
     };
     const lite = () => document.documentElement.classList.contains('lite');
     function zoomAt(z, cx, cy, anim) {

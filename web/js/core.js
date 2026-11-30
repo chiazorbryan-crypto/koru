@@ -149,8 +149,24 @@ K.incognito = () => !!K.data.settings.incognito;
 const saveTimers = {};
 K.save = function save(key) {
   clearTimeout(saveTimers[key]);
-  saveTimers[key] = setTimeout(() => K.api.save(key, K.data[key]).catch(() => K.toast('Couldn\'t save your changes.', 'error')), 350);
+  saveTimers[key] = setTimeout(() => saveNow(key), 350);
 };
+// On a phone, writing a big list out while the pages are moving makes them stutter: it waits for a still moment (at most
+// 20 s), and goes at once when Koru is put away.
+let movedAt = 0, waitedFrom = 0;
+K.moving = () => { movedAt = performance.now(); };
+function saveNow(key) {
+  const t = performance.now();
+  if (K.info?.platform === 'android' && t - movedAt < 700 && document.documentElement.classList.contains('reading') && !document.hidden) {
+    waitedFrom ||= t;
+    if (t - waitedFrom < 20000) { saveTimers[key] = setTimeout(() => saveNow(key), 400); return; }
+  }
+  waitedFrom = 0; delete saveTimers[key];
+  return K.api.save(key, K.data[key]).catch(() => K.toast('Couldn\'t save your changes.', 'error'));
+}
+K.saveFlush = () => { for (const key of Object.keys(saveTimers)) { clearTimeout(saveTimers[key]); movedAt = 0; saveNow(key); } };
+document.addEventListener('visibilitychange', () => { if (document.hidden) { K.readerSave?.(); K.saveFlush(); } });
+window.addEventListener('pagehide', () => K.saveFlush());
 K.loadData = async function loadData() {
   await Promise.all(Object.keys(K.data).map(async k => { try { K.data[k] = (await K.api.load(k)) || {}; } catch { K.data[k] = {}; } }));
 };

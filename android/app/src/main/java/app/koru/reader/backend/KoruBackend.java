@@ -55,6 +55,7 @@ public final class KoruBackend {
   private final Downloads downloads;
   private final Sync sync;
   private final Updater updater;
+  private final PageCache pages;
   private volatile Opener opener;
 
   public KoruBackend(Context ctx, String versionName) {
@@ -70,6 +71,7 @@ public final class KoruBackend {
     this.downloads = new Downloads(dl);
     SecretStore secrets = new SecretStore(this.ctx);
     this.sync = new Sync(new File(files, "sync.json"), secrets);
+    this.pages = new PageCache(new File(ctx.getCacheDir(), "pages"));
     this.updater = new Updater(this, this.version, cacheDir(), secrets);
   }
 
@@ -136,6 +138,34 @@ public final class KoruBackend {
       return Res.json(200, Js.obj("version", version, "platform", "android", "downloadsDir", downloads.root.getAbsolutePath()));
 
     if (p.equals("/k/fetch") && method.equals("GET")) return siteFetch(q);
+    // a small, quick copy of a page, shown while the real one is being drawn
+    if (p.equals("/k/preview") && method.equals("GET")) {
+      String su = q.get("u"), acc = q.get("accept");
+      byte[] small = null;
+      try { small = pages.preview(su == null ? "" : su, acc == null || acc.isEmpty() ? "image/*" : acc); } catch (IOException e) { throw SiteFetch.unreachable(su); }
+      if (small == null) return Res.error(404, "No preview");
+      Res res = new Res(200, "image/jpeg", small);
+      res.cache = Res.FILE_CACHE;
+      return res;
+    }
+    // a page's size, as soon as its file is on disk: the reader keeps the right space for pages it hasn't drawn yet
+    if (p.equals("/k/size") && method.equals("GET")) {
+      String su = q.get("u"), acc = q.get("accept");
+      PageCache.Page pg = null;
+      try { pg = pages.get(su == null ? "" : su, acc == null || acc.isEmpty() ? "image/*" : acc); } catch (IOException e) { throw SiteFetch.unreachable(su); }
+      android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+      o.inJustDecodeBounds = true;
+      if (pg != null) android.graphics.BitmapFactory.decodeFile(pg.file.getPath(), o);
+      return Res.json(200, Js.obj("w", Math.max(0, o.outWidth), "h", Math.max(0, o.outHeight)));
+    }
+    if (p.equals("/k/prefetch") && method.equals("POST")) {
+      JSONObject o = Js.parseBody(body);
+      org.json.JSONArray us = o.optJSONArray("urls");
+      List<String> list = new ArrayList<>();
+      for (int i = 0; us != null && i < Math.min(us.length(), 12); i++) list.add(us.optString(i, ""));
+      pages.prefetch(list, o.optString("accept", "image/*"));
+      return Res.ok();
+    }
 
     Matcher store = STORE.matcher(p);
     if (store.matches()) {
@@ -209,6 +239,17 @@ public final class KoruBackend {
     String accept = q.get("accept");
     if (u == null) u = "";
     if (accept == null || accept.isEmpty()) accept = "application/json";
+    if ("1".equals(q.get("img"))) {   // a chapter page: from the disk cache, straight off the file
+      try {
+        PageCache.Page pg = pages.get(u, accept);
+        if (pg != null) {
+          Res res = new Res(200, pg.type, PageCache.open(pg));
+          res.headers.put("Content-Length", Long.toString(pg.file.length()));
+          res.cache = Res.FILE_CACHE;
+          return res;
+        }
+      } catch (IOException e) { throw SiteFetch.unreachable(u); }
+    }
     try (SiteFetch.Resp r = SiteFetch.fetch(u, accept)) {
       String type = r.type == null || r.type.isEmpty() ? "application/octet-stream" : r.type;
       byte[] data = r.readAll(100L << 20);
