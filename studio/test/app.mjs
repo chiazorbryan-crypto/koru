@@ -39,9 +39,10 @@ try {
   const user = (await call(me, '/me')).user;
   Object.assign(st, { koruCatalogue: API, acctSync: true, together: { ...(st.together || {}), server: API, token: me, user, named: true, crew: null } });
   fs.writeFileSync(file, JSON.stringify(st));
+  const only = process.argv.includes('--reader') ? 'reader' : process.argv.includes('--studio') ? 'studio' : '';   // just one of them
   await Promise.all([
-    open(exe, [...(exe === packed ? [] : [STUDIO]), '--test-api=' + API], { KORU_STUDIO_TEST_TOKEN: me }),
-    open(electron, [path.resolve(STUDIO, '..'), '--user-data-dir=' + home, ...(process.env.KORU_TEST_READER_ARGS || '').split(' ').filter(Boolean)], { KORU_TEST_APP: '1' })
+    only === 'reader' ? null : open(exe, [...(exe === packed ? [] : [STUDIO]), '--test-api=' + API], { KORU_STUDIO_TEST_TOKEN: me }),
+    only === 'studio' ? null : open(electron, [path.resolve(STUDIO, '..'), '--user-data-dir=' + home, ...(process.env.KORU_TEST_READER_ARGS || '').split(' ').filter(Boolean)], { KORU_TEST_APP: '1' })
   ]);
 } catch (e) { console.log('Couldn\'t open the test app: ' + e.message); process.exitCode = 1; }
 stop();
