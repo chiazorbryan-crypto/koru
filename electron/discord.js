@@ -3,8 +3,8 @@
 // Off until you turn it on. Cleared when you turn it off, go incognito, stop reading or close the app.
 import net from 'node:net';
 
-// Koru's applications on discord.com/developers (public numbers, not secrets). Empty = not set up yet.
-export const DISCORD_ID = { reader: '', studio: '' };
+// Koru's applications on discord.com/developers (public numbers, not secrets). Empty = not set up.
+export const DISCORD_ID = { reader: '1577056755517493268', studio: '1577057482918854717' };
 const LINK = 'https://github.com/chiazorbryan-crypto/koru/releases/latest';
 const ICON = 'https://raw.githubusercontent.com/chiazorbryan-crypto/koru/main/build/icon.png';   // Koru's own picture, when there's no cover
 const PIPES = Array.from({ length: 10 }, (_, i) => `\\\\?\\pipe\\discord-ipc-${i}`);
