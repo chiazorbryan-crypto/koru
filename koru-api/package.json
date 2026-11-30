@@ -1,0 +1,20 @@
+{
+  "name": "koru-api",
+  "private": true,
+  "description": "Koru's own backend: sign-in, chat, profiles, media, notifications, account sync. Cloudflare Workers + D1 + R2 + Durable Objects.",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --local --port 8787",
+    "db:local": "wrangler d1 migrations apply koru --local",
+    "test": "node test/run.mjs",
+    "deploy:dev": "wrangler deploy --env dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.169.1"
+  },
+  "allowScripts": {
+    "workerd@1.20261127.1": true,
+    "esbuild@0.28.2": true
+  }
+}

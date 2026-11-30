@@ -1,0 +1,90 @@
+// Koru Studio for Windows. Pages come from korustudio://app/ (no local port is opened) and have no Node access.
+// /reader/ is the Reader's web folder, so Studio always has the Reader's styles and themes.
+//   --test-api=http://127.0.0.1:<port>   use a local test server instead (only this computer is accepted), with its own separate profile
+import { app, BrowserWindow, Menu, dialog, nativeTheme, protocol, session, shell } from 'electron';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const STUDIO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const READER = [path.join(STUDIO, 'web'), path.join(STUDIO, '..', 'web')].find(d => fs.existsSync(d));   // packed next to Studio, or in the repo
+const ICON = path.join(STUDIO, 'build', 'icon.ico');
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2' };
+const HOME = 'korustudio://app/';
+const HIDDEN = !!process.env.KORU_BG_TEST;   // automated tests: draws normally, but off-screen and never focused
+const api = process.argv.map(a => (a.match(/^--test-api=(http:\/\/127\.0\.0\.1:\d{1,5})$/) || [])[1]).find(Boolean) || '';
+
+protocol.registerSchemesAsPrivileged([{ scheme: 'korustudio', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
+if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', path.join(app.getPath('appData'), api ? 'Koru Studio Test' : 'Koru Studio'));
+app.setAppUserModelId(api ? 'app.koru.studio.test' : 'app.koru.studio');
+const first = app.requestSingleInstanceLock();
+if (!first) app.quit();
+let win = null;
+app.on('second-instance', () => { if (!win) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); });
+
+// only GitHub's sign-in page is opened, and only in your normal browser
+function openOutside(u) {
+  try { const x = new URL(u); if (x.protocol === 'https:' && x.hostname === 'github.com') shell.openExternal(x.href); } catch {}
+}
+
+if (first) app.whenReady().then(async () => {
+  const { createDiscord, discordRoute, DISCORD_ID } = await import('./discord.js').catch(() => import('../../electron/discord.js'));   // packed next to this file, or in the repo
+  const dc = createDiscord(HIDDEN ? process.env.KORU_DISCORD_TEST_ID || '' : DISCORD_ID.studio, HIDDEN ? { pipes: [process.env.KORU_DISCORD_TEST_PIPE || 'none'], gap: 300 } : {}), discord = discordRoute(dc);   // tests never reach the real Discord
+  app.on('before-quit', () => dc.stop());
+  Menu.setApplicationMenu(null);
+  session.defaultSession.setPermissionRequestHandler((_w, _p, cb) => cb(false));   // Studio needs no camera, microphone, location or notifications
+  session.defaultSession.setPermissionCheckHandler(() => false);
+
+  protocol.handle('korustudio', request => {
+    const url = new URL(request.url), no = () => new Response('Not found', { status: 404 });
+    let p; try { p = decodeURIComponent(url.pathname); } catch { return no(); }
+    if (url.host !== 'app') return no();
+    if (p === '/k/discord') return discord(request);
+    if (request.method !== 'GET') return no();
+    const [root, rel] = p.startsWith('/reader/') ? [READER, p.slice(8)] : [STUDIO, p.slice(1) || 'index.html'];
+    const full = path.resolve(root, rel), type = MIME[path.extname(full)], inside = path.relative(root, full);
+    // Studio's own pages and the Reader's web files only: not the app's own code, tests or packing settings
+    if (!type || inside.startsWith('..') || path.isAbsolute(inside) || (root === STUDIO && /^(electron|test|dist|web|node_modules)[\\/]/i.test(inside))) return no();
+    if (!fs.existsSync(full) || !fs.statSync(full).isFile()) return no();
+    return new Response(fs.readFileSync(full), { headers: { 'Content-Type': type, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' } });
+  });
+
+  nativeTheme.themeSource = 'dark';
+  win = new BrowserWindow({
+    width: 1320, height: 860, minWidth: 720, minHeight: 520, backgroundColor: '#07081a', title: 'Koru Studio', icon: ICON, show: false,
+    titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: '#e8e9ff', height: 34 },
+    webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true, backgroundThrottling: !HIDDEN },
+    ...(HIDDEN ? { x: -5000, y: 0, skipTaskbar: true, minimizable: false, focusable: false } : {})
+  });
+  const wc = win.webContents;
+  if (HIDDEN) wc.setAudioMuted(true);
+  win.once('ready-to-show', () => { if (HIDDEN) { win.setPosition(-5000, 0); win.showInactive(); } else win.show(); });
+  win.on('closed', () => { win = null; });
+  wc.setWindowOpenHandler(({ url }) => { if (!HIDDEN) openOutside(url); return { action: 'deny' }; });
+  wc.on('will-navigate', (e, u) => { if (!u.startsWith(HOME)) e.preventDefault(); });   // a file dropped on the window doesn't replace Studio
+  // closing or reloading with changes that aren't saved (in Electron, preventDefault here means "leave anyway")
+  wc.on('will-prevent-unload', e => {
+    const leave = HIDDEN || dialog.showMessageBoxSync(win, { type: 'question', title: 'Koru Studio', message: 'You have changes that aren\'t saved.', detail: 'If you leave now, they\'re lost.', buttons: ['Stay', 'Leave without saving'], defaultId: 0, cancelId: 0, noLink: true }) === 1;
+    if (leave) e.preventDefault();
+  });
+  wc.on('before-input-event', (e, k) => {
+    if (k.type !== 'keyDown') return;
+    if (k.key === 'F11') { win.setFullScreen(!win.isFullScreen()); e.preventDefault(); }
+    else if (k.key === 'F5' || (k.control && !k.shift && !k.alt && k.key.toLowerCase() === 'r')) { wc.reload(); e.preventDefault(); }
+    else if (k.key === 'F12' && !app.isPackaged) wc.toggleDevTools();
+  });
+  // right-click: spelling, copy and paste, as in other Windows apps
+  wc.on('context-menu', (_e, p) => {
+    if (HIDDEN) return;
+    const m = p.dictionarySuggestions.slice(0, 4).map(s => ({ label: s, click: () => wc.replaceMisspelling(s) }));
+    if (m.length) m.push({ type: 'separator' });
+    if (p.isEditable) m.push({ role: 'undo' }, { role: 'redo' }, { type: 'separator' }, { role: 'cut', enabled: p.editFlags.canCut }, { role: 'copy', enabled: p.editFlags.canCopy }, { role: 'paste', enabled: p.editFlags.canPaste }, { role: 'selectAll' });
+    else if (p.selectionText) m.push({ role: 'copy' });
+    if (m.length) Menu.buildFromTemplate(m).popup({ window: win });
+  });
+  // the local test app signs itself in (a throwaway sign-in that only the local server knows)
+  const token = api && process.env.KORU_STUDIO_TEST_TOKEN;
+  if (token && /^[\w.-]{10,300}$/.test(token)) wc.once('did-finish-load', () => wc.executeJavaScript(`ST.setToken(${JSON.stringify(token)}); ST.me = null; ST.render(); 0`).catch(() => {}));
+  win.loadURL(HOME + (api ? '?api=' + encodeURIComponent(api) : ''));
+});
+app.on('window-all-closed', () => app.quit());

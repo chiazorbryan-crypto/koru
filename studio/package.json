@@ -1,0 +1,47 @@
+{
+  "name": "koru-studio",
+  "version": "0.1.0",
+  "description": "Koru Studio (test version)",
+  "author": "Koru",
+  "type": "module",
+  "main": "electron/main.js",
+  "private": true,
+  "scripts": {
+    "start": "..\\node_modules\\electron\\dist\\electron.exe .",
+    "test-app": "node test/app.mjs",
+    "dist": "node ../node_modules/electron-builder/cli.js --win nsis"
+  },
+  "build": {
+    "appId": "app.koru.studio",
+    "productName": "Koru Studio",
+    "asar": true,
+    "compression": "maximum",
+    "electronLanguages": ["en-US"],
+    "electronVersion": "45.2.3",
+    "electronDist": "../node_modules/electron/dist",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "npmRebuild": false,
+    "files": [
+      "electron/**/*",
+      "*.js",
+      "*.css",
+      "index.html",
+      "icon.svg",
+      "build/icon.ico",
+      "package.json",
+      { "from": "../electron", "to": "electron", "filter": ["discord.js"] },
+      { "from": "../web", "to": "web", "filter": ["koru.css", "lively.css", "extras.css", "img/**/*", "js/core.js", "js/theme.js", "js/look-preview.js", "js/look-settings.js", "js/sync-prefs.js"] }
+    ],
+    "win": { "target": "nsis", "icon": "build/icon.ico" },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createStartMenuShortcut": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Koru Studio",
+      "artifactName": "Koru-Studio-Setup-${version}.${ext}"
+    },
+    "publish": null,
+    "afterPack": "build/after-pack.cjs"
+  }
+}

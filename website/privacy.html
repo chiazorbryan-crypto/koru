@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#07081a">
+<title>Privacy · Koru</title>
+<meta name="description" content="Draft privacy notice for Koru Reader.">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="orbs" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="wrap">
+<header>
+<nav class="top" aria-label="Main">
+<a class="brand" href="index.html"><img src="icon.svg" alt="" width="38" height="38">KORU</a>
+<ul>
+<li><a href="reader.html">Reader</a></li>
+<li><a href="studio.html">Studio</a></li>
+<li><a href="originals.html">Originals</a></li>
+<li><a href="creators.html">Creators</a></li>
+<li><a href="partners.html">Partners</a></li>
+<li><a href="about.html">About</a></li>
+<li><a href="help.html">Help</a></li>
+</ul>
+</nav>
+</header>
+<main id="main">
+<p class="draft" role="note">Draft. Not legal advice and not in force. Must be reviewed by a qualified lawyer before publishing.</p>
+
+<h1>Privacy</h1>
+<p class="lead">What Koru Reader keeps on your device, what goes to Koru's server when you sign in, and who else is involved.</p>
+<p class="mu">Draft of <span class="ph">[DRAFT DATE]</span>. It describes the Reader and the server it uses today. Anything marked CONFIRM still has to be checked before this is published.</p>
+
+<h2>Who is responsible</h2>
+<p><span class="ph">[LEGAL NAME]</span>, <span class="ph">[POSTAL ADDRESS]</span>, <span class="ph">[CONTACT EMAIL]</span>. Legal basis for each use below: <span class="ph">[LEGAL BASIS]</span>.</p>
+
+<h2>If you don't sign in</h2>
+<p>Your library, history, read marks, ratings, notes, shelves, stats, settings and saved chapters are kept on your device, unless you turn on one of the sync options below. Signing in is optional. Signing out later leaves them on the device too.</p>
+<p>The app still connects to the internet. It asks the third-party sites you read from for lists, covers and pages, and those sites can see your IP address and what was asked for, as with any web visit. It also asks GitHub whether there is a newer version of Koru.</p>
+
+<h2>When you sign in</h2>
+<p>You sign in with GitHub. Koru shows a code and you enter it on GitHub's site. Koru never sees your password.</p>
+<ul>
+  <li>Koru's server reads your GitHub id, username, display name and picture address, and stores them.</li>
+  <li>The app asks GitHub for no extra permissions. The GitHub token is used once to read your profile and isn't kept. <span class="ph">[CONFIRM: the server running live matches the code we read]</span></li>
+  <li>The server then gives your app a Koru session token. The server stores a hash of it, with when it was made and last used. Your app keeps the token in its settings on your device.</li>
+  <li>How long a session lasts: <span class="ph">[CONFIRM: session lifetime on the live server, no expiry was found in its code]</span></li>
+  <li>Signing out removes the token from the device. <span class="ph">[CONFIRM: every sign-out button also ends the session on the server]</span></li>
+</ul>
+
+<h2>Saving to your account</h2>
+<p>When you're signed in, saving to your account is on unless you turn off "Save my library and history to my account" in Settings. These are saved:</p>
+<ul>
+  <li>Library, likes, bookmarks, history, read marks, marks such as hidden or completed, ratings, notes and shelves.</li>
+  <li>Character tags you add, and music likes and playlists.</li>
+  <li>Reading stats: days, time, chapters, series and badges.</li>
+  <li>A list of things you removed, so they can be removed on your other devices. The app drops these from the list after about four months.</li>
+  <li>A device id and a device name. On a PC the name can be your computer's name.</li>
+</ul>
+<p>Each device has its own saved file, and the server keeps the ten most recently used. Turning saving off stops new saves from that device. It doesn't by itself erase what was saved. <span class="ph">[CONFIRM: how a person erases saved data]</span></p>
+<p>Themes and wallpapers aren't saved to your account.</p>
+
+<h2>Profile and Chat</h2>
+<ul>
+  <li><b>Profile.</b> Your name, picture, banner, about text, pronouns and status, and your streak, badges, chapter and hour counts and top three series. The app sends these reading totals while you're signed in, even if saving to your account is off. People you share a crew with can see your profile.</li>
+  <li><b>Messages.</b> Crew messages, reactions, pins, pictures and voice messages are kept on the server. No automatic end date was found in the code. Deleting a message clears its text and its link to a picture.</li>
+  <li><b>Pictures and voice messages.</b> An uploaded file can be opened by anyone who has its long random address. <span class="ph">[CONFIRM: how uploaded files are erased, deleting a message doesn't do it in the code]</span></li>
+  <li><b>Deleting a crew.</b> <span class="ph">[CONFIRM: whether its messages are erased]</span></li>
+  <li><b>Being online.</b> Crew members can see when you're online, and the server keeps when you were last there.</li>
+  <li><b>Reading together.</b> While you share your place, your crew sees the series, chapter and position, and the server keeps your latest place. <span class="ph">[CONFIRM: how long]</span></li>
+  <li><b>Not end-to-end encrypted.</b> Messages are stored in a form Koru's server can read, for example to search them. Whoever runs the server could reach them. <span class="ph">[CONFIRM: who has access, and when]</span></li>
+</ul>
+
+<h2>Other services</h2>
+<p>Cloudflare and GitHub are part of how Koru works. The others are used only when you use that feature.</p>
+<div class="tablewrap glass" tabindex="0" role="region" aria-label="Other services Koru uses">
+<table>
+  <thead><tr><th scope="col">Service</th><th scope="col">What for</th></tr></thead>
+  <tbody>
+    <tr><td>Cloudflare</td><td>Runs Koru's server and stores what is described above.</td></tr>
+    <tr><td>GitHub</td><td>Sign-in, profile pictures, finding people to add to a crew, and app updates. If you choose GitHub sync, your library and stats are also written to your own repository, using a key stored encrypted on your device.</td></tr>
+    <tr><td>Your synced folder</td><td>If you choose folder sync on a PC, your library is written to that folder. The folder's provider has its own rules.</td></tr>
+    <tr><td>Google</td><td>Translating: the text read from a page is sent to Google's translation service. The page itself is read on your device.</td></tr>
+    <tr><td>YouTube</td><td>Music, through YouTube Music and YouTube's player.</td></tr>
+    <tr><td>GIPHY and Imgflip</td><td>Meme stickers in Chat. The pictures load from their servers.</td></tr>
+    <tr><td>Anything else</td><td><span class="ph">[CONFIRM: full list, including list-import services]</span></td></tr>
+  </tbody>
+</table>
+</div>
+<p>Those services have their own privacy rules. <span class="ph">[CONFIRM: where data is processed, and transfers between countries]</span></p>
+
+<h2>Ads and tracking</h2>
+<p>When this draft was written, we found no advertising and no analytics code in the Reader. <span class="ph">[CONFIRM: check once more before publishing]</span> YouTube's player may show ads or use its own tracking.</p>
+<p>The pages of this website have no trackers, set no cookies and load nothing from other sites. <span class="ph">[CONFIRM: what the website's host logs]</span></p>
+
+<h2>Your choices</h2>
+<ul>
+  <li>Use Koru signed out.</li>
+  <li>Turn off saving to your account, or sign out.</li>
+  <li>Edit your profile, and edit or delete your own messages.</li>
+  <li>Ask for a copy of your data, a correction or deletion: <span class="ph">[CONTACT EMAIL]</span>. There's no delete-account button in the app. <span class="ph">[CONFIRM: how requests are handled and how long they take]</span></li>
+</ul>
+<p>The rights you have depend on where you live: <span class="ph">[LEGAL RIGHTS BY REGION]</span>.</p>
+
+<h2>Keeping and backups</h2>
+<p>How long things are kept: <span class="ph">[RETENTION PERIODS]</span>. Koru's operator can make backups of the server. Those leave out sign-in sessions. <span class="ph">[CONFIRM: where backups are kept and for how long]</span></p>
+
+<h2>Age</h2>
+<p>Minimum age to have an account: <span class="ph">[MINIMUM AGE]</span>. <span class="ph">[CONFIRM: the Reader has no age check]</span></p>
+
+<h2>A newer server</h2>
+<p>A new server is being tested and the Reader doesn't use it yet. This page must be updated before it does.</p>
+</main>
+<footer>
+<nav aria-label="Footer">
+<ul>
+<li><a href="index.html">Home</a></li>
+<li><a href="about.html">About</a></li>
+<li><a href="reader.html">Reader</a></li>
+<li><a href="studio.html">Studio</a></li>
+<li><a href="originals.html">Originals</a></li>
+<li><a href="creators.html">Publishing information</a></li>
+<li><a href="partners.html">Partners</a></li>
+<li><a href="help.html">Help</a></li>
+<li><a href="contact.html">Contact</a></li>
+<li><a href="guidelines.html">Community guidelines</a></li>
+<li><a href="privacy.html" aria-current="page">Privacy</a></li>
+<li><a href="terms.html">Terms</a></li>
+<li><a href="copyright.html">Copyright and takedown</a></li>
+</ul>
+</nav>
+<p>Koru Reader is a third-party reader. It displays content from third-party sites and doesn't host, upload or own the series it displays from them. All series, artwork and names belong to their creators and rights holders.</p>
+</footer>
+</div>
+</body>
+</html>

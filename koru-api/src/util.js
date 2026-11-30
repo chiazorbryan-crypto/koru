@@ -1,0 +1,64 @@
+// Small helpers shared by the Worker and the Durable Objects.
+
+export const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization'
+};
+export const json = (o, status = 200, extra = {}) =>
+  new Response(JSON.stringify(o), { status, headers: { 'Content-Type': 'application/json', ...CORS, ...extra } });
+export const err = (status, error) => json({ error }, status);
+
+// Thrown inside handlers to answer with an error straight away.
+export class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+export const fail = (status, msg) => { throw new HttpError(status, msg); };
+
+const ALPHA = 'abcdefghijkmnpqrstuvwxyz23456789';
+export const rand = n => { const b = crypto.getRandomValues(new Uint8Array(n)); return [...b].map(x => ALPHA[x % ALPHA.length]).join(''); };
+export const sha256 = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, '0')).join('');
+export const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').slice(0, max);
+
+export const CONV_RE = /^[a-z2-9]{8}$/, DEV_RE = /^[a-zA-Z0-9_-]{6,40}$/, LOGIN_RE = /^[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,38})$/, MEDIA_RE = /^[a-z2-9]{20}$/;
+export const STATUSES = ['online', 'idle', 'dnd', 'invisible'];
+export const ROLES = ['owner', 'admin', 'member'];
+export const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+export const AUDIO_TYPES = ['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg'];
+export const MAX_MEDIA = 14 * 1024 * 1024;
+
+export const prof = u => { try { return JSON.parse(u.profile || '{}') || {}; } catch { return {}; } };
+// how someone shows up in lists
+export const person = u => {
+  const p = prof(u);
+  return { id: u.id, login: u.login, name: u.nick || u.name || u.login, avatar: p.avatar || u.avatar || null, status: STATUSES.includes(p.status) ? p.status : 'online', custom: p.custom || '', color: p.color || null };
+};
+// the full profile card
+export const card = u => { const p = prof(u); return { ...person(u), bio: p.bio || '', pronouns: p.pronouns || '', banner: p.banner || null, theme: p.theme || null, joined: u.joined || null, stats: p.stats || null }; };
+
+// a picture people may use: one uploaded here (or on the old server, until it's retired), a GitHub picture,
+// or a meme picture (stickers only)
+export const okPicture = (url, origin, memes, legacy = []) => typeof url === 'string' && url.length <= 300 && (
+  url.startsWith(origin + '/media/') || legacy.some(o => url.startsWith(o + '/media/')) ||
+  url.startsWith('https://avatars.githubusercontent.com/') ||
+  (memes && (/^https:\/\/i\.imgflip\.com\/[\w.]+$/.test(url) || /^https:\/\/media\.giphy\.com\/media\/\w+\/200\.gif$/.test(url))));
+
+// ---- short-lived WebSocket tickets (so the long-lived sign-in token never goes in a URL) ----
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+async function hmac(secret, text) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return b64u(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text)));
+}
+// A ticket is bound to one person and one device and lasts 60 s. Koru sends it as a WebSocket subprotocol
+// ("ticket.<ticket>"), so it never appears in a URL or a log line.
+export async function makeTicket(secret, userId, device, ttlMs = 60_000) {
+  const body = `${userId}.${Date.now() + ttlMs}.${device}`;
+  return `${body}.${await hmac(secret, body)}`;
+}
+export async function readTicket(secret, ticket) {
+  const m = /^(\d{1,12})\.(\d{10,16})\.([A-Za-z0-9_-]{6,40})\.([\w-]{43})$/.exec(ticket || '');
+  if (!m || Number(m[2]) < Date.now()) return null;
+  const want = await hmac(secret, `${m[1]}.${m[2]}.${m[3]}`);
+  let diff = want.length ^ m[4].length;
+  for (let i = 0; i < Math.min(want.length, m[4].length); i++) diff |= want.charCodeAt(i) ^ m[4].charCodeAt(i);
+  return diff === 0 ? { user: Number(m[1]), device: m[3] } : null;
+}
+export const WS_PROTOCOL = 'koru.v1';

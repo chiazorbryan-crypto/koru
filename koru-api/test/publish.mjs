@@ -1,0 +1,101 @@
+// Tests for publishing and the public catalogue, with a synthetic comic drawn by this script (labelled SYNTHETIC TEST).
+//   node test/publish.mjs                  local
+//   node test/publish.mjs --remote <url>   against the TEST server; prints the id of the work it leaves published (--keep) or removes it
+import fs from 'node:fs'; import os from 'node:os'; import path from 'node:path'; import zlib from 'node:zlib'; import { spawn, spawnSync } from 'node:child_process'; import { fileURLToPath } from 'node:url';
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), PORT = 8794, KEEP = process.argv.includes('--keep');
+const i = process.argv.indexOf('--remote'), REMOTE = i > 0 ? process.argv[i + 1] : null, API = (REMOTE || `http://127.0.0.1:${PORT}`).replace(/\/+$/, '');
+const KEY = REMOTE ? fs.readFileSync(path.join(os.homedir(), '.koru-secrets', 'test-login.key'), 'utf8').trim() : 'local-test-login-key-0123456789abcdef0123';
+const results = [], ok = (n, c, x = '') => { results.push(!!c); console.log(`${c ? 'PASS' : 'FAIL'}  ${n}${c ? '' : '  ' + JSON.stringify(x)}`); };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function api(t, p, { method = 'GET', body, raw, type, headers = {} } = {}) { const r = await fetch(API + p, { method, headers: { 'Content-Type': type || 'application/json', ...(t ? { Authorization: 'Bearer ' + t } : {}), ...headers }, body: raw ?? (body ? JSON.stringify(body) : undefined) }); return { status: r.status, ...(await r.json().catch(() => ({}))) }; }
+const run = 100000 + Date.now() % 700000; let n = 0;
+const signIn = async roles => ({ ...(await api(null, '/v1/test/login', { method: 'POST', body: { login: 'tester' + (run + ++n), ...(roles ? { roles } : {}) }, headers: { 'X-Test-Key': KEY } })) });
+const S = '/v1/studio', post = (u, p, body = {}) => api(u.token, S + p, { method: 'POST', body }), get = (u, p) => api(u.token, S + p), pub = p => api(null, '/v1/catalogue' + p + (p.includes('?') ? '&' : '?') + 'x=' + Math.random());
+// a real picture: coloured panels with gutters (no art needed), as a PNG
+const crcT = Array.from({ length: 256 }, (_, k) => { for (let j = 0; j < 8; j++) k = k & 1 ? 0xedb88320 ^ (k >>> 1) : k >>> 1; return k >>> 0; });
+const crc = b => { let c = 0xffffffff; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+const chunk = (t, d) => { const h = Buffer.alloc(8); h.writeUInt32BE(d.length, 0); h.write(t, 4); const e = Buffer.alloc(4); e.writeUInt32BE(crc(Buffer.concat([Buffer.from(t), d])), 0); return Buffer.concat([h, d, e]); };
+export function panelPng(w, h, rows, seed) {
+  const px = Buffer.alloc((w * 3 + 1) * h, 255);
+  for (let y = 0; y < h; y++) { px[y * (w * 3 + 1)] = 0; const r = Math.floor(y / (h / rows)), inY = (y % (h / rows)) > 10 && (y % (h / rows)) < h / rows - 10; for (let x = 0; x < w; x++) { const o = y * (w * 3 + 1) + 1 + x * 3; if (inY && x > 14 && x < w - 14) { const k = (seed * 47 + r * 83) % 200; px[o] = 55 + k; px[o + 1] = 60 + (k * 3) % 190; px[o + 2] = 90 + (x * 120 / w | 0); } } }
+  const ih = Buffer.alloc(13); ih.writeUInt32BE(w, 0); ih.writeUInt32BE(h, 4); ih[8] = 8; ih[9] = 2;
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ih), chunk('tEXt', Buffer.from('Comment\0SYNTHETIC TEST ARTWORK')), chunk('IDAT', zlib.deflateSync(px)), chunk('IEND', Buffer.alloc(0))]);
+}
+
+async function tests() {
+  const a = await signIn(), rev = await signIn(['reviewer']), rig = await signIn(['rights']), pbl = await signIn(['publisher']), other = await signIn();
+  await post(a, '/profile', { pen_name: 'Synthetic Creator', adult: true });
+  const title = 'SYNTHETIC TEST ' + run, base = { title, format: 'manhwa', synopsis: 'A generated comic used for testing.', genres: 'test, fantasy', contributors: [{ name: 'Panel Bot', role: 'layouts' }] };
+  const w = (await post(a, '/series', base)).series, id = w.id;
+  const up = (q, seed) => api(a.token, `${S}/series/${id}/files?${q}`, { method: 'POST', raw: panelPng(400, 600, 3, seed), type: 'image/png' });
+  const c1 = (await post(a, `/series/${id}/chapters`, { number: 1, title: 'Start' })).chapter;
+  for (let k = 1; k <= 3; k++) await up('role=page&chapter=' + c1.id, k);
+  const cover = (await up('role=cover', 9)).file;
+  for (const k of ['ownership', 'publishing', 'distribution', 'hosting', 'display']) await post(a, `/series/${id}/rights`, { right_kind: k, holder: 'Synthetic Creator', basis: 'generated' });
+  const doc = async () => { for (const r of (await get(rig, '/series/' + id)).rights) if (r.status === 'claimed') await post(rig, '/staff/rights/' + r.id, { status: 'documented', evidence: 'synthetic' }); };
+  const accept = async () => { const s = (await post(a, `/series/${id}/submit`, { track: 'independent' })).submission; await post(rev, '/staff/submissions/' + s.id, { status: 'in_review' }); return post(rev, '/staff/submissions/' + s.id, { status: 'accepted' }); };
+  ok('a draft isn\'t in the catalogue', (await pub('/' + id)).status === 404 && (await api(null, '/v1/catalogue/files/' + cover.id)).status === 404);
+  ok('publishing before approval is refused', (await post(pbl, '/staff/publish/' + id)).status === 409);
+  await doc(); ok('approved by a reviewer', (await accept()).submission?.status === 'accepted');
+  ok('approved still isn\'t public', (await pub('/' + id)).status === 404);
+  ok('a creator, a reviewer and rights staff can\'t publish', (await post(a, '/staff/publish/' + id)).status === 403 && (await post(rev, '/staff/publish/' + id)).status === 403 && (await post(rig, '/staff/publish/' + id)).status === 403);
+  const noR = await post(pbl, '/staff/publish/' + id); ok('no audience rating: refused, with the reason', noR.status === 409 && /audience/.test(noR.error), noR);
+  await post(a, '/series/' + id, { ...base, rating: 'everyone' }); await accept();
+  ok('Koru Original needs a signed agreement', (await post(pbl, '/staff/publish/' + id, { label: 'originals' })).status === 409);
+  ok('scheduled: not public yet', (await post(pbl, '/staff/publish/' + id, { publish_at: Date.now() + 36e5 })).ok && (await pub('/' + id)).status === 404 && (await get(a, '/series/' + id)).publication?.status === 'published');
+  ok('publish now', (await post(pbl, '/staff/publish/' + id)).chapters === 1);
+  const s = await pub('/' + id);
+  ok('the catalogue has the right details', s.title === title && s.creator === 'Synthetic Creator' && s.synopsis === base.synopsis && s.genres === base.genres && s.contributors[0].name === 'Panel Bot' && s.label === 'Published independently through Koru' && s.chapters.length === 1, s);
+  ok('it\'s in the list and in search', (await pub('?q=' + encodeURIComponent(title))).items?.some(x => x.id === id) && (await pub('?page=1')).items?.some(x => x.id === id));
+  ok('search treats % as a letter', !(await pub('?q=%25%25')).items?.length);
+  const pg = await pub(`/${id}/${c1.id}`); ok('a chapter gives its pages in order', pg.pages?.length === 3, pg);
+  const img = await fetch(pg.pages[0].url); ok('a page opens without signing in', img.status === 200 && Buffer.from(await img.arrayBuffer()).equals(panelPng(400, 600, 3, 1)) && img.headers.get('content-type') === 'image/png');
+  ok('no private details leak', !/reviewer|snapshot|owner|login|evidence|pitch/.test(JSON.stringify([s, pg])));
+  ok('the creator is told', (await api(a.token, '/v1/notifications')).items?.some(x => JSON.stringify(x.data).includes('published')));
+  // editing afterwards doesn't change what readers see
+  await post(a, '/series/' + id, { ...base, title: 'CHANGED', rating: 'everyone' }); const cov2 = (await up('role=cover', 33)).file;
+  const c2 = (await post(a, `/series/${id}/chapters`, { number: 2, title: 'More' })).chapter; const f2 = (await up('role=page&chapter=' + c2.id, 7)).file;
+  const after = await pub('/' + id);
+  ok('edits and new chapters wait for review', after.title === title && after.chapters.length === 1 && (await api(null, '/v1/catalogue/files/' + f2.id)).status === 404 && (await api(null, '/v1/catalogue/files/' + cov2.id)).status === 404);
+  ok('the published cover still opens after a new one is uploaded', (await fetch(after.cover)).status === 200);
+  ok('republishing before approval changes nothing', (await post(pbl, '/staff/publish/' + id)).chapters === 1);
+  await accept(); await post(pbl, '/staff/publish/' + id); const s2 = await pub('/' + id);
+  ok('a second chapter appears after approval', s2.chapters.length === 2 && s2.title === 'CHANGED' && s2.chapters[0].date === s.chapters[0].date && s2.latest === 2, s2);
+  // pages out and moved, after publishing
+  const F = async () => (await get(a, '/series/' + id)).files.filter(f => f.chapter_id === c1.id).map(f => f.id), f0 = await F();
+  ok('someone else can\'t remove or move pages', (await post(other, `/series/${id}/files/${f0[0]}/remove`)).status === 404 && (await post(other, `/series/${id}/chapters/${c1.id}/clear`)).status === 404 && (await post(rev, `/series/${id}/files/${f0[0]}/remove`)).status === 404);
+  await post(a, `/series/${id}/files/${f0[0]}/move`, { by: 1 }); ok('a page moves one place', (await F()).join() === [f0[1], f0[0], f0[2]].join(), await F());
+  await post(a, `/series/${id}/files/${f0[0]}/move`, { by: 1 }); await post(a, `/series/${id}/files/${f0[0]}/move`, { by: 1 }); ok('the last page can\'t go further', (await F()).at(-1) === f0[0] && (await post(a, `/series/${id}/files/${f0[0]}/move`, { by: 5 })).status === 400);
+  await post(a, `/series/${id}/files/${f0[1]}/remove`); ok('a removed page leaves the draft', (await F()).length === 2);
+  ok('but readers still see the version that was approved', (await fetch(`${API}/v1/catalogue/files/${f0[1]}?x=9`)).status === 200 && (await pub(`/${id}/${c1.id}`)).pages.length === 3);
+  ok('all pages of a chapter out', (await post(a, `/series/${id}/chapters/${c1.id}/clear`)).removed === 2 && (await F()).length === 0); for (let k = 11; k <= 13; k++) await up('role=page&chapter=' + c1.id, k);
+  ok('its page opens now', (await fetch(`${API}/v1/catalogue/files/${f2.id}?x=1`)).status === 200);
+  // pause, rights
+  ok('pausing needs a reason', (await post(pbl, `/staff/publications/${id}/status`, { status: 'paused' })).status === 400);
+  ok('others can\'t pause', (await post(other, `/staff/publications/${id}/status`, { status: 'paused', reason: 'x' })).status === 403);
+  await post(pbl, `/staff/publications/${id}/status`, { status: 'paused', reason: 'test' });
+  ok('paused: gone from details, chapters, files and list', (await pub('/' + id)).status === 404 && (await pub(`/${id}/${c1.id}`)).status === 404 && (await fetch(`${API}/v1/catalogue/files/${f2.id}?x=2`)).status === 404 && !(await pub('?q=CHANGED')).items?.some(x => x.id === id));
+  await post(pbl, '/staff/publish/' + id); ok('put back', (await pub('/' + id)).status === 200);
+  const rid = (await get(rig, '/series/' + id)).rights.find(r => r.right_kind === 'hosting').id;
+  await post(rig, '/staff/rights/' + rid, { status: 'disputed', evidence: 'claim received' });
+  ok('a disputed right takes it down by itself', (await pub('/' + id)).status === 404 && (await get(a, '/series/' + id)).publication?.status === 'paused');
+  ok('and it can\'t be put back until it\'s settled', (await post(pbl, '/staff/publish/' + id)).status === 409);
+  await post(rig, '/staff/rights/' + rid, { status: 'documented', evidence: 'settled' }); await post(pbl, '/staff/publish/' + id);
+  ok('settled: back in the catalogue', (await pub('/' + id)).status === 200);
+  ok('the catalogue is read only', (await api(null, '/v1/catalogue/' + id, { method: 'POST', body: {} })).status === 405 && (await api(null, '/v1/catalogue/' + id, { method: 'DELETE' })).status === 405);
+  if (KEEP) { await post(a, '/series/' + id, { ...base, rating: 'everyone' }); await accept(); await post(pbl, '/staff/publish/' + id); fs.writeFileSync(path.join(os.tmpdir(), 'koru-published.json'), JSON.stringify({ id, title, pbl: pbl.token, a: a.token, rev: rev.token })); console.log('KEPT ' + id); }
+  else { await post(pbl, `/staff/publications/${id}/status`, { status: 'removed', reason: 'test finished' }); ok('removed', (await pub('/' + id)).status === 404); }
+}
+let dev = null, log = '';
+if (!REMOTE) {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'koru-publish-test-')), W = path.join(ROOT, 'node_modules/wrangler/bin/wrangler.js');
+  const mg = spawnSync(process.execPath, [W, 'd1', 'migrations', 'apply', 'koru', '--local', '--persist-to', tmp], { cwd: ROOT, env: { ...process.env, CI: '1' }, encoding: 'utf8', windowsHide: true }); if (mg.status !== 0) { console.log(mg.stdout, mg.stderr); process.exit(1); }
+  dev = spawn(process.execPath, [W, 'dev', '--local', '--persist-to', tmp, '--port', String(PORT), '--inspector-port', '9244', '--ip', '127.0.0.1', '--var', 'ENVIRONMENT:dev', '--var', `TEST_LOGIN_KEY:${KEY}`, '--show-interactive-dev-session=false'], { cwd: ROOT, windowsHide: true });
+  dev.stdout.on('data', d => log += d); dev.stderr.on('data', d => log += d);
+  let up = false; for (let j = 0; j < 120 && !up; j++) { await sleep(500); up = await fetch(API + '/health').then(r => r.ok, () => false); } if (!up) { console.log(log.slice(-2000)); process.exit(1); }
+}
+try { await tests(); } catch (e) { ok('finished without crashing', false, e.stack); }
+const errs = log.split('\n').filter(l => /koru-api error|Uncaught/i.test(l)).slice(0, 6); if (errs.length) console.log(errs.join('\n'));
+const good = results.filter(Boolean).length; console.log(`\n${good}/${results.length} passed (${REMOTE ? 'Cloudflare test server' : 'local'})`);
+if (dev) spawnSync('taskkill', ['/PID', String(dev.pid), '/T', '/F'], { windowsHide: true });
+process.exit(good === results.length ? 0 : 1);

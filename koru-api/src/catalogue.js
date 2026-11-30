@@ -1,0 +1,42 @@
+// Koru's public catalogue: what Koru Reader reads. No sign-in needed, read-only, and only published works whose time
+// has come and whose rights haven't run out. A draft, a paused work and a made-up id all answer the same: not found.
+import { json, err, clean } from './util.js';
+import { count } from './stats.js';
+
+export const LIVE = 'status = \'published\' AND publish_at <= ?1 AND (rights_until IS NULL OR rights_until > ?1)';
+export const LABELS = { independent: 'Published independently through Koru', originals: 'Koru Original', koru: 'Published by Koru', licensed: 'Licensed publication' };
+const PER = 24, parse = t => { try { return JSON.parse(t); } catch { return {}; } };
+const short = { 'Cache-Control': 'public, max-age=60' };   // a pause shows within a minute
+
+export async function catalogue({ req, env, path, M, url, origin }) {
+  const p = path.slice('/catalogue'.length) || '/', now = Date.now();
+  if (p === '/count' && M === 'POST') return count(req, env);   // a view, with nothing about the person
+  if (M !== 'GET') return err(405, 'Read only');
+  const file = id => id ? `${origin}/v1/catalogue/files/${id}` : null;
+  const card = r => { const d = parse(r.data); return { id: r.series_id, title: r.title, creator: d.creator, cover: file(d.cover), synopsis: d.synopsis.slice(0, 200), genres: d.genres, format: String(d.format || '').replace(/^own:/, ''), reads: d.reads || (d.format === 'manhwa' ? 'scroll' : 'pages'), rating: d.rating, label: LABELS[r.label], latest: d.chapters.at(-1) ? d.chapters.at(-1).number : null, updated: r.updated, first: r.first_at }; };
+  if (p === '/' || p === '') {
+    const page = Math.max(1, Math.min(500, Math.floor(Number(url.searchParams.get('page')) || 1))), q = clean(url.searchParams.get('q') || '', 60).trim(), sort = url.searchParams.get('sort') === 'new' ? 'first_at' : 'updated';
+    const like = '%' + q.replace(/[%_\\]/g, '\\$&') + '%';
+    const rows = (await env.DB.prepare(`SELECT * FROM publications WHERE ${LIVE} AND (?2 = '' OR title LIKE ?3 ESCAPE '\\' OR json_extract(data, '$.creator') LIKE ?3 ESCAPE '\\') ORDER BY ${sort} DESC, series_id LIMIT ${PER + 1} OFFSET ?4`).bind(now, q, like, (page - 1) * PER).all()).results;
+    return json({ items: rows.slice(0, PER).map(card), hasMore: rows.length > PER }, 200, short);
+  }
+  let m;
+  if ((m = p.match(/^\/([a-z2-9]{12})$/))) {
+    const r = await env.DB.prepare(`SELECT * FROM publications WHERE ${LIVE} AND series_id = ?2`).bind(now, m[1]).first();
+    if (!r) return err(404, 'Not found');
+    const d = parse(r.data);
+    return json({ ...card(r), synopsis: d.synopsis, contributors: d.contributors, language: d.language, chapters: d.chapters.map(c => ({ id: c.id, number: c.number, title: c.title, date: c.at, pages: c.pages.length })) }, 200, short);
+  }
+  if ((m = p.match(/^\/([a-z2-9]{12})\/([a-z2-9]{12})$/))) {
+    const r = await env.DB.prepare(`SELECT data FROM publications WHERE ${LIVE} AND series_id = ?2`).bind(now, m[1]).first();
+    const c = r && parse(r.data).chapters.find(x => x.id === m[2]);
+    return c ? json({ id: c.id, number: c.number, title: c.title, pages: c.pages.map(id => ({ url: file(id) })) }, 200, short) : err(404, 'Not found');
+  }
+  if ((m = p.match(/^\/files\/([a-z2-9]{20})$/))) {
+    const r = await env.DB.prepare(`SELECT f.file_id FROM publication_files f JOIN publications p ON p.series_id = f.series_id WHERE ${LIVE} AND f.file_id = ?2`).bind(now, m[1]).first();
+    const o = r && await env.MEDIA.get('studio/' + m[1]);
+    if (!o) return err(404, 'Not found');
+    return new Response(o.body, { headers: { 'Content-Type': o.httpMetadata?.contentType || 'application/octet-stream', 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*' } });
+  }
+  return err(404, 'Not found');
+}

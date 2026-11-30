@@ -255,6 +255,7 @@
       K.updateScreen.show('Updated to Koru ' + f.to); K.updateScreen.progress(100, 'All done. Your library and settings are just as you left them.');
       setTimeout(() => K.updateScreen.hide(), 2600);
     }).catch(() => {});
+    K.koruSource?.start();   // Koru's own catalogue, when it's switched on
     await K.customSources?.start();   // sources you added yourself, before anything asks them for series
     // 0.5.1: ambient light is far lighter now, so turn it back on where the old smooth guard switched it off
     const rs = K.data.settings.reader;

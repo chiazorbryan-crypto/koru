@@ -29,6 +29,7 @@
       const p = await T().api('/auth/poll', { method: 'POST', body: { device: s.device } });
       if (p.wait) { if (p.interval) every = p.interval * 1000; continue; }
       T().setCfg({ token: p.token, user: p.user, crew: null, named: false });
+      K.data.settings.acctSync = true; K.save('settings');   // this card says that signing in here saves to your account
       await T().refresh().catch(() => {});
       return p.user;
     }
@@ -76,7 +77,7 @@
     }
     function paintIn() {
       const me = T().me() || {};
-      const on = K.data.settings.acctSync !== false;
+      const on = K.data.settings.acctSync === true;
       const state = el('small.muted');
       const paintState = () => { const err = K.sync?.account?.error?.(); state.textContent = !on ? 'Not saving to your account on this device.' : err ? 'Couldn\'t save just now: ' + err : 'Saved to your account · ' + ago(K.sync?.account?.at?.()); };
       paintState();
@@ -95,6 +96,7 @@
         state,
         el('label.acct-tgl', el('input', { type: 'checkbox', checked: on, onchange: e => { K.data.settings.acctSync = e.target.checked; K.save('settings'); if (e.target.checked) { K.sync?.start(); K.sync?.now(true).catch(() => {}); } paint(); } }),
           el('span', { text: 'Save my library and history to my account' })),
+        ...(K.syncPrefs?.toggles() || []),
         el('div.row', saveNow, out));
       clearInterval(body._t); body._t = setInterval(() => { if (!body.isConnected) clearInterval(body._t); else paintState(); }, 30e3);
     }

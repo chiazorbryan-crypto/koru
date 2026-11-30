@@ -1,0 +1,77 @@
+# Koru's own backend, on Koru's own Cloudflare account (not ClipPilot's).
+#   Local:       npm run db:local && npm run dev
+#   Test server: npx wrangler deploy --env dev   -> koru-api-dev.<account>.workers.dev
+#   Live server: npx wrangler deploy             -> koru-api.<account>.workers.dev
+# Before the first deploy, create the database and bucket once (see README.md) and paste the database ids below.
+name = "koru-api"
+main = "src/index.js"
+# Koru's own Cloudflare account. Not a secret.
+account_id = "a32ecee0bcee0014bfa38b242f2e7235"
+compatibility_date = "2026-10-01"
+workers_dev = true
+
+[vars]
+# The "Koru" OAuth app on GitHub (Device Flow on). Public, not a secret.
+GITHUB_CLIENT_ID = "Ov23liE7CuT5gdnzsMwr"
+MAX_MEMBERS = "100"
+# Secrets (set with `npx wrangler secret put NAME`, never written here):
+#   TICKET_SECRET  random text used to sign short-lived WebSocket tickets
+#   GIPHY_KEY      meme sticker search
+
+[[d1_databases]]
+binding = "DB"
+database_name = "koru"
+database_id = "00000000-0000-0000-0000-000000000000"   # replace with the id from `wrangler d1 create koru`
+migrations_dir = "migrations"
+
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "koru-media"
+
+[[durable_objects.bindings]]
+name = "CONV"
+class_name = "Conversation"
+
+[[durable_objects.bindings]]
+name = "VAULT"
+class_name = "Vault"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Conversation", "Vault"]
+
+[observability]
+enabled = true
+
+# ---------- test server: its own database, bucket and objects, so testing never touches real data ----------
+[env.dev]
+name = "koru-api-dev"
+workers_dev = true
+
+[env.dev.vars]
+GITHUB_CLIENT_ID = "Ov23liE7CuT5gdnzsMwr"
+MAX_MEMBERS = "600"
+# turns on the test-only sign-in (/v1/test/login), together with the TEST_LOGIN_KEY secret. Never set on the live server.
+ENVIRONMENT = "dev"
+
+[[env.dev.d1_databases]]
+binding = "DB"
+database_name = "koru-dev"
+database_id = "5f09608a-0395-4c36-8dfd-3f897fb7be22"
+migrations_dir = "migrations"
+
+[[env.dev.r2_buckets]]
+binding = "MEDIA"
+bucket_name = "koru-media-dev"
+
+[[env.dev.durable_objects.bindings]]
+name = "CONV"
+class_name = "Conversation"
+
+[[env.dev.durable_objects.bindings]]
+name = "VAULT"
+class_name = "Vault"
+
+[[env.dev.migrations]]
+tag = "v1"
+new_sqlite_classes = ["Conversation", "Vault"]
