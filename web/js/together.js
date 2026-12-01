@@ -17,7 +17,7 @@
   const { el, icon } = K;
   const DEFAULT_SERVER = 'https://koru-together.clippilot-api.workers.dev';
   // Koru team members (Team ID sign-in) use the new server, the one Koru Studio uses. Everyone else stays on the one above.
-  const TEAM_SERVER = 'https://koru-api.koru-app.workers.dev';
+  const TEAM_SERVER = 'https://koru-api-dev.koru-app.workers.dev';
   // Koru's own server. Koru moves there by itself once it says it's open (checkMove), and back if it ever says it isn't.
   const NEW_SERVER = 'https://koru-api.koru-app.workers.dev';
   const SEEN = 'koru-tg-seen', CACHE = 'koru-tg-cache', RECENT = 'koru-tg-recent', BM = 'koru-tg-bookmarks', REM = 'koru-tg-reminders';

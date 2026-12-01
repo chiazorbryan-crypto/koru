@@ -16,8 +16,8 @@ GITHUB_CLIENT_ID = "Ov23liE7CuT5gdnzsMwr"
 MAX_MEMBERS = "100"
 # 1: Koru moves over to this server by itself (since 1 December 2026). 0 sends it back to the old one.
 OPEN = "1"
-# Koru Studio, published works and Team IDs (the owner said yes on 1 December 2026)
-STUDIO = "1"
+# Koru Studio, published works and Team IDs: 1 turns them on. Off until the owner approves the launch (Public Creator Readiness, 1 December 2026)
+STUDIO = "0"
 # storage, in MB: everything together, and one creator. The free part is 10 GB for the live and the test server together
 STORE_MB = "7000"
 CREATOR_MB = "1000"

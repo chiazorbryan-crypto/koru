@@ -7,6 +7,7 @@
 //    to the person privately, and the account that signs in with it is the one that joins (ids.js). They start on trial.
 //  - Unpaid. Nothing here has to do with money.
 import { json, err, clean, sha256, rand, person, prof } from './util.js';
+import { leftTeam } from './workspace.js';
 
 export const POSITIONS = {
   community: 'Community Administrator', reviewer: 'Content Reviewer', publishing: 'Publishing Assistant', creators: 'Creator Relations Assistant',
@@ -280,7 +281,7 @@ export async function recruitStaff({ env, req, p, M, me, url, ctx, h, staff, has
 // off the team at once: no roles, no Team ID, signed out wherever they used it
 const off = (env, uid, now) => env.DB.batch([
   env.DB.prepare('UPDATE team_members SET state = \'removed\', held = \'\', was = NULL, updated = ? WHERE user_id = ?').bind(now, uid),
-  env.DB.prepare('UPDATE users SET roles = \'\' WHERE id = ?').bind(uid),
+  env.DB.prepare('UPDATE users SET roles = \'\' WHERE id = ?').bind(uid), leftTeam(env, uid),
   env.DB.prepare('UPDATE team_ids SET revoked_at = ?, roles = \'\' WHERE user_id = ? AND revoked_at IS NULL').bind(now, uid),
   env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND via = \'team\'').bind(uid)
 ]);

@@ -4,7 +4,7 @@
 // new every day so that two people on one Wi-Fi count as two (koru-api/src/stats.js). Never who you are. Not while incognito is on.
 'use strict';
 (function () {
-  const CATALOGUE = 'https://koru-api.koru-app.workers.dev';
+  const CATALOGUE = 'https://koru-api-dev.koru-app.workers.dev';   // the test server: the live one isn't approved yet
   const LOCAL = /^http:\/\/127\.0\.0\.1:\d{2,5}$/;   // the test app's server on this computer (studio/test/app.mjs)
   const set = () => String(K.data.settings.koruCatalogue || ''), local = () => K.info?.platform === 'desktop' && LOCAL.test(set());
   const base = () => local() ? set() : CATALOGUE;
