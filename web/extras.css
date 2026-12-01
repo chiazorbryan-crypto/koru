@@ -157,7 +157,7 @@ html.reading .imp-hand { display: none; }
 @media (prefers-reduced-motion: reduce) { .us-hatch path { stroke-dashoffset: 0; } .us-nose { opacity: 1; } .us-mark.draw * { animation: none !important; } }
 
 /* Settings → Your Koru account (account.js) */
-.acct { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; } .acct-team .lookbar { flex-wrap: wrap; } .acct-team .lookbar input { flex: 1 1 200px; min-width: 0; }
+.acct { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; } .acct-team .lookbar { flex-wrap: wrap; } .acct-team .lookbar .txt.txt { flex: 1 1 200px; min-width: 0; }
 .acct p { margin: 0; }
 .acct-me { display: flex; align-items: center; gap: 12px; }
 .acct-me small { display: block; }

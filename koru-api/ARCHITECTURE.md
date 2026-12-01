@@ -110,4 +110,6 @@ member list for each one made Cloudflare cut connections in a crew of 200.
   - Only a hash is kept. 78 random bits, 7 days to first use, 20 wrong tries per network per hour.
   - A lead has seen the IDs they make, and can replace a member's, so they could sign in as that member. The member can change theirs; replacing signs the member out, notifies them and is in the audit log.
 - **Reader**: a Team ID signs in to this server (with chat tickets); everybody else stays on the old one. That's not the production move: it's opt-in and only for the team.
+- **Own works**: a lead may review, check the rights of and publish their own work (the owner's choice). Others can't. It's in the audit log as `studio.own.*`.
+- **Koru source in the released Reader** (Koru 1.7.0, Android, 1 December): the public app reads `/v1/catalogue` from this test server. Test works must be paused before readers see them.
 - Tests: `test/ids.mjs` (45). Running it with `--remote` locks this network out of Team ID sign-in for the rest of the hour (`DELETE FROM team_tries` on the test database clears it).
