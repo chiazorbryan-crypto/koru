@@ -84,6 +84,34 @@ async function tests() {
   ok('settled: back in the catalogue', (await pub('/' + id)).status === 200);
   const led = await signIn(['lead']); ok('what readers can see can\'t be deleted, nor its creator', (await post(led, '/staff/works/' + id + '/delete')).status === 409 && (await post(led, '/staff/creators/' + a.user.id + '/delete')).status === 409);
   ok('the catalogue is read only', (await api(null, '/v1/catalogue/' + id, { method: 'POST', body: {} })).status === 405 && (await api(null, '/v1/catalogue/' + id, { method: 'DELETE' })).status === 405);
+  { // creator pages, likes and subscribers
+    const fan = (what, target, on, reader, from = '1') => api(null, '/v1/catalogue/' + what, { method: 'POST', body: { target, on, reader }, headers: { 'X-Test-Key': KEY, 'X-Test-Reader': 'net' + run + from } }), R = k => k.toString(16).padStart(4, '0').repeat(8), rd = k => (run.toString(16) + R(k)).slice(0, 32);
+    const w1 = await pub('/' + id), cid = w1.maker; ok('a work says who made it, and how many like it', /^[a-z0-9]{12}$/.test(cid || '') && w1.likes === 0, w1);
+    let c = await pub('/creators/' + cid); ok('the creator has a page with their works', c.name === 'Synthetic Creator' && c.works.length === 1 && c.works[0].id === id && c.bio === '' && c.avatar === null && c.subscribers === 0, c);
+    ok('it gives away no account', !/user_id|login|owner|adult|reviewer/.test(JSON.stringify(c)) && !JSON.stringify(c).includes(String(a.user.id)));
+    await post(a, '/profile', { pen_name: 'Synthetic Creator', bio: 'I draw rectangles.', links: ['https://example.com/me'], adult: true });
+    const badPic = await api(a.token, S + '/profile/avatar', { method: 'POST', raw: Buffer.from('not a picture'), type: 'image/png' }), pic = await api(a.token, S + '/profile/avatar', { method: 'POST', raw: panelPng(64, 64, 2, 5), type: 'image/png' });
+    ok('a profile picture can be added, and only a real picture', badPic.status === 415 && /^[a-z2-9]{20}$/.test(pic.profile?.avatar || '') && pic.profile.shown === 'no', [badPic.status, pic]);
+    c = await pub('/creators/' + cid); ok('nothing new shows before the team checked it', c.bio === '' && c.avatar === null && (await fetch(`${API}/v1/catalogue/avatars/${pic.profile.avatar}`)).status === 404);
+    ok('others can\'t open the picture yet', (await fetch(`${API}${S}/avatars/${pic.profile.avatar}`, { headers: { Authorization: 'Bearer ' + other.token } })).status === 404 && (await fetch(`${API}${S}/avatars/${pic.profile.avatar}`, { headers: { Authorization: 'Bearer ' + a.token } })).status === 200);
+    ok('asking for it to be shown', (await post(a, '/profile/show', { on: true })).profile?.shown === 'waiting');
+    const seen = (await get(rev, '/staff/creators/' + a.user.id)).creator; ok('the team sees it', seen.shown === 'waiting' && seen.bio === 'I draw rectangles.' && seen.picture === pic.profile.avatar, seen);
+    ok('a creator can\'t approve their own', (await post(a, `/staff/creators/${a.user.id}/profile`, { ok: true, updated: seen.updated })).status === 403 && (await post(pbl, `/staff/creators/${a.user.id}/profile`, { ok: true, updated: seen.updated })).status === 403);
+    ok('only what was looked at can be approved', (await post(rev, `/staff/creators/${a.user.id}/profile`, { ok: true, updated: seen.updated - 1 })).status === 409);
+    ok('the team shows it', (await post(rev, `/staff/creators/${a.user.id}/profile`, { ok: true, updated: seen.updated })).shown === 'shown');
+    c = await pub('/creators/' + cid); ok('now readers see it', c.bio === 'I draw rectangles.' && c.links[0] === 'https://example.com/me' && (await fetch(c.avatar)).status === 200, c);
+    await post(a, '/profile', { pen_name: 'Synthetic Creator', bio: 'BUY MY THING', adult: true }); c = await pub('/creators/' + cid); ok('later changes wait again', c.bio === 'I draw rectangles.' && (await get(a, '/me')).profile.shown === 'changed', c.bio);
+    ok('a like counts once', (await fan('like', id, true, rd(1))).total === 1 && (await fan('like', id, true, rd(1))).total === 1 && (await fan('like', id, true, rd(2))).total === 2);
+    ok('and can be taken back', (await fan('like', id, false, rd(2))).total === 1 && (await fan('like', id, true, rd(2))).total === 2);
+    ok('subscribing counts', (await fan('subscribe', cid, true, rd(1))).total === 1 && (await pub('/creators/' + cid)).subscribers === 1);
+    ok('what a device likes can be asked by that device only', await (async () => { const m1 = await api(null, '/v1/catalogue/mine', { method: 'POST', body: { reader: rd(1) } }), m2 = await api(null, '/v1/catalogue/mine', { method: 'POST', body: { reader: rd(9) } }); return m1.likes.join() === id && m1.subs.join() === cid && !m2.likes.length && !m2.subs.length; })());
+    ok('made-up things are refused', (await fan('like', 'aaaaaaaaaaaa', true, rd(1))).status === 404 && (await fan('subscribe', 'aaaaaaaaaaaa', true, rd(1))).status === 404 && (await fan('like', id, true, 'short')).status === 400 && (await fan('like', id, 'yes', rd(3))).status === 400 && (await fan('like', cid + '\'--', true, rd(3))).status === 400);
+    const many = []; for (let k = 20; k < 34; k++) many.push((await fan('like', id, true, rd(k), '2')).status); ok('one network can only add so many', many.filter(x => x === 200).length === 8 && many.filter(x => x === 429).length === 6, many);
+    const dash = await get(a, '/dashboard?days=28'); ok('the creator sees likes and subscribers', dash.likes?.find(x => x.series_id === id)?.n === 10 && dash.subs?.n === 1, [dash.likes, dash.subs]);
+    ok('someone else\'s dashboard doesn\'t', !(await get(other, '/dashboard?days=28')).likes?.length);
+    await post(pbl, `/staff/publications/${id}/status`, { status: 'paused', reason: 'test' }); ok('nothing published: no page, no new likes, but a like can still be taken back', (await pub('/creators/' + cid)).status === 404 && (await fan('like', id, true, rd(50), '3')).status === 404 && (await fan('like', id, false, rd(1))).total === 9); await post(pbl, '/staff/publish/' + id);
+    await post(a, '/profile/show', { on: false }); c = await pub('/creators/' + cid); ok('a creator can hide it again', c.bio === '' && c.avatar === null && c.name === 'Synthetic Creator');
+  }
   if (KEEP) { await post(a, '/series/' + id, { ...base, rating: 'everyone' }); await accept(); await post(pbl, '/staff/publish/' + id); fs.writeFileSync(path.join(os.tmpdir(), 'koru-published.json'), JSON.stringify({ id, title, pbl: pbl.token, a: a.token, rev: rev.token })); console.log('KEPT ' + id); }
   else { await post(pbl, `/staff/publications/${id}/status`, { status: 'removed', reason: 'test finished' }); ok('removed', (await pub('/' + id)).status === 404);
     const row = (await get(pbl, '/staff/publications')).publications.find(x => x.series_id === id); ok('the team list marks it as a test', row?.test === true && row.mine === false && !('owner' in row) && !('login' in row), row);

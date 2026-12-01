@@ -2,6 +2,7 @@
 // Team members see a creator's works, submissions and totals. Never a Reader's library, history, chats or who read what.
 // Opening one creator is written in the audit log. Only a lead (or admin) changes who's on the team, and nobody gives out
 // 'admin' or 'lead' here, or changes their own roles.
+import { profileShown } from './profile.js';
 import { json, err, clean, person } from './util.js';
 import { dashboard, dayOf } from './stats.js';
 import { isTest } from './cleanup.js';
@@ -29,7 +30,7 @@ export async function team({ env, req, p, M, me, url, ctx, h, staff }) {
   if (p === '/staff/creators' && M === 'GET') {
     const q = clean(url.searchParams.get('q') || '', 60).trim(), like = '%' + q.replace(/[%_\\]/g, '\\$&') + '%', page = Math.max(1, Math.min(200, Math.floor(Number(url.searchParams.get('page')) || 1)));
     const by = { views: 'views DESC, c.updated DESC', new: 'c.created DESC', active: 'active DESC' }[url.searchParams.get('sort')] || 'active DESC';
-    const rows = await all(env, `SELECT c.user_id AS id, c.pen_name, c.status, c.created, u.login,
+    const rows = await all(env, `SELECT c.user_id AS id, c.pen_name, c.status, c.created, u.login, c.asked, (SELECT COUNT(*) FROM fans f WHERE f.kind = 'sub' AND f.target = c.pub_id) AS subs,
         (SELECT COUNT(*) FROM series s WHERE s.owner = c.user_id) AS works,
         (SELECT COUNT(*) FROM series s JOIN publications p ON p.series_id = s.id WHERE s.owner = c.user_id AND ${LIVE_NOW}?1) AS live,
         (SELECT COUNT(*) FROM series s JOIN submissions b ON b.series_id = s.id WHERE s.owner = c.user_id AND b.status IN ('submitted', 'in_review', 'changes')) AS open,
@@ -39,7 +40,7 @@ export async function team({ env, req, p, M, me, url, ctx, h, staff }) {
     return json({ creators: rows.slice(0, PER).map(c => ({ ...c, test: isTest(c) })), hasMore: rows.length > PER }, 200, { 'Cache-Control': 'private, no-store' });
   }
   if ((m = p.match(/^\/staff\/creators\/(\d{1,12})(\/dashboard)?$/)) && M === 'GET') {
-    const id = Number(m[1]), c = await one(env, 'SELECT c.*, u.login, u.name, u.nick, u.avatar, u.profile FROM creator_profiles c JOIN users u ON u.id = c.user_id WHERE c.user_id = ?', id);
+    const id = Number(m[1]), c = await one(env, 'SELECT u.login, u.name, u.nick, u.avatar AS face, u.profile, c.* FROM creator_profiles c JOIN users u ON u.id = c.user_id WHERE c.user_id = ?', id);
     if (!c) return err(404, 'Not found');
     if (m[2]) return dashboard({ env, url, h, owner: id });
     if (id !== me.id) ctx.waitUntil(audit(env, me.id, 'studio.team.creator', id));
@@ -53,7 +54,7 @@ export async function team({ env, req, p, M, me, url, ctx, h, staff }) {
     ]);
     let formats = []; try { formats = JSON.parse(c.formats || '[]'); } catch { formats = String(c.formats).split(' ').filter(Boolean); }
     let links = []; try { links = JSON.parse(c.links || '[]'); } catch {}
-    return json({ creator: { ...person({ ...c, id }), pen_name: c.pen_name, bio: c.bio, links, languages: c.languages, formats, status: c.status, created: c.created }, works, submissions: subs }, 200, { 'Cache-Control': 'private, no-store' });
+    return json({ creator: { ...person({ ...c, id, avatar: c.face }), pen_name: c.pen_name, bio: c.bio, links, languages: c.languages, formats, status: c.status, created: c.created, updated: c.updated, picture: c.avatar || null, shown: profileShown(c), pub: JSON.parse(c.pub || 'null') }, works, submissions: subs }, 200, { 'Cache-Control': 'private, no-store' });
   }
   // ---- who's on the team ----
   if (p === '/staff/team' && M === 'GET') {

@@ -12,6 +12,7 @@ import { LABELS } from './catalogue.js';
 import { dashboard } from './stats.js';
 import { team } from './team.js';
 import { cleanup, isTest } from './cleanup.js';
+import { profileShown, setShown } from './profile.js';
 import { ids, koruId, teamOf, onGitHub } from './ids.js';
 
 export const RIGHTS = ['ownership', 'publishing', 'distribution', 'hosting', 'display', 'offline', 'translation', 'commercial', 'adaptation', 'merchandise', 'promotion'];
@@ -80,10 +81,49 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
   const parse = (t, d) => { try { return JSON.parse(t); } catch { return d; } };
   const showSeries = ({ layout, ...s }) => ({ ...s, format: layout || s.format, reads: readsOf(layout || s.format, s.format), contributors: parse(s.contributors, []) });
 
+  const showProfile = ({ pub, pub_id, asked, ...c }) => ({ ...c, formats: formatsOf(c.formats), links: parse(c.links, []), shown: profileShown({ ...c, pub, asked }), page: pub_id });
   // ---- who am I in Studio ----
   if (p === '/me' && M === 'GET') {
     const c = await profileOf(me.id);
-    return json({ user: { ...person(me), named: !!me.nick }, profile: c ? { ...c, formats: formatsOf(c.formats), links: parse(c.links, []) } : null, staff, required: NEEDED, rights: RIGHTS, contractFields: staff.legal ? CONTRACT_FIELDS : undefined });
+    return json({ user: { ...person(me), named: !!me.nick }, profile: c ? showProfile(c) : null, staff, required: NEEDED, rights: RIGHTS, contractFields: staff.legal ? CONTRACT_FIELDS : undefined });
+  }
+  // the profile picture. Readers see it once the team has checked it
+  if (p === '/profile/avatar' && M === 'POST') {
+    const c = await creator(), type = (req.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
+    if (!IMAGE_TYPES.includes(type) || type === 'image/gif') return err(415, 'Use a PNG, JPEG or WebP picture.');
+    if (Number(req.headers.get('Content-Length')) > 2e6) return err(413, 'A profile picture can be 2 MB.');
+    const buf = await req.arrayBuffer(); if (!buf.byteLength || buf.byteLength > 2e6) return err(413, 'A profile picture can be 2 MB.');
+    if (!h.sniff(new Uint8Array(buf), type)) return err(415, 'That file isn\'t really a picture.');
+    const id = rand(20); await env.MEDIA.put('studio/' + id, buf, { httpMetadata: { contentType: type } });
+    await run(env, 'UPDATE creator_profiles SET avatar = ?, updated = ? WHERE user_id = ?', id, now, me.id);
+    if (c.avatar && c.avatar !== parse(c.pub, {})?.avatar) ctx.waitUntil(env.MEDIA.delete('studio/' + c.avatar));
+    return json({ profile: showProfile(await profileOf(me.id)) });
+  }
+  if (p === '/profile/avatar/remove' && M === 'POST') {
+    const c = await creator(); await run(env, 'UPDATE creator_profiles SET avatar = NULL, updated = ? WHERE user_id = ?', now, me.id);
+    if (c.avatar && c.avatar !== parse(c.pub, {})?.avatar) ctx.waitUntil(env.MEDIA.delete('studio/' + c.avatar));
+    return json({ profile: showProfile(await profileOf(me.id)) });
+  }
+  if ((m = p.match(/^\/avatars\/([a-z2-9]{20})$/)) && M === 'GET') {
+    const c = await one(env, 'SELECT user_id FROM creator_profiles WHERE avatar = ?1 OR json_extract(pub, \'$.avatar\') = ?1', m[1]);
+    if (!c || (c.user_id !== me.id && !anyStaff)) return err(404, 'Not found');
+    const o = await env.MEDIA.get('studio/' + m[1]); if (!o) return err(404, 'Not found');
+    return new Response(o.body, { headers: { 'Content-Type': o.httpMetadata?.contentType || 'application/octet-stream', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*' } });
+  }
+  if (p === '/profile/show' && M === 'POST') {   // ask for it to be shown to readers, or take it back
+    const c = await creator(), b = await body(req);
+    if (b.on === false) { await run(env, 'UPDATE creator_profiles SET asked = NULL, pub = NULL, pub_at = NULL WHERE user_id = ?', me.id); ctx.waitUntil(audit(env, me.id, 'studio.profile.hide', me.id)); const old = parse(c.pub, {})?.avatar; if (old && old !== c.avatar) ctx.waitUntil(env.MEDIA.delete('studio/' + old)); }
+    else if (profileShown(c) !== 'shown') await run(env, 'UPDATE creator_profiles SET asked = ? WHERE user_id = ?', now, me.id);
+    return json({ profile: showProfile(await profileOf(me.id)) });
+  }
+  if ((m = p.match(/^\/staff\/creators\/(\d{1,12})\/profile$/)) && M === 'POST') {   // the team checks it
+    if (!staff.reviewer && !staff.lead) return err(403, 'Not allowed');
+    const c = await profileOf(Number(m[1])), b = await body(req); if (!c) return err(404, 'Not found');
+    if (c.user_id === me.id) { if (!staff.lead) return err(403, 'You can\'t check your own profile. Ask someone else on the team.'); ctx.waitUntil(audit(env, me.id, 'studio.own.profile', me.id)); }
+    if (b.ok === true) { if (b.updated !== c.updated) return err(409, 'They changed it meanwhile. Open it again and look first.'); if (c.status !== 'active') return err(409, 'This profile is suspended.'); }
+    await setShown({ env, run, ctx, c, on: b.ok === true, now });
+    ctx.waitUntil(Promise.all([audit(env, me.id, b.ok === true ? 'studio.profile.approve' : 'studio.profile.refuse', c.user_id, { note: str(b.note, 300) }), c.user_id !== me.id ? notify(env, c.user_id, 'studio', { profile: b.ok === true ? 'shown' : 'refused', note: str(b.note, 300) }) : null]));
+    return json({ ok: true, shown: profileShown(await profileOf(c.user_id)) });
   }
   if (p === '/profile' && M === 'POST') {
     const b = await body(req), old = await profileOf(me.id);
@@ -94,12 +134,12 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
     const links = (Array.isArray(b.links) ? b.links : []).map(x => str(x, 200)).filter(x => /^https:\/\/[^\s<>"']+\.[^\s<>"']+$/.test(x)).slice(0, 6);
     // named formats, and any they typed themselves
     const formats = JSON.stringify([...new Set((Array.isArray(b.formats) ? b.formats : []).filter(f => typeof f === 'string').map(f => Object.hasOwn(FORMATS, f) ? f : ownFormat(f)).filter(Boolean))].slice(0, 16));
-    await run(env, `INSERT INTO creator_profiles (user_id, pen_name, bio, links, languages, formats, adult_at, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+    await run(env, `INSERT INTO creator_profiles (user_id, pen_name, bio, links, languages, formats, adult_at, created, updated, pub_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(user_id) DO UPDATE SET pen_name = excluded.pen_name, bio = excluded.bio, links = excluded.links, languages = excluded.languages, formats = excluded.formats, updated = excluded.updated`,
-      me.id, pen, str(b.bio, 1500), JSON.stringify(links), str(b.languages, 100), formats, now, now, now);
+      me.id, pen, str(b.bio, 1500), JSON.stringify(links), str(b.languages, 100), formats, now, now, now, rand(12));
     if (!old) ctx.waitUntil(audit(env, me.id, 'studio.profile.create', me.id));
     const c = await profileOf(me.id);
-    return json({ profile: { ...c, formats: formatsOf(c.formats), links: parse(c.links, []) } });
+    return json({ profile: showProfile(c) });
   }
 
   // ---- the linked account: which devices save to it, and what kinds of things, never what's inside them ----

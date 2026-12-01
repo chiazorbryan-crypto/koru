@@ -12,7 +12,7 @@ const WORKS = 'IN (SELECT value FROM json_each(?))';
 const workRows = (env, list) => [
   `DELETE FROM submission_events WHERE submission_id IN (SELECT id FROM submissions WHERE series_id ${WORKS})`, `DELETE FROM submissions WHERE series_id ${WORKS}`, `DELETE FROM rights_records WHERE series_id ${WORKS}`,
   `UPDATE contracts SET series_id = NULL WHERE series_id ${WORKS}`, `DELETE FROM publication_files WHERE series_id ${WORKS}`, `DELETE FROM publications WHERE series_id ${WORKS}`, `DELETE FROM stats_daily WHERE series_id ${WORKS}`, `DELETE FROM view_seen WHERE series_id ${WORKS}`,
-  `DELETE FROM studio_files WHERE series_id ${WORKS}`, `DELETE FROM chapters WHERE series_id ${WORKS}`, `DELETE FROM series WHERE id ${WORKS}`
+  `DELETE FROM fans WHERE kind = 'like' AND target ${WORKS}`, `DELETE FROM studio_files WHERE series_id ${WORKS}`, `DELETE FROM chapters WHERE series_id ${WORKS}`, `DELETE FROM series WHERE id ${WORKS}`
 ].map(q => env.DB.prepare(q).bind(list));
 
 export async function cleanup({ env, p, M, me, ctx, h, staff }) {
@@ -37,10 +37,11 @@ export async function cleanup({ env, p, M, me, ctx, h, staff }) {
   // accounts: a list of test people. Their works, files, profile, sign-ins and their own test chats go with them.
   async function dropPeople(ids) {
     const who = JSON.stringify(ids), works = (await all(env, `SELECT id FROM series WHERE owner ${WORKS}`, who)).map(x => x.id), list = JSON.stringify(works), keys = works.length ? await filesOf(list) : [];
+    for (const c of await all(env, `SELECT avatar, json_extract(pub, '$.avatar') AS old FROM creator_profiles WHERE user_id ${WORKS}`, who)) for (const f of new Set([c.avatar, c.old])) if (f) keys.push('studio/' + f);
     const q = t => env.DB.prepare(t).bind(who);
     await env.DB.batch([
       ...(works.length ? workRows(env, list) : []),
-      q(`UPDATE contracts SET party = NULL WHERE party ${WORKS}`), q(`DELETE FROM creator_profiles WHERE user_id ${WORKS}`), q(`UPDATE team_ids SET revoked_at = COALESCE(revoked_at, ${Date.now()}) WHERE user_id ${WORKS}`),
+      q(`UPDATE contracts SET party = NULL WHERE party ${WORKS}`), q(`DELETE FROM fans WHERE kind = 'sub' AND target IN (SELECT pub_id FROM creator_profiles WHERE user_id ${WORKS})`), q(`DELETE FROM creator_profiles WHERE user_id ${WORKS}`), q(`UPDATE team_ids SET revoked_at = COALESCE(revoked_at, ${Date.now()}) WHERE user_id ${WORKS}`),
       // a chat a test person owns goes only if everybody in it is a test person
       env.DB.prepare(`DELETE FROM conversations WHERE owner ${WORKS} AND NOT EXISTS (SELECT 1 FROM conversation_members x JOIN users u ON u.id = x.user_id WHERE x.conversation_id = conversations.id AND NOT (u.${TEST_USER.replace('login GLOB', 'u.login GLOB')}))`).bind(who),
       q(`DELETE FROM sessions WHERE user_id ${WORKS}`), q(`DELETE FROM conversation_members WHERE user_id ${WORKS} AND conversation_id NOT IN (SELECT id FROM conversations WHERE owner = user_id)`),
