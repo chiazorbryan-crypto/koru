@@ -31,11 +31,11 @@ const picture = (origin, id) => id ? `${origin}/v1/catalogue/avatars/${id}` : nu
 export async function creatorPage({ env, id, origin, card, short }) {
   const now = Date.now(), c = await creatorOf(env, id, now); if (!c) return err(404, 'Not found');
   const rows = (await env.DB.prepare(`SELECT *, ${EXTRA} FROM publications WHERE series_id IN (${works('?2')}) ORDER BY updated DESC LIMIT 60`).bind(now, c.user_id).all()).results, list = rows.map(card), pub = parse(c.pub || '{}');
-  return json({ id: c.pub_id, name: pub.pen_name || list[0]?.creator || c.pen_name, bio: pub.bio || '', links: pub.links || [], avatar: picture(origin, pub.avatar), subscribers: await subs(env, c.pub_id), likes: list.reduce((a, w) => a + w.likes, 0), works: list }, 200, short);
+  return json({ id: c.pub_id, name: pub.pen_name || list[0]?.creator || c.pen_name, bio: pub.bio || '', links: pub.links || [], avatar: picture(origin, pub.avatar), banner: picture(origin, pub.banner), subscribers: await subs(env, c.pub_id), likes: list.reduce((a, w) => a + w.likes, 0), works: list }, 200, short);
 }
 // only a picture that was checked, of someone whose page can be opened
 export async function avatar({ env, id }) {
-  const c = await env.DB.prepare('SELECT user_id FROM creator_profiles WHERE status = \'active\' AND json_extract(pub, \'$.avatar\') = ?').bind(id).first(), o = c && await env.MEDIA.get('studio/' + id);
+  const c = await env.DB.prepare('SELECT user_id FROM creator_profiles WHERE status = \'active\' AND (json_extract(pub, \'$.avatar\') = ?1 OR json_extract(pub, \'$.banner\') = ?1)').bind(id).first(), o = c && await env.MEDIA.get('studio/' + id);
   if (!o) return err(404, 'Not found');
   return new Response(o.body, { headers: { 'Content-Type': o.httpMetadata?.contentType || 'application/octet-stream', 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*' } });
 }

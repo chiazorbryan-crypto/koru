@@ -134,7 +134,7 @@
   function signOutLocal() {
     disconnect();
     const s = { ...cfg() }; delete s.token; delete s.user; delete s.crew; delete s.team; delete s.by; delete s.suggest; delete s.dms; delete s.api2; for (const x of Object.keys(localStorage).filter(x => x.startsWith(SEEN + ':'))) localStorage.removeItem(x); queue = []; known = null; T.friends = []; T.incoming = []; T.outgoing = []; T.live.clear(); T.kept.clear(); stopHosting(); T.koruId = null; T.team = null; K.data.settings.together = s; K.save('settings');
-    T.crews = null; T.crew = null; T.msgs = []; ls.set(CACHE, []); K.setNavBadge?.('chat', false); syncLite();
+    T.crews = null; T.crew = null; T.msgs = []; ls.set(CACHE, []); K.setNavBadge?.('chat', false); syncLite(); T.profile = null;
   }
 
   // ---------- moving to Koru's own server ----------

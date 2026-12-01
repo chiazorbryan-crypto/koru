@@ -2,6 +2,7 @@
 // has come and whose rights haven't run out. A draft, a paused work and a made-up id all answer the same: not found.
 import { json, err, clean } from './util.js';
 import { count } from './stats.js';
+import { report } from './reports.js';
 import { EXTRA, creatorPage, avatar, fans, likesOf } from './fans.js';
 
 export const LIVE = 'status = \'published\' AND publish_at <= ?1 AND (rights_until IS NULL OR rights_until > ?1)';
@@ -13,6 +14,7 @@ export async function catalogue({ req, env, path, M, url, origin }) {
   const p = path.slice('/catalogue'.length) || '/', now = Date.now();
   if (p === '/count' && M === 'POST') return count(req, env);   // a view, with nothing about the person
   if ((p === '/like' || p === '/subscribe' || p === '/mine') && M === 'POST') return fans({ req, env, what: p.slice(1) });
+  if (p === '/report' && M === 'POST') return report({ req, env });
   if (M !== 'GET') return err(405, 'Read only');
   const file = id => id ? `${origin}/v1/catalogue/files/${id}` : null;
   const card = r => { const d = parse(r.data); return { id: r.series_id, title: r.title, creator: d.creator, cover: file(d.cover), synopsis: d.synopsis.slice(0, 200), genres: d.genres, format: String(d.format || '').replace(/^own:/, ''), reads: d.reads || (d.format === 'manhwa' ? 'scroll' : 'pages'), rating: d.rating, label: LABELS[r.label], latest: d.chapters.at(-1) ? d.chapters.at(-1).number : null, updated: r.updated, first: r.first_at, maker: r.maker || null, likes: r.likes || 0 }; };

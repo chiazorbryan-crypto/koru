@@ -42,12 +42,15 @@ export function createIcon({ win, aumid, shortcuts }) {
     if (!failed) for (const f of fs.readdirSync(dir)) if (/^studio-[0-9a-f]+\.ico$/.test(f) && path.join(dir, f) !== file) { try { fs.unlinkSync(path.join(dir, f)); } catch {} }   // nothing points at it any more
     if (changed) { try { spawn(path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'ie4uinit.exe'), ['-show'], { detached: true, stdio: 'ignore', windowsHide: true }).unref(); } catch {} }   // Windows redraws its icons
   }
+  // the icon from last time, so the taskbar button is right from the start: Windows keeps the picture it first drew
+  const last = () => { try { return fs.readdirSync(dir).filter(f => /^studio-[0-9a-f]+\.ico$/.test(f)).map(f => path.join(dir, f)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0] || null; } catch { return null; } };
   // png: what the page drew. true when it was a real picture
-  return png => {
+  const set = png => {
     if (typeof png !== 'string' || !png.startsWith('data:image/png;base64,') || png.length > 3e6) return false;
     const img = nativeImage.createFromDataURL(png); if (img.isEmpty()) return false;
     win()?.setIcon(img);
-    if (shortcuts) { clearTimeout(timer); timer = setTimeout(() => { try { const f = save(img); pin(f); links(f); } catch {} }, 1500); }
+    if (shortcuts) { clearTimeout(timer); timer = setTimeout(() => { try { const f = save(img); fs.utimesSync(f, new Date(), new Date()); pin(f); links(f); win()?.setIcon(f); } catch {} }, 1500); }
     return true;
   };
+  return { set, last: () => shortcuts ? last() : null, start: () => { const f = shortcuts && last(); if (f) pin(f); } };
 }

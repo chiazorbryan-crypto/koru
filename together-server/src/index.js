@@ -73,6 +73,8 @@ function cleanStats(s) {
   };
 }
 
+// READ_ONLY=1 (set only for the move to koru-api): everything can still be read, nothing new is taken, so nothing is lost
+const MOVED = 'Koru moved to a new server. Update Koru to keep chatting.';
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url), path = url.pathname, origin = url.origin;
@@ -140,6 +142,7 @@ export default {
       // ---- GitHub device sign-in ----
       if (path === '/auth/start' && req.method === 'POST') {
         if (!env.GITHUB_CLIENT_ID) return err(503, 'Sign-in isn\'t set up on the server yet.');
+        if (env.READ_ONLY === '1') return err(423, MOVED);
         const { status, j } = await ghForm(env, '/login/device/code', { client_id: env.GITHUB_CLIENT_ID, scope: '' });
         if (status !== 200 || !j.device_code) return err(502, j.error_description || 'GitHub didn\'t answer. Try again in a moment.');
         return json({ device: j.device_code, code: j.user_code, url: j.verification_uri, interval: j.interval || 5, expires: j.expires_in || 900 });
@@ -166,6 +169,7 @@ export default {
       const H = hub(env);
       const me = token && token.length === 40 ? await H.who(await sha256(token)) : null;
       if (!me) return err(401, 'Sign in with GitHub again.');
+      if (env.READ_ONLY === '1' && req.method !== 'GET' && path !== '/auth/signout') return err(423, MOVED);
       const tellCrews = async crews => { for (const c of crews) await crewStub(env, c.id).setMembers(c.members); };
 
       if (path === '/me' && req.method === 'GET') return json({ user: person(me), profile: card(me), crews: await H.crewsFor(me.id) });
@@ -555,6 +559,7 @@ export class Crew extends DurableObject {
     const me = ws.deserializeAttachment() || {};
     // removed from the crew while connected
     if (!this.isMember(me.user)) { try { ws.close(4003, 'removed'); } catch {} return; }
+    if (this.env.READ_ONLY === '1' && ['send', 'edit', 'del', 'react', 'pin'].includes(m.t)) { if (m.nonce) ws.send(JSON.stringify({ t: 'fail', nonce: clean(m.nonce, 40), error: MOVED })); return; }
     const t = Date.now(), origin = this.meta('origin') || '';
     const row = id => this.sql.exec('SELECT * FROM msgs WHERE id = ?', Number(id) || 0).toArray()[0];
     if (m.t === 'send') {

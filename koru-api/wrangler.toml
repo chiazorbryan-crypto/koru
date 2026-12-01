@@ -14,6 +14,13 @@ workers_dev = true
 # The "Koru" OAuth app on GitHub (Device Flow on). Public, not a secret.
 GITHUB_CLIENT_ID = "Ov23liE7CuT5gdnzsMwr"
 MAX_MEMBERS = "100"
+# 1: Koru moves over to this server by itself (since 1 December 2026). 0 sends it back to the old one.
+OPEN = "1"
+# Koru Studio, published works and Team IDs: 1 turns them on. Off until the owner approves the launch (Public Creator Readiness, 1 December 2026)
+STUDIO = "0"
+# storage, in MB: everything together, and one creator. The free part is 10 GB for the live and the test server together
+STORE_MB = "7000"
+CREATOR_MB = "1000"
 # Secrets (set with `npx wrangler secret put NAME`, never written here):
 #   TICKET_SECRET  random text used to sign short-lived WebSocket tickets
 #   GIPHY_KEY      meme sticker search
@@ -21,7 +28,7 @@ MAX_MEMBERS = "100"
 [[d1_databases]]
 binding = "DB"
 database_name = "koru"
-database_id = "00000000-0000-0000-0000-000000000000"   # replace with the id from `wrangler d1 create koru`
+database_id = "2b51c4e0-2de3-4ea7-8070-fc05d53a206b"
 migrations_dir = "migrations"
 
 [[r2_buckets]]
@@ -55,6 +62,7 @@ GITHUB_CLIENT_ID = "Ov23liE7CuT5gdnzsMwr"
 MAX_MEMBERS = "600"
 # turns on the test-only sign-in (/v1/test/login), together with the TEST_LOGIN_KEY secret. Never set on the live server.
 ENVIRONMENT = "dev"
+STORE_MB = "2000"
 
 [[env.dev.d1_databases]]
 binding = "DB"

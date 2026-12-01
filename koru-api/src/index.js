@@ -10,6 +10,8 @@
 //  - Conversation Durable Object (one per crew or DM): the messages and the live connections.
 //  - Vault Durable Object (one per person): account sync files.
 //  - R2: uploaded pictures, GIFs and voice messages.
+import { chatFull } from './limits.js';
+import { studioOn } from './util.js';
 import { Conversation } from './conversation.js';
 import { Vault } from './vault.js';
 import { studio } from './studio.js';
@@ -188,7 +190,7 @@ async function route(req, env, ctx) {
   const path = url.pathname.replace(/^\/v1(?=\/)/, '');
   let m;
 
-  if (path === '/' || path === '/health') return json({ ok: true, app: 'koru-api', version: 1, signIn: !!env.GITHUB_CLIENT_ID, teamSignIn: true, google: googleOn(env), friends: true });
+  if (path === '/' || path === '/health') return json({ ok: true, app: 'koru-api', version: 1, signIn: !!env.GITHUB_CLIENT_ID, teamSignIn: studioOn(env), google: googleOn(env), friends: true, open: env.OPEN === '1' });   // open: Koru moves over to this server by itself (together.js)
 
   // ---- uploaded files: public by their long random id, cached at the edge ----
   if ((m = path.match(/^\/media\/([a-z2-9]{20})$/)) && M === 'GET') {
@@ -204,6 +206,7 @@ async function route(req, env, ctx) {
   if (path === '/memes' && M === 'GET') return memes(env, url, origin, ctx);
 
   // ---- GitHub device sign-in ----
+  if (!studioOn(env) && (url.pathname.startsWith('/v1/catalogue') || url.pathname.startsWith('/v1/studio') || path.startsWith('/studio') || path === '/auth/team')) return err(404, 'Not found');
   if (url.pathname.startsWith('/v1/catalogue')) return catalogue({ req, env, path, M, url, origin });   // published works, for Koru Reader
   if (path === '/auth/start' && M === 'POST') {
     if ((await body(req)).provider === 'google') return googleStart(env);
@@ -314,7 +317,7 @@ async function route(req, env, ctx) {
   }
 
   // ---- you ----
-  if (path === '/me' && M === 'GET') return json({ user: person(me), profile: card(me), ...(await friendsOf(H, env, me)), crews: await convsFor(env, me.id), admin: isAdmin(env, me) || undefined, koruId: await koruId(env, me), team: teamOf(me) });
+  if (path === '/me' && M === 'GET') return json({ user: person(me), profile: card(me), ...(await friendsOf(H, env, me)), crews: await convsFor(env, me.id), admin: isAdmin(env, me) || undefined, koruId: studioOn(env) ? await koruId(env, me) : undefined, team: studioOn(env) ? teamOf(me) : undefined });
   if (path === '/me/sessions' && M === 'GET') {
     const rows = await all(env, 'SELECT hash, label, created, last FROM sessions WHERE user_id = ? ORDER BY last DESC', me.id);
     return json({ sessions: rows.map(r => ({ id: r.hash.slice(0, 12), label: r.label, created: r.created, last: r.last, current: r.hash === me.s_hash })) });
@@ -378,6 +381,7 @@ async function route(req, env, ctx) {
     if (!buf.byteLength) return err(400, 'Empty file');
     if (buf.byteLength > MAX_MEDIA) return err(413, 'That file is too big (14 MB at most).');
     if (!sniff(new Uint8Array(buf, 0, Math.min(16, buf.byteLength)), type)) return err(415, 'That file isn\'t what it says it is.');
+    const full = await chatFull(env, buf.byteLength); if (full) return full;
     const id = rand(20);
     await env.MEDIA.put('m/' + id, buf, { httpMetadata: { contentType: type }, customMetadata: { owner: String(me.id) } });
     await run(env, 'INSERT INTO media (id, owner, type, size, purpose, created) VALUES (?, ?, ?, ?, ?, ?)', id, me.id, type, buf.byteLength, clean(url.searchParams.get('purpose') || 'chat', 20), Date.now());
@@ -572,7 +576,7 @@ async function route(req, env, ctx) {
     if ((m = path.match(/^\/admin\/export\/vault\/(\d{1,12})$/)) && M === 'GET') return json({ files: await vault(env, Number(m[1])).list() });
     if (path === '/admin/export/studio' && M === 'GET') {
       const out = { at: Date.now() };
-      for (const t of ['creator_profiles', 'series', 'chapters', 'studio_files', 'submissions', 'submission_events', 'rights_records', 'contracts', 'contract_versions', 'publications', 'publication_files', 'stats_daily', 'team_ids']) out[t] = await all(env, 'SELECT * FROM ' + t);
+      for (const t of ['creator_profiles', 'series', 'chapters', 'studio_files', 'submissions', 'submission_events', 'rights_records', 'contracts', 'contract_versions', 'publications', 'publication_files', 'stats_daily', 'team_ids', 'workspace_prefs']) out[t] = await all(env, 'SELECT * FROM ' + t);
       return json(out);
     }
     if ((m = path.match(/^\/admin\/export\/studio-file\/([a-z2-9]{20})$/)) && M === 'GET') { const o = await env.MEDIA.get('studio/' + m[1]); return o ? new Response(o.body, { headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' } }) : err(404, 'Not found'); }

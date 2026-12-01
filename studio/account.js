@@ -6,7 +6,7 @@
   const face = u => { const b = el('span.acc-face', (u.name || u.login || '?')[0].toUpperCase()); if (u.avatar) { const i = el('img', { src: u.avatar, alt: '', referrerPolicy: 'no-referrer' }); i.onload = () => b.replaceChildren(i); } return b; };
   ST.face = face;
   const KINDS = [['look', 'palette', 'Themes and looks', 'Between Studio and Reader, both ways.'], ['library', 'book', 'Library and history', 'Saved by Koru Reader. Studio can\'t open it.'], ['streaks', 'chart', 'Streaks and stats', 'Saved by Koru Reader.'], ['sources', 'folder', 'Your sources', 'Saved by Koru Reader.']];
-  const signOut = async () => { await ST.api('/auth/signout', { method: 'POST' }).catch(() => {}); ST.setToken(null); ST.me = null; ST.render(); };
+  const signOut = async () => { await ST.api('/auth/signout', { method: 'POST' }).catch(() => {}); ST.me = null; ST.enter(null); ST.render(); };
   const kind = a => /^google\./.test(a.user.login) ? 'Google account' : a.github === false ? 'Team ID account' : 'GitHub account';
   const ago = t => t ? K.ago(t) : 'not yet';
 

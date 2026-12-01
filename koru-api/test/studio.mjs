@@ -53,7 +53,7 @@ async function tests() {
   ok('listed for the owner only', (await get(a, '/series')).series.length === 8 && (await get(b, '/series')).series.length === 0);
   ok('another creator can\'t open it', (await get(b, '/series/' + w.id)).status === 404);
   ok('another creator can\'t change it', (await post(b, '/series/' + w.id, { title: 'hacked', format: 'manga' })).status === 404);
-  ok('a reviewer can open but not change it', (await get(rev, '/series/' + w.id)).status === 200 && (await post(rev, '/series/' + w.id, { title: 'hacked', format: 'manga' })).status === 404);
+  ok('a reviewer can\'t open a draft that isn\'t submitted, or change it', (await get(rev, '/series/' + w.id)).status === 404 && (await post(rev, '/series/' + w.id, { title: 'hacked', format: 'manga' })).status === 404);
   const ch = (await post(a, `/series/${w.id}/chapters`, { number: 1, title: 'One' })).chapter;
   ok('add a chapter', ch?.number === 1);
   ok('no duplicate chapter numbers', (await post(a, `/series/${w.id}/chapters`, { number: 1 })).status === 409);
@@ -72,7 +72,7 @@ async function tests() {
   const raw = u => fetch(API + S + '/files/' + f.id, u ? { headers: { Authorization: 'Bearer ' + u.token } } : {}).then(r => r.arrayBuffer().then(x => ({ s: r.status, n: x.byteLength, c: r.headers.get('cache-control') })));
   const mine = await raw(a);
   ok('the owner opens the page, never cached publicly', mine.s === 200 && mine.n === PNG.length && /no-store/.test(mine.c), mine);
-  ok('a reviewer opens it', (await raw(rev)).s === 200);
+  ok('a reviewer can\'t before it\'s submitted', (await raw(rev)).s === 404);
   ok('another creator, or no sign-in, can\'t', (await raw(b)).s === 404 && (await raw(null)).s === 401);
   ok('not reachable as a public picture', (await fetch(API + '/v1/media/' + f.id)).status === 404);
 
@@ -85,6 +85,7 @@ async function tests() {
   ok('a creator can\'t mark their own right documented', (await post(a, '/staff/rights/' + (await get(a, '/series/' + w.id)).rights[0].id, { status: 'documented', evidence: 'x' })).status === 403);
   const sub = (await post(a, `/series/${w.id}/submit`, { track: 'independent', pitch: 'please' })).submission;
   ok('submit', sub?.status === 'submitted', sub);
+  ok('now a reviewer opens it and its page, and can\'t change it', (await get(rev, '/series/' + w.id)).status === 200 && (await raw(rev)).s === 200 && (await post(rev, '/series/' + w.id, { title: 'hacked', format: 'manga' })).status === 404);
   ok('no second open submission', [400, 409].includes((await post(a, `/series/${w.id}/submit`, { track: 'independent' })).status));
   ok('locked while with reviewers', (await post(a, '/series/' + w.id, { title: 'new', format: 'manga' })).status === 409);
   ok('a creator can\'t review', (await post(a, '/staff/submissions/' + sub.id, { status: 'in_review' })).status === 403);

@@ -17,15 +17,14 @@
   P.overview = async () => {
     const [{ series }, n] = await Promise.all([get('/series'), ST.api('/notifications').catch(() => ({ items: [] }))]);
     const open = series.filter(s => ['submitted', 'in_review', 'changes'].includes(s.submission));
-    const news = (n.items || []).filter(x => x.kind === 'studio').slice(0, 6);
-    const data = x => typeof x.data === 'string' ? JSON.parse(x.data || '{}') : x.data || {};
+    const news = (n.items || []).map(x => ({ at: x.at, ...ST.notice(x) })).filter(x => x.ws === 'creator').slice(0, 6);
     const step = needProfile() ? ['Make your creator profile', '#/profile'] : !series.length ? ['Add your first work', '#/works/new'] : !open.length ? ['Prepare a work for submission', '#/works'] : ['See your submissions', '#/submissions'];
     return [head('Overview', `Signed in as @${ST.me.user.login}`),
       el('div.panels',
         el('div.panel.glass.s3', el('p.muted', { text: 'Works' }), el('div.num', { text: String(series.length) })),
         el('div.panel.glass.s3', el('p.muted', { text: 'Open submissions' }), el('div.num', { text: String(open.length) })),
         el('div.panel.glass.s6', el('p.muted', { text: 'Next step' }), el('h2', { text: step[0] }), link(step[1], 'Go', '.btn.primary')),
-        el('div.panel.glass', el('h2', { text: 'Latest from Koru' }), news.length ? el('ul.list', news.map(x => { const d = data(x); return el('li', el('span.grow', { text: d.contract ? 'A contract draft was shared with you' : d.series ? 'A work is now: ' + (ST.PUB[d.status]?.[0] || d.status) : 'A submission is now: ' + (ST.STATUS[d.status]?.[0] || d.status) }), el('span.muted.fine', { text: when(x.created) })); })) : el('p.muted', { text: 'Nothing yet. Review decisions and shared contract drafts show up here.' })))];
+        el('div.panel.glass', el('h2', { text: 'Latest from Koru' }), news.length ? el('ul.list', news.map(x => el('li', el('span.grow', { text: x.text }), el('span.muted.fine', { text: when(x.at) })))) : el('p.muted', { text: 'Nothing yet. Review decisions and shared contract drafts show up here.' })))];
   };
 
   P.works = async () => {
@@ -43,15 +42,17 @@
   }
   P.newWork = async () => needProfile() ? [head('New work'), profileFirst()] : [head('New work', 'Only you can see it until you submit it.'), el('div.panel.glass.s8', detailsForm({}, async b => { const r = await post('/series', b); ST.dirty = false; location.hash = '#/works/' + r.series.id; return 'Made'; }))];
 
-  P.work = async (id, tab = 'details') => {
-    const d = await get('/series/' + id), s = d.series, sub = d.submissions[0], locked = !!sub && ['submitted', 'in_review'].includes(sub.status), edit = d.mine && !locked, pub = d.publication, pubState = pub && (pub.status === 'published' && pub.publish_at > Date.now() ? 'scheduled' : pub.status);
+  // team: opened from the Team Workspace, where nothing can be changed, not even your own work
+  P.work = async (id, tab = 'details', team = false) => {
+    const d = await get('/series/' + id), isOwn = d.mine; if (!isOwn && !team) throw Object.assign(new Error('Not found'), { status: 404 }); if (team) d.mine = false;
+    const s = d.series, sub = d.submissions[0], locked = !!sub && ['submitted', 'in_review'].includes(sub.status), edit = d.mine && !locked, pub = d.publication, pubState = pub && (pub.status === 'published' && pub.publish_at > Date.now() ? 'scheduled' : pub.status);
     const again = () => ST.render();
-    const tabs = [['details', 'Details'], ['chapters', 'Chapters'], ['rights', 'Rights'], ['submit', 'Submission']];
+    const tabs = d.record ? [['details', 'Details'], ['rights', 'Rights']] : [['details', 'Details'], ['chapters', 'Chapters'], ['rights', 'Rights'], ['submit', 'Submission']]; if (!tabs.some(t => t[0] === tab)) tab = 'details';
     const body = { details, chapters, rights, submit }[tab] ? { details, chapters, rights, submit }[tab]() : details();
-    return [head(s.title, [ST.formatName(s.format), pubState ? ST.PUB[pubState][0] + (pubState === 'scheduled' ? ' for ' + when(pub.publish_at) : '') : null, sub ? ST.STATUS[sub.status][0] : 'Private draft'].filter(Boolean).join(' · '), link(d.mine ? '#/works' : '#/staff', 'Back')),
+    return [head(s.title, [ST.formatName(s.format), pubState ? ST.PUB[pubState][0] + (pubState === 'scheduled' ? ' for ' + when(pub.publish_at) : '') : null, sub ? ST.STATUS[sub.status][0] : 'Private draft'].filter(Boolean).join(' · '), link(team ? '#/staff' : '#/works', 'Back')),
       locked && d.mine ? el('p.note', { text: 'The reviewers have this work, so it can\'t be changed. Withdraw the submission to edit it.' }) : null,
-      d.mine ? null : el('p.note.staff-view', { text: 'You\'re looking at another creator\'s private work as Koru staff. You can\'t change it.' }),
-      el('div.tabs', { role: 'tablist' }, tabs.map(([k, t]) => el('button.chip' + (k === tab ? '.on' : ''), { type: 'button', role: 'tab', 'aria-selected': String(k === tab), onclick: () => { location.hash = `#/works/${id}/${k}`; } }, t))), body];
+      team ? el('p.note.staff-view', { text: d.record ? 'This work hasn\'t been submitted, so you only see its details and rights. Its pages are private to its creator.' : isOwn ? 'This is your own work, as the team sees it. Change it in your Creator Workspace.' : 'You\'re looking at another creator\'s work as Koru staff. You can\'t change it.' }) : null,
+      el('div.tabs', { role: 'tablist' }, tabs.map(([k, t]) => el('button.chip' + (k === tab ? '.on' : ''), { type: 'button', role: 'tab', 'aria-selected': String(k === tab), onclick: () => { location.hash = `#/${team ? 'staff/' : ''}works/${id}/${k}`; } }, t))), body];
 
     function details() {
       const cover = d.files.find(f => f.role === 'cover');
@@ -86,7 +87,7 @@
     // the rights a work needs before it can be approved: added by its creator, then checked by someone on the team
     function needed() {
       const st = k => { const rs = d.rights.filter(r => r.right_kind === k && r.state !== 'revoked'); return rs.some(r => r.state === 'disputed') ? 'disputed' : !d.missingRights.includes(k) ? 'documented' : rs.length ? 'claimed' : null; };
-      const list = ST.me.required, todo = list.filter(k => !st(k)), wait = list.filter(k => st(k) === 'claimed'), mayCheck = ST.me.staff?.rights && (!d.mine || ST.me.staff.lead);
+      const list = ST.me.required, todo = list.filter(k => !st(k)), wait = list.filter(k => st(k) === 'claimed'), mayCheck = team && ST.me.staff?.rights && (!isOwn || ST.me.staff.lead);
       const own = el('input', { type: 'checkbox' }), how = val('I made it myself', { maxLength: 1000, 'aria-label': 'How you hold them' });
       const WHAT = { ownership: 'It\'s yours', publishing: 'Koru may publish it', distribution: 'Koru may send it to readers', hosting: 'Koru may keep the files', display: 'Koru may show it in the app' };
       return el('div.panel.glass', el('h2', { text: 'Needed before approval' }), el('p.muted.fine', { text: todo.length ? 'Add each one, then someone on the Koru team checks it.' : wait.length ? 'All added. Someone on the Koru team still has to check them. No file or document is needed.' : 'All of them are checked.' }),
@@ -113,7 +114,7 @@
       return el('div.panels',
         el('div.panel.glass.s6', el('h2', { text: 'Ready?' }), el('ul.list', [['A cover', has.cover], ['A synopsis', has.syn], ['At least one chapter', has.ch], ['Pages in every chapter', has.pg], ['An ownership record', has.own]].map(([t, y]) => el('li', el('span.grow', { text: t }), tag(y ? ['Done', 'ok'] : ['Missing', 'warn']))))),
         el('div.panel.glass.s6', el('h2', { text: 'Where it is' }), pubState ? el('p', tag(ST.PUB[pubState]), ' ', pub.reason ? el('span.muted.fine', { text: pub.reason }) : null) : null, sub ? [tag(ST.STATUS[sub.status]), hist, d.mine && ['submitted', 'in_review', 'changes'].includes(sub.status) ? sure('Withdraw submission', async () => { await post(`/submissions/${sub.id}/withdraw`); again(); }) : null] : el('p.muted', { text: 'Private draft. Nobody but you can see it.' })),
-        can ? el('div.panel.glass.s8', el('h2', { text: sub?.status === 'changes' ? 'Send it again' : 'Submit for review' }), el('p.muted.fine', { text: 'Approval isn\'t publication: a publisher puts approved work in the catalogue, on the test server for now. No money is involved. To publish new chapters, add them and submit again.' }),
+        can ? el('div.panel.glass.s8', el('h2', { text: sub?.status === 'changes' ? 'Send it again' : 'Submit for review' }), el('p.muted.fine', { text: 'Approval isn\'t publication: a publisher puts approved work in the catalogue, where every Koru reader can see it. No money is involved. To publish new chapters, add them and submit again.' }),
           form([field('Track', tr, 'Independent: planned terms are 60% creator, 40% Koru of eligible net revenue, set in a signed agreement. Originals: negotiated one by one, with no set percentage.'), field('Note to the reviewers', pt), el('label.c', decl, 'I made this work or have the right to submit it, and the rights I recorded are true.')],
             async () => { if (!decl.checked) throw new Error('tick the declaration first.'); if (!has.cover || !has.syn || !has.pg) throw new Error('finish the checklist first.'); await post(`/series/${id}/submit`, { track: tr.value, pitch: pt.value }); ST.dirty = false; again(); return 'Submitted'; }, 'Submit')) : null);
     }
@@ -125,43 +126,28 @@
   };
 
   P.rights = async () => {
-    const [{ series }, { contracts, notice }] = await Promise.all([get('/series'), get('/contracts')]);
+    const [{ series }, { contracts, notice }] = await Promise.all([get('/series'), get('/contracts?mine=1')]);
     return [head('Rights and licensing', 'Who holds what, and contract drafts shared with you.'),
       el('div.panels', el('div.panel.glass.s6', el('h2', { text: 'Rights by work' }), series.length ? el('ul.list', series.map(s => el('li', el('a.grow', { href: `#/works/${s.id}/rights`, text: s.title })))) : el('p.muted', { text: 'No works yet.' })),
         el('div.panel.glass.s6', el('h2', { text: 'Contract drafts' }), el('p.note.draft', { text: notice }), contracts.length ? el('ul.list', contracts.map(c => el('li', el('a.grow', { href: '#/contracts/' + c.id, text: c.title }), tag(null, c.status)))) : el('p.muted', { text: 'Nothing has been shared with you.' })))];
   };
-  P.contract = async id => {
-    const { contract: c, versions, notice } = await get('/contracts/' + id), v = versions[0], legal = ST.me.staff.legal;
+  P.contract = async (id, team = false) => {
+    const { contract: c, versions, notice } = await get('/contracts/' + id + (team ? '' : '?mine=1')), v = versions[0], legal = team && ST.me.staff.legal;
     const label = k => cap(k.replace(/_/g, ' '));
-    return [head(c.title, `${cap(c.kind)} · version ${v.version} · ${c.status}`, link('#/rights', 'Back')), el('p.note.draft', { text: notice }),
+    return [head(c.title, `${cap(c.kind)} · version ${v.version} · ${c.status}`, link(team ? '#/staff/contracts' : '#/rights', 'Back')), el('p.note.draft', { text: notice }),
       el('div.panels', el('div.panel.glass', Object.keys(v.fields).length ? el('dl.kv', Object.entries(v.fields).flatMap(([k, t]) => [el('dt', { text: label(k) }), el('dd', { text: t })])) : el('p.muted', { text: 'No terms filled in.' })),
         legal ? ST.staffContract(c, v, versions) : null)];
   };
 
-  // what readers see of you, and your picture
-  const SHOWN = { no: ['Not shown', ''], waiting: ['Waiting for the team', 'warn'], shown: ['Shown to readers', 'ok'], changed: ['Changes not shown yet', 'warn'] };
-  function shownPanel(p) {
-    const again = r => { ST.me.profile = r.profile; ST.render(); }, pick = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true, onchange: async () => { const f = pick.files[0]; if (!f) return; try { if (f.size > 2e6) throw new Error('A profile picture can be 2 MB.'); again(await ST.upload('/profile/avatar', f)); } catch (e) { toast(e.message, 'error'); } } });
-    return [el('div.acc-me', el('span.avatar.big', p.avatar ? ST.img(p.avatar, 'Your picture', 'avatars') : (p.pen_name || '?')[0].toUpperCase()), el('div.grow', el('h2', { text: 'Your creator page' }), el('p.muted', { text: 'Readers open it from your works: your pen name, picture, bio, links and published works. The team looks at it before it shows, and again when you change it. It needs at least one published work.' })), ST.tag(SHOWN[p.shown])),
-      el('div.row', pick, act(p.avatar ? 'Change picture' : 'Add a picture', async () => pick.click()), p.avatar ? act('Remove picture', async () => again(await post('/profile/avatar/remove'))) : null,
-        p.shown === 'no' || p.shown === 'changed' ? act(p.shown === 'changed' ? 'Show the changes' : 'Show it to readers', async () => { again(await post('/profile/show', { on: true })); toast('Sent to the team', 'ok'); }, '.primary') : null, p.shown !== 'no' ? ST.ui.sure('Hide it', async () => again(await post('/profile/show', { on: false }))) : null)];
-  }
   P.profile = async () => {
-    const p = ST.me.profile || {}, isNew = !ST.me.profile;
-    const pen = val(p.pen_name || ST.me.user.name, { maxLength: 60 }), bio = area(p.bio, { maxLength: 1500 }), links = area((p.links || []).join('\n'), { placeholder: 'https://…' }), lang = val(p.languages, { maxLength: 100 });
+    if (ST.me.profile?.chat) await ST.chat.sync();
+    const p = ST.me.profile || {}, isNew = !ST.me.profile, from = p.chat ? 'From your chat profile.' : '';
+    const pen = val(p.pen_name || (ST.me.workspaces?.team ? '' : ST.me.user.name), { maxLength: 60, readOnly: !!from }), bio = area(p.bio, { maxLength: 1500, readOnly: !!from }), links = area((p.links || []).join('\n'), { placeholder: 'https://…' }), lang = val(p.languages, { maxLength: 100 });
     const fm = ST.formatPicker(p.formats || [], true), adult = el('input', { type: 'checkbox' });
     return [head('Creator profile', isNew ? 'This is the same Koru account as the Reader. Studio can\'t see your library, history or chats.' : `Creator since ${when(p.created)}.`),
-      isNew || !p.shown ? null : el('div.panel.glass.s8', shownPanel(p)),
-      el('div.panel.glass.s8', form([field('Pen name', pen), field('About you', bio), field('Links', links, 'One per line, starting with https://. Up to 6.'), field('Languages', lang), el('div.f', el('span', { text: 'What you make' }), fm, el('small', { text: 'Pick as many as you like, and add your own.' })),
+      isNew || !p.shown ? null : el('div.panel.glass.s8', await ST.shownPanel(p)),
+      el('div.panel.glass.s8', form([field('Pen name', pen, from), field('About you', bio, from), field('Links', links, 'One per line, starting with https://. Up to 6.'), field('Languages', lang), el('div.f', el('span', { text: 'What you make' }), fm, el('small', { text: 'Pick as many as you like, and add your own.' })),
         isNew ? el('label.c', adult, el('span', 'I\'m 18 or over. ', el('span.muted', { text: 'Ages 15 to 17 need a verified guardian, and that system isn\'t open yet.' }))) : null],
       async () => { const r = await post('/profile', { pen_name: pen.value, bio: bio.value, links: links.value.split('\n').map(x => x.trim()).filter(Boolean), languages: lang.value, formats: fm.value, adult: adult.checked }); ST.me.profile = r.profile; if (isNew) { ST.dirty = false; location.hash = '#/works'; } return 'Saved'; }, isNew ? 'Make my profile' : 'Save profile'))];
   };
-
-  // sections that aren't built: said plainly, with nothing to press
-  const PLANNED = {
-    originals: ['Koru Originals', 'Koru\'s own publishing programme. Every agreement is negotiated on its own, with no set percentage and no promised payments.', 'You can already mark a submission as Originals so reviewers know. Proposals, milestones and agreements come later.'],
-    market: ['Koru Market', 'Digital products and publishing services from creators.', 'No listings, orders or payments exist yet, and the commission hasn\'t been decided.'],
-    events: ['Koru Events', 'A directory of conventions, competitions, showcases and launches.', 'No events are listed yet.']
-  };
-  P.planned = async k => { const [t, what, now] = PLANNED[k]; return [head(t, null, el('span.tag.warn', { text: 'Not built yet' })), el('div.empty', K.fox(), el('h3', { text: what }), el('p', { text: now }))]; };
 })();

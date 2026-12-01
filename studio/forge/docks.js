@@ -65,13 +65,14 @@
       else if (t === 'panel' || t === 'cut' || t === 'space') kids.push(F.layoutGrid(ed));
       else if (t === 'shape') for (const [k, n] of [['line', 'Straight line'], ['rect', 'Rectangle'], ['ellipse', 'Ellipse'], ['triangle', 'Triangle'], ['star', 'Star']]) kids.push(row(o.shape === k, pic(34, 20, x => { x.strokeStyle = ink(); x.lineWidth = 1.5; x.beginPath(); if (k === 'line') { x.moveTo(5, 16); x.lineTo(29, 4); } else if (k === 'rect') x.rect(6, 4, 22, 12); else if (k === 'ellipse') x.ellipse(17, 10, 12, 7, 0, 0, 7); else if (k === 'triangle') { x.moveTo(17, 3); x.lineTo(29, 17); x.lineTo(5, 17); x.closePath(); } else { for (let i = 0; i < 10; i++) { const q = i / 10 * 6.283 - 1.571, m = i % 2 ? 4 : 9; x.lineTo(17 + Math.cos(q) * m, 10 + Math.sin(q) * m); } x.closePath(); } x.stroke(); }), n, () => { ed.setOpt({ shape: k }); paint(); }));
       else if (t === 'ruler') for (const [k, n] of [['', 'Off'], ['line', 'Straight'], ['parallel', 'Parallel lines'], ['circle', 'Circles'], ['radial', 'From a point'], ['persp1', 'Perspective, 1 point'], ['persp2', 'Perspective, 2 points'], ['persp3', 'Perspective, 3 points']]) kids.push(row((ed.ruler?.type || '') === k, ic('ruler'), n, () => { ed.setRuler(k || null); paint(); ed.repaintOpts?.(); }));
+      else if (t === 'gradient') for (const [k, n] of F.GRADIENTS) kids.push(row((o.gradient || 'fade') === k, F.gradientArt(k, ed.color, ed.color2), n, () => { ed.setOpt({ gradient: k }); paint(); }));
       else if (t === 'fill') for (const [k, n] of [['all', 'Look at all layers'], ['layer', 'Look at this layer only'], ['ref', 'Look at reference layers']]) kids.push(row(o.fillRef === k, ic('fill'), n, () => { ed.setOpt({ fillRef: k }); paint(); }));
       else if (['marquee', 'lasso', 'wand'].includes(t)) for (const [k, n] of [['marquee', 'Box'], ['lasso', 'Freehand'], ['wand', 'By colour']]) kids.push(row(t === k, ic(k), n, () => ed.setTool(k)));
       else if (['hand', 'zoom', 'turn'].includes(t)) for (const [k, n] of [['hand', 'Move the view'], ['zoom', 'Zoom'], ['turn', 'Turn the view']]) kids.push(row(t === k, ic(k), n, () => ed.setTool(k)));
       else { const n = F.TOOL_LIST.find(q => q[0] === t); kids.push(row(true, ic(t), n?.[1] || t, () => {})); }
       box.replaceChildren(...kids); box.scrollTop = st;
     }
-    let was = ''; const again = () => { const k = ed.tool + (ed.tool === 'eraser' ? ed.eraserId : ed.brushId); if (k === was) return; was = k; paint(); }; ed.on('tool', again); ed.on('brush', again); ed.on('looks', () => { was = ''; again(); }); again(); return box;
+    let was = ''; const again = () => { const k = ed.tool + (ed.tool === 'eraser' ? ed.eraserId : ed.brushId); if (k === was) return; was = k; paint(); }; ed.on('tool', again); ed.on('brush', again); ed.on('looks', () => { was = ''; again(); }); ed.on('color', () => { if (ed.tool === 'gradient') paint(); }); again(); return box;
   };
   // ---------- brush sizes ----------
   D.sizes = ed => {

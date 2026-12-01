@@ -6,6 +6,7 @@
 //   node test/run.mjs --remote <url>          against the TEST server on Cloudflare (needs
 //                                             %USERPROFILE%\.koru-secrets\test-login.key)
 //   --load 50,200,500                         which crowd sizes to load-test (default 50,200)
+//   --wait 240                                seconds to wait for every message (default 60); the time it took is in the results
 // Test people are "testerN" made by the test-only /v1/test/login route (it only exists on the test server).
 import http from 'node:http';
 import fs from 'node:fs';
@@ -19,7 +20,7 @@ const arg = (k, d) => { const i = process.argv.indexOf(k); return i > 0 ? proces
 const REMOTE = arg('--remote', null);
 const QUICK = process.argv.includes('--quick');
 const BURST = process.argv.includes('--burst');   // everyone fires all their messages with no gap at all
-const LOADS = arg('--load', '50,200').split(',').map(Number).filter(Boolean);
+const LOADS = arg('--load', '50,200').split(',').map(Number).filter(Boolean), WAIT = Number(arg('--wait', '60')) || 60;
 const RUN = Date.now().toString(36).slice(-4);   // makes this run's people and crews unique
 const GH_PORT = 9911, API_PORT = 8787;
 const API = REMOTE ? REMOTE.replace(/\/+$/, '') : `http://127.0.0.1:${API_PORT}`;
@@ -264,7 +265,7 @@ async function load(N, perUser = 5) {
   const total = N * perUser, sentAt = new Map(), start = performance.now();
   // everyone sends at once, each person at a human-ish pace (well under the rate limit)
   for (let r = 0; r < perUser; r++) { for (let i = 0; i < N; i++) { const key = `L${i}-${r}`; sentAt.set(key, performance.now()); socks[i].send({ t: "send", text: key, nonce: key }); } if (!BURST) await sleep(50); }
-  const deadline = performance.now() + 60000;
+  const deadline = performance.now() + WAIT * 1000;
   const count = s => s.got.filter(m => m.t === 'msg' && m.m.text.startsWith('L')).length;
   while (performance.now() < deadline && socks.some(s => count(s) < total)) await sleep(100);
   const elapsed = performance.now() - start;
@@ -322,7 +323,7 @@ let dev = null, log = '';
 if (!REMOTE) {
   gh.listen(GH_PORT);
   dev = spawn(process.execPath, [path.join(ROOT, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--port', String(API_PORT), '--ip', '127.0.0.1',
-    '--var', `GH_WEB:http://127.0.0.1:${GH_PORT}`, '--var', `GH_API:http://127.0.0.1:${GH_PORT}`, '--var', 'MAX_MEMBERS:600', '--var', 'ENVIRONMENT:dev', '--var', `TEST_LOGIN_KEY:${TEST_KEY}`, '--show-interactive-dev-session=false'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+    '--var', `GH_WEB:http://127.0.0.1:${GH_PORT}`, '--var', `GH_API:http://127.0.0.1:${GH_PORT}`, '--var', 'MAX_MEMBERS:600', '--var', 'ENVIRONMENT:dev', '--var', `TEST_LOGIN_KEY:${TEST_KEY}`, '--var', 'TICKET_SECRET:local-ticket-secret-0123456789abcdef', '--show-interactive-dev-session=false'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
   dev.stdout.on('data', d => log += d); dev.stderr.on('data', d => log += d);
   let up = false;
   for (let i = 0; i < 120 && !up; i++) { await sleep(500); up = await fetch(API + '/health').then(r => r.ok, () => false); }
