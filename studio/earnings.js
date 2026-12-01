@@ -78,7 +78,7 @@
   const signed = c => (c >= 0 ? '+' : '-') + usd(Math.abs(c));
   const delta = (now, before) => { if (!before) return now ? el('span.delta.ok', { text: 'new' }) : el('span.muted', { text: 'none' }); const p = Math.round((now - before) / before * 1000) / 10; return el('span.delta' + (p > 0 ? '.ok' : p < 0 ? '.bad' : ''), { text: (p > 0 ? '+' : '') + p + '%' }); };
   let demo = false, range = 'ALL', allSales = false;
-  ST.pages.earnings = async () => {
+  const page = async () => {   // not in the menu: Earnings is locked (locked.js)
     const { series } = await ST.get('/series'), d = demo ? example(series.map(s => s.title)) : { sales: [], payouts: [] }, m = summary(d.sales, d.payouts);
     const table = (heads, rows, empty, cls = '') => rows.length ? el('div.tablewrap', el('table.money' + cls, el('thead', el('tr', heads.map(h => el('th', { scope: 'col', text: h })))), el('tbody', rows.map(r => el('tr', r.map(c => el('td', c instanceof Node ? c : String(c))))))) ) : el('p.muted', { text: empty });
     const statement = () => {
@@ -111,5 +111,5 @@
     draw();
     return [ST.ui.head('Earnings', 'Overview of what your works earn. All amounts in US dollars.', el('button.btn' + (demo ? '.on' : ''), { type: 'button', 'aria-pressed': String(demo), onclick: () => { demo = !demo; allSales = false; ST.render(); } }, icon(demo ? 'eyeoff' : 'eye'), demo ? 'Back to my real figures' : 'Show example figures'), demo ? el('button.btn', { type: 'button', onclick: statement }, icon('download'), 'Example statement') : null, el('span.port-ic', { 'aria-hidden': 'true' }, icon('chart'))), body];
   };
-  ST.earnings = { split, summary, example, usd, portfolio, shares, since };
+  ST.earnings = { page, split, summary, example, usd, portfolio, shares, since };
 })();

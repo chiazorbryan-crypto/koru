@@ -184,3 +184,9 @@ html.studio.side-min .ws span { display: none; }
 .studio .ws-tag { display: inline-flex; align-items: center; gap: 7px; margin: 0 0 10px; padding: 4px 12px; border-radius: 99px; border: 1px solid var(--edge); color: var(--muted); font-size: calc(12px * var(--font-scale)); font-weight: 600; }
 .studio .ws-tag .ic { width: 14px; height: 14px; }
 html[data-ws=team] .ws-tag { color: var(--accent); border-color: currentColor; }
+
+/* ---------- locked sections ---------- */
+.studio .nav-btn { position: relative; }
+.studio .nav-lock { position: absolute; top: 5px; right: 8px; width: 15px; height: 15px; border-radius: 50%; display: grid; place-items: center; background: var(--accent-grad); color: var(--on-accent); }
+.studio .nav-lock .ic, .studio .nav-btn:hover .nav-lock .ic { width: 9px; height: 9px; transform: none; }
+.studio .lk { margin: 22vh 0 0; text-align: center; font-size: calc(30px * var(--font-scale)); font-weight: 700; color: var(--muted); }

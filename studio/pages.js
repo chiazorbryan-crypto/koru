@@ -17,7 +17,7 @@
   P.overview = async () => {
     const [{ series }, n] = await Promise.all([get('/series'), ST.api('/notifications').catch(() => ({ items: [] }))]);
     const open = series.filter(s => ['submitted', 'in_review', 'changes'].includes(s.submission));
-    const news = (n.items || []).map(x => ({ at: x.created, ...ST.notice(x) })).filter(x => x.ws === 'creator').slice(0, 6);
+    const news = (n.items || []).map(x => ({ at: x.at, ...ST.notice(x) })).filter(x => x.ws === 'creator').slice(0, 6);
     const step = needProfile() ? ['Make your creator profile', '#/profile'] : !series.length ? ['Add your first work', '#/works/new'] : !open.length ? ['Prepare a work for submission', '#/works'] : ['See your submissions', '#/submissions'];
     return [head('Overview', `Signed in as @${ST.me.user.login}`),
       el('div.panels',
@@ -150,12 +150,4 @@
         isNew ? el('label.c', adult, el('span', 'I\'m 18 or over. ', el('span.muted', { text: 'Ages 15 to 17 need a verified guardian, and that system isn\'t open yet.' }))) : null],
       async () => { const r = await post('/profile', { pen_name: pen.value, bio: bio.value, links: links.value.split('\n').map(x => x.trim()).filter(Boolean), languages: lang.value, formats: fm.value, adult: adult.checked }); ST.me.profile = r.profile; if (isNew) { ST.dirty = false; location.hash = '#/works'; } return 'Saved'; }, isNew ? 'Make my profile' : 'Save profile'))];
   };
-
-  // sections that aren't built: said plainly, with nothing to press
-  const PLANNED = {
-    originals: ['Koru Originals', 'Koru\'s own publishing programme. Every agreement is negotiated on its own, with no set percentage and no promised payments.', 'You can already mark a submission as Originals so reviewers know. Proposals, milestones and agreements come later.'],
-    market: ['Koru Market', 'Digital products and publishing services from creators.', 'No listings, orders or payments exist yet, and the commission hasn\'t been decided.'],
-    events: ['Koru Events', 'A directory of conventions, competitions, showcases and launches.', 'No events are listed yet.']
-  };
-  P.planned = async k => { const [t, what, now] = PLANNED[k]; return [head(t, null, el('span.tag.warn', { text: 'Not built yet' })), el('div.empty', K.fox(), el('h3', { text: what }), el('p', { text: now }))]; };
 })();

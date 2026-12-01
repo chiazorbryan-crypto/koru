@@ -16,7 +16,7 @@ const crcT = Array.from({ length: 256 }, (_, k) => { for (let j = 0; j < 8; j++)
 const png = bytes => { const ih = Buffer.alloc(13); ih.writeUInt32BE(8, 0); ih.writeUInt32BE(8, 4); ih[8] = 8; ih[9] = 2; return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ih), chunk('tEXt', Buffer.concat([Buffer.from('Comment\0'), Buffer.alloc(bytes, 65)])), chunk('IDAT', zlib.deflateSync(Buffer.alloc(200))), chunk('IEND', Buffer.alloc(0))]); };
 try {
   const dev = { ENVIRONMENT: 'dev', TEST_LOGIN_KEY: KEY, TICKET_SECRET: 'local-ticket-secret-0123456789abcdef' };
-  let k = await serve(8811, 9261, { ...dev, CREATOR_MB: 1, STORE_MB: 2, FILES_HOUR: 12 });
+  let k = await serve(8831, 9281, { ...dev, CREATOR_MB: 1, STORE_MB: 2, FILES_HOUR: 12 });
   const a = await signIn(), b = await signIn(), c = await signIn(), rev = await signIn(['reviewer']), pbl = await signIn(['publisher']), rig = await signIn(['rights']), lead = await signIn(['lead', 'reviewer', 'publisher']);
   for (const [u, nm] of [[a, 'Ann'], [b, 'Ben'], [c, 'Cy']]) await post(u, '/profile', { pen_name: nm, adult: true });
   const work = async (u, title) => { const id = (await post(u, '/series', { title, format: 'manga', synopsis: 'x', rating: 'everyone' })).series.id, ch = (await post(u, `/series/${id}/chapters`, { number: 1 })).chapter.id; return { id, ch }; };
@@ -33,7 +33,7 @@ try {
   await kill(k);
 
   // ---------- reports ----------
-  k = await serve(8812, 9262, dev); await up(a, wa, 100, 'role=cover');
+  k = await serve(8832, 9282, dev); await up(a, wa, 100, 'role=cover');
   for (const r of ['ownership', 'publishing', 'distribution', 'hosting', 'display']) { const x = await post(a, `/series/${wa.id}/rights`, { right_kind: r, holder: 'Ann', basis: 'test', note: 'test' }); if (x.status !== 200 && r === 'ownership') console.log('  rights: ' + JSON.stringify(x).slice(0, 200)); }
   for (const r of (await get(rig, '/series/' + wa.id)).rights || []) await post(rig, '/staff/rights/' + r.id, { status: 'documented', evidence: 'test' });
   const sub = (await post(a, `/series/${wa.id}/submit`, { track: 'independent' })).submission; await post(rev, '/staff/submissions/' + sub?.id, { status: 'in_review' }); await post(rev, '/staff/submissions/' + sub?.id, { status: 'accepted' });
@@ -60,8 +60,8 @@ try {
   await kill(k);
 
   // ---------- what's on where ----------
-  k = await serve(8813, 9263, { OPEN: 1, TEST_LOGIN_KEY: KEY }); ok('live without Studio: nothing of it answers', (await api(null, '/v1/catalogue')).status === 404 && (await api(null, S + '/me')).status === 404 && (await api(null, '/v1/auth/team', { method: 'POST', body: {} })).status === 404); await kill(k);
-  k = await serve(8814, 9264, { OPEN: 1, STUDIO: 1, TEST_LOGIN_KEY: KEY, TICKET_SECRET: 'local-ticket-secret-0123456789abcdef' }); const h = await api(null, '/health'); ok('live with Studio: published works answer', (await api(null, '/v1/catalogue')).status === 200 && h.teamSignIn === true && h.open === true, h); ok('Studio asks for a sign-in', (await api(null, S + '/me')).status === 401);
+  k = await serve(8833, 9283, { OPEN: 1, TEST_LOGIN_KEY: KEY }); ok('live without Studio: nothing of it answers', (await api(null, '/v1/catalogue')).status === 404 && (await api(null, S + '/me')).status === 404 && (await api(null, '/v1/auth/team', { method: 'POST', body: {} })).status === 404); await kill(k);
+  k = await serve(8834, 9284, { OPEN: 1, STUDIO: 1, TEST_LOGIN_KEY: KEY, TICKET_SECRET: 'local-ticket-secret-0123456789abcdef' }); const h = await api(null, '/health'); ok('live with Studio: published works answer', (await api(null, '/v1/catalogue')).status === 200 && h.teamSignIn === true && h.open === true, h); ok('Studio asks for a sign-in', (await api(null, S + '/me')).status === 401);
   ok('the test sign-in is never there, even with its key', (await signIn()).status === 404); const t = await fetch(API + '/v1/catalogue/count', { method: 'POST', headers: { 'X-Test-Key': KEY, 'X-Test-Reader': 'x' }, body: '{}' }); ok('nor its other tricks', t.status !== 500);
 } catch (e) { ok('finished without crashing', false, e.stack); }
 stop(); await sleep(800); try { fs.rmSync(tmp, { recursive: true, force: true }); } catch {}
