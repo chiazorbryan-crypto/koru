@@ -43,6 +43,7 @@
       chs.forEach((c, i) => { const v = Math.round(all * parts[i] / tot); d.byChapter.push({ series_id: w.id, chapter_id: c.id, views: v, done: Math.round(v * (.74 - i * .01)) }); });
       d.prev.push({ series_id: w.id, views: Math.round(all * [.86, 1.07, .7][k]), readers: Math.round(all * .42 * [.88, 1.04, .7][k]), done: Math.round(all * .6) });
       d.ever.push({ series_id: w.id, views: Math.round(all * 3.4) });
+      (d.likes ||= []).push({ series_id: w.id, n: Math.round(all * .31), fresh: Math.round(all * .09) }); d.subs = { n: Math.round(all * .12) + 40, fresh: Math.round(all * .03) };
     });
     return d;
   }
@@ -103,6 +104,7 @@
       const tile = (label, value, ch, sub) => el('div.panel.glass.s3.stat', el('div.muted', { text: label }), el('div.num', { text: value }), el('div.fine', ch ? el('span.delta' + (ch[1] ? '.' + ch[1] : ''), ch[1] === 'ok' ? '↑ ' : ch[1] === 'bad' ? '↓ ' : '', ch[0]) : null, el('span.muted', { text: (ch ? ' ' : '') + sub })));
       const vs = `than the ${state.days} days before`, workSel = ST.ui.select([['', opts.mine ? 'All my works' : 'All works'], ...d.works.filter(w => w.status).map(w => [w.id, w.title])], state.work, { 'aria-label': 'Work', onchange: e => { state.work = e.target.value; draw(); } });
       const rows = d.works.filter(w => w.status && (!state.work || w.id === state.work)).map(w => ({ w, t: totals(d, w.id) })).sort((a, b) => b.t.views - a.t.views);
+      const likeOf = id => d.likes?.find(x => x.series_id === id), likeSum = rows.reduce((a, r) => a + (likeOf(r.w.id)?.n || 0), 0), likeNew = rows.reduce((a, r) => a + (likeOf(r.w.id)?.fresh || 0), 0);
       const picked = state.work ? d.works.find(w => w.id === state.work) : rows[0]?.w;
       const chRows = (picked?.chapters || []).map(c => { const s = d.byChapter.find(x => x.series_id === picked.id && x.chapter_id === c.id) || { views: 0, done: 0 }; return { name: 'Chapter ' + c.number + (c.title ? ': ' + c.title : ''), views: s.views, done: s.done }; });
       const firstViews = chRows[0]?.views || 0; chRows.forEach((r, i) => { r.keep = i === 0 ? 'first chapter' : firstViews ? Math.round(r.views / firstViews * 100) + '% of the first' : ''; });
@@ -117,12 +119,13 @@
           tile('Readers a day', one(t.readers / state.days), change(t.readers, t.pReaders), t.pReaders ? vs : 'on average'),
           tile('Read to the end', pct(t.done, t.views), null, `${num(t.done)} of ${num(t.views)} views`),
           tile('All-time views', num(t.ever), null, `${live.length} ${live.length === 1 ? 'work' : 'works'} published`),
+          ...(d.likes ? [tile('Likes', num(likeSum), likeNew ? ['+' + num(likeNew), 'ok'] : null, likeNew ? `in ${state.days} days` : 'all time'), tile('Subscribers', num(d.subs?.n || 0), d.subs?.fresh ? ['+' + num(d.subs.fresh), 'ok'] : null, d.subs?.fresh ? `in ${state.days} days` : opts.mine ? 'to you' : 'in all')] : []),
           el('div.panel.glass', el('div.dash-head', el('div', el('h2', { text: METRICS[state.metric][0] + (state.days > 90 ? ' per week' : ' per day') }), el('p.muted.fine', { text: METRICS[state.metric][1] })), K.segmented(Object.entries(METRICS).map(([k, [n]]) => [k, n]), state.metric, v => { state.metric = v; draw(); })),
             chart(points, METRICS[state.metric][0]),
             el('details', el('summary.muted.fine', { text: 'Show as a table' }), table([state.days > 90 ? 'Week' : 'Day (UTC)', METRICS[state.metric][0]], [...points].reverse().map(p => [p.label, p.v.toLocaleString('en-US')])))),
-          el('div.panel.glass.s7', el('h2', { text: opts.mine ? 'Your works' : 'Works' }), rows.length ? table(['Work', 'Views', '', 'Readers a day', 'To the end', ''], rows.map(({ w, t: x }) => { const c = change(x.views, x.pViews); return [el('a', { href: state.demo && !real.works.some(s => s.id === w.id) ? '#/dashboard' : opts.workLink(w.id), text: w.title }), num(x.views), c ? el('span.delta' + (c[1] ? '.' + c[1] : ''), { text: c[0] }) : '', one(x.readers / state.days), pct(x.done, x.views), ST.tag(ST.PUB[w.status])]; })) : el('p.muted', { text: 'Published works show up here.' })),
+          el('div.panel.glass.s7', el('h2', { text: opts.mine ? 'Your works' : 'Works' }), rows.length ? table(['Work', 'Views', '', 'Readers a day', 'To the end', ...(d.likes ? ['Likes'] : []), ''], rows.map(({ w, t: x }) => { const c = change(x.views, x.pViews); return [el('a', { href: state.demo && !real.works.some(s => s.id === w.id) ? '#/dashboard' : opts.workLink(w.id), text: w.title }), num(x.views), c ? el('span.delta' + (c[1] ? '.' + c[1] : ''), { text: c[0] }) : '', one(x.readers / state.days), pct(x.done, x.views), ...(d.likes ? [num(likeOf(w.id)?.n || 0)] : []), ST.tag(ST.PUB[w.status])]; })) : el('p.muted', { text: 'Published works show up here.' })),
           el('div.panel.glass.s5', el('h2', { text: 'Where readers stop' }), el('p.muted.fine', { text: picked ? picked.title + ', views of each chapter in this period.' : 'Views of each chapter, once a work is published.' }), chRows.length ? bars(chRows) : null),
-          el('div.panel.glass.s7', el('h2', { text: 'Not counted yet' }), el('p.muted.fine', { text: 'Koru Reader doesn\'t have these for Koru\'s own works yet, so they aren\'t shown as zero.' }), el('div.row', ['Subscribers', 'Likes', 'Comments', 'Reading time'].map(x => el('span.tag', { text: x })))),
+          el('div.panel.glass.s7', el('h2', { text: 'Not counted yet' }), el('p.muted.fine', { text: 'Koru Reader doesn\'t have these for Koru\'s own works yet, so they aren\'t shown as zero.' }), el('div.row', [...(d.likes ? [] : ['Subscribers', 'Likes']), 'Comments', 'Reading time'].map(x => el('span.tag', { text: x })))),
           opts.mine ? el('div.panel.glass.s5', el('h2', { text: 'Earnings' }), el('p.muted.fine', { text: 'Payments are off. Views are never turned into an estimate of money.' }), ST.ui.link('#/earnings', 'Open Earnings')) : null),
         el('p.muted.fine.dash-foot', { text: 'Days are UTC. Totals only: Koru doesn\'t keep who read what. Reading again counts as a view, but not as another finish. Every reader counts, also several on one Wi-Fi (up to 40 a day from one network). Incognito isn\'t counted.' }));
     };

@@ -226,7 +226,7 @@
       const url = 'data:image/svg+xml;base64,' + btoa(svg);
       const link = document.querySelector('link[rel=icon]');
       if (link) link.href = url;
-      if (K.info?.platform !== 'desktop') return;
+      if (K.info?.platform !== 'desktop' && K.info?.platform !== 'studio') return;
       const im = new Image();
       im.onload = () => {
         const cv = document.createElement('canvas');

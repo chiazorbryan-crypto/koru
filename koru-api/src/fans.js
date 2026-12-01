@@ -2,6 +2,7 @@
 //
 // GET  /v1/catalogue/creators/<public id>   name, bio, links, picture, published works, how many subscribe
 // POST /v1/catalogue/like       {target: work id, on, reader}
+// GET  /v1/catalogue/likes/<code>                    how many like a series from another source (the code is made from its name there)
 // POST /v1/catalogue/subscribe  {target: creator's public id, on, reader}
 // POST /v1/catalogue/mine       {reader}     what this device likes and subscribes to
 //
@@ -15,7 +16,7 @@ import { json, err, sha256 } from './util.js';
 import { LIVE } from './catalogue.js';
 import { dayCode, dayOf } from './stats.js';
 
-const ID = /^[a-z0-9]{12}$/, READER = /^[0-9a-f]{32}$/, PER_TARGET = 8, PER_NETWORK = 80, MAX_MINE = 2000;
+const ID = /^[a-z0-9]{12}$/, OTHER = /^x[0-9a-f]{15}$/, READER = /^[0-9a-f]{32}$/, PER_TARGET = 8, PER_NETWORK = 80, MAX_MINE = 2000;
 const parse = t => { try { return JSON.parse(t); } catch { return {}; } };
 const works = owner => `SELECT publications.series_id FROM publications JOIN series s ON s.id = publications.series_id WHERE ${LIVE.replace('status', 'publications.status')} AND s.owner = ${owner}`;
 
@@ -39,15 +40,17 @@ export async function avatar({ env, id }) {
   return new Response(o.body, { headers: { 'Content-Type': o.httpMetadata?.contentType || 'application/octet-stream', 'Cache-Control': 'public, max-age=300', 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*' } });
 }
 
+export const likesOf = async ({ env, id, short }) => json({ likes: await likes(env, id) }, 200, short);
+
 export async function fans({ req, env, what }) {
   const text = await req.text(); if (text.length > 300) return err(400, 'Bad request');
   const b = parse(text) || {}, now = Date.now(); if (!READER.test(b.reader || '')) return err(400, 'Bad request');
   const who = (await sha256('fan|' + b.reader)).slice(0, 32);
   if (what === 'mine') { const rows = (await env.DB.prepare('SELECT kind, target FROM fans WHERE who = ? LIMIT ?').bind(who, MAX_MINE).all()).results; return json({ likes: rows.filter(r => r.kind === 'like').map(r => r.target), subs: rows.filter(r => r.kind === 'sub').map(r => r.target) }, 200, { 'Cache-Control': 'private, no-store' }); }
-  const kind = what === 'like' ? 'like' : 'sub', t = b.target; if (!ID.test(t || '') || typeof b.on !== 'boolean') return err(400, 'Bad request');
+  const kind = what === 'like' ? 'like' : 'sub', t = b.target; if (!(ID.test(t || '') || (kind === 'like' && OTHER.test(t || ''))) || typeof b.on !== 'boolean') return err(400, 'Bad request');
   const total = () => kind === 'like' ? likes(env, t) : subs(env, t);
   if (!b.on) { await env.DB.prepare('DELETE FROM fans WHERE kind = ? AND target = ? AND who = ?').bind(kind, t, who).run(); return json({ on: false, total: await total() }); }   // always possible, also once it's gone
-  const there = kind === 'like' ? await env.DB.prepare(`SELECT 1 AS x FROM publications WHERE ${LIVE} AND series_id = ?2`).bind(now, t).first() : await creatorOf(env, t, now);
+  const there = OTHER.test(t) ? true : kind === 'like' ? await env.DB.prepare(`SELECT 1 AS x FROM publications WHERE ${LIVE} AND series_id = ?2`).bind(now, t).first() : await creatorOf(env, t, now);
   if (!there) return err(404, 'Not found');
   if (await env.DB.prepare('SELECT 1 AS x FROM fans WHERE kind = ? AND target = ? AND who = ?').bind(kind, t, who).first()) return json({ on: true, total: await total() });
   const day = dayOf(now), { net } = await dayCode(req, env, day), one = start => env.DB.prepare('SELECT COUNT(*) AS n FROM view_seen WHERE day = ? AND who = ? AND chapter_id >= ? AND chapter_id < ?').bind(day, 'f' + net.slice(1), start, start + '~').first('n');

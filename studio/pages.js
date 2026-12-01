@@ -138,11 +138,20 @@
         legal ? ST.staffContract(c, v, versions) : null)];
   };
 
+  // what readers see of you, and your picture
+  const SHOWN = { no: ['Not shown', ''], waiting: ['Waiting for the team', 'warn'], shown: ['Shown to readers', 'ok'], changed: ['Changes not shown yet', 'warn'] };
+  function shownPanel(p) {
+    const again = r => { ST.me.profile = r.profile; ST.render(); }, pick = el('input', { type: 'file', accept: 'image/png,image/jpeg,image/webp', hidden: true, onchange: async () => { const f = pick.files[0]; if (!f) return; try { if (f.size > 2e6) throw new Error('A profile picture can be 2 MB.'); again(await ST.upload('/profile/avatar', f)); } catch (e) { toast(e.message, 'error'); } } });
+    return [el('div.acc-me', el('span.avatar.big', p.avatar ? ST.img(p.avatar, 'Your picture', 'avatars') : (p.pen_name || '?')[0].toUpperCase()), el('div.grow', el('h2', { text: 'Your creator page' }), el('p.muted', { text: 'Readers open it from your works: your pen name, picture, bio, links and published works. The team looks at it before it shows, and again when you change it. It needs at least one published work.' })), ST.tag(SHOWN[p.shown])),
+      el('div.row', pick, act(p.avatar ? 'Change picture' : 'Add a picture', async () => pick.click()), p.avatar ? act('Remove picture', async () => again(await post('/profile/avatar/remove'))) : null,
+        p.shown === 'no' || p.shown === 'changed' ? act(p.shown === 'changed' ? 'Show the changes' : 'Show it to readers', async () => { again(await post('/profile/show', { on: true })); toast('Sent to the team', 'ok'); }, '.primary') : null, p.shown !== 'no' ? ST.ui.sure('Hide it', async () => again(await post('/profile/show', { on: false }))) : null)];
+  }
   P.profile = async () => {
     const p = ST.me.profile || {}, isNew = !ST.me.profile;
     const pen = val(p.pen_name || ST.me.user.name, { maxLength: 60 }), bio = area(p.bio, { maxLength: 1500 }), links = area((p.links || []).join('\n'), { placeholder: 'https://…' }), lang = val(p.languages, { maxLength: 100 });
     const fm = ST.formatPicker(p.formats || [], true), adult = el('input', { type: 'checkbox' });
-    return [head('Creator profile', isNew ? 'This is the same Koru account as the Reader. Studio can\'t see your library, history or chats.' : `Creator since ${when(p.created)}. Not shown publicly yet.`),
+    return [head('Creator profile', isNew ? 'This is the same Koru account as the Reader. Studio can\'t see your library, history or chats.' : `Creator since ${when(p.created)}.`),
+      isNew || !p.shown ? null : el('div.panel.glass.s8', shownPanel(p)),
       el('div.panel.glass.s8', form([field('Pen name', pen), field('About you', bio), field('Links', links, 'One per line, starting with https://. Up to 6.'), field('Languages', lang), el('div.f', el('span', { text: 'What you make' }), fm, el('small', { text: 'Pick as many as you like, and add your own.' })),
         isNew ? el('label.c', adult, el('span', 'I\'m 18 or over. ', el('span.muted', { text: 'Ages 15 to 17 need a verified guardian, and that system isn\'t open yet.' }))) : null],
       async () => { const r = await post('/profile', { pen_name: pen.value, bio: bio.value, links: links.value.split('\n').map(x => x.trim()).filter(Boolean), languages: lang.value, formats: fm.value, adult: adult.checked }); ST.me.profile = r.profile; if (isNew) { ST.dirty = false; location.hash = '#/works'; } return 'Saved'; }, isNew ? 'Make my profile' : 'Save profile'))];

@@ -21,7 +21,7 @@
       const d = await api('/' + enc(slug));
       const people = (d.contributors || []).map(c => c.name + (c.role ? ` (${c.role})` : ''));
       return { provider: 'koru', slug, id: d.id, title: d.title, cover: d.cover, description: [d.synopsis, d.label + '.'].filter(Boolean).join('\n\n'), status: '',
-        author: [d.creator, ...people].filter(Boolean).join(' · '), tags: String(d.genres || '').split(',').map(x => x.trim()).filter(Boolean), url: '', _ch: d.chapters };
+        author: [d.creator, ...people].filter(Boolean).join(' · '), maker: d.maker || null, makerName: d.creator, people, tags: String(d.genres || '').split(',').map(x => x.trim()).filter(Boolean), url: '', _ch: d.chapters };
     },
     async chapters(series) {
       const list = series._ch || (await api('/' + enc(series.slug))).chapters || [];
@@ -72,6 +72,7 @@
     if (ls.get(QUEUE, []).length) flush();
   }
   K.koruSource = {
+    base,
     hosts: () => local() ? [] : [new URL(base()).hostname],
     start() {
       if (local()) document.querySelector('.titlebar')?.append(' · TEST');
@@ -79,6 +80,6 @@
       const at = K.providerList.indexOf(koru); if (at > 0) K.providerList.unshift(...K.providerList.splice(at, 1));   // Koru's own works come first
       setInterval(tick, LOOK);
     },
-    note: () => K.el('small.muted', { text: 'Koru is Koru\'s own source: comics published through Koru Studio. Reading one counts for its creator. Only totals are kept, never who read what, and incognito isn\'t counted.' })
+    note: () => K.el('small.muted', { text: 'Koru is Koru\'s own source: comics published through Koru Studio. Reading one counts for its creator. Only totals are kept, never who read what, and incognito isn\'t counted. Likes and subscriptions are counted under a random code made on this device, not your account.' })
   };
 })();

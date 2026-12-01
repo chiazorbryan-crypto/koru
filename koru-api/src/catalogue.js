@@ -2,7 +2,7 @@
 // has come and whose rights haven't run out. A draft, a paused work and a made-up id all answer the same: not found.
 import { json, err, clean } from './util.js';
 import { count } from './stats.js';
-import { EXTRA, creatorPage, avatar, fans } from './fans.js';
+import { EXTRA, creatorPage, avatar, fans, likesOf } from './fans.js';
 
 export const LIVE = 'status = \'published\' AND publish_at <= ?1 AND (rights_until IS NULL OR rights_until > ?1)';
 export const LABELS = { independent: 'Published independently through Koru', originals: 'Koru Original', koru: 'Published by Koru', licensed: 'Licensed publication' };
@@ -35,6 +35,7 @@ export async function catalogue({ req, env, path, M, url, origin }) {
     return c ? json({ id: c.id, number: c.number, title: c.title, pages: c.pages.map(id => ({ url: file(id) })) }, 200, short) : err(404, 'Not found');
   }
   if ((m = p.match(/^\/creators\/([a-z0-9]{12})$/))) return creatorPage({ env, id: m[1], origin, card, short });
+  if ((m = p.match(/^\/likes\/(x[0-9a-f]{15})$/))) return likesOf({ env, id: m[1], short });
   if ((m = p.match(/^\/avatars\/([a-z2-9]{20})$/))) return avatar({ env, id: m[1] });
   if ((m = p.match(/^\/files\/([a-z2-9]{20})$/))) {
     const r = await env.DB.prepare(`SELECT f.file_id FROM publication_files f JOIN publications p ON p.series_id = f.series_id WHERE ${LIVE} AND f.file_id = ?2`).bind(now, m[1]).first();

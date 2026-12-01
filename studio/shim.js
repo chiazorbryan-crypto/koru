@@ -6,7 +6,9 @@
   K.info = { platform: 'studio' };
   K.api.load = async k => { if (k !== 'settings') return {}; try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } };
   K.api.save = async (k, v) => { if (k !== 'settings') return; try { localStorage.setItem(KEY, JSON.stringify(v)); } catch { throw new Error('This browser won\'t keep settings.'); } };
-  K.api.get = K.api.post = async () => ({});   // the Reader's window icon and similar: nothing to do in a browser
+  K.api.get = async () => ({});
+  // the window and taskbar icon in your theme's colours; nothing to do in a browser
+  K.api.post = async (p, b) => { if (p === '/k/window-icon' && location.protocol === 'korustudio:') await fetch(p, { method: 'POST', body: JSON.stringify(b) }); return {}; };
   try { K.data.settings = JSON.parse(localStorage.getItem(KEY) || '{}') || {}; } catch { K.data.settings = {}; }   // before the theme is painted
   // the same segmented control as the Reader (views.js)
   K.segmented = function (options, value, onChange) {
