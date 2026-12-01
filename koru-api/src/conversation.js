@@ -17,6 +17,9 @@ const KINDS = ['text', 'share', 'together', 'sticker', 'image', 'voice'];
 const PAGE = 60;
 const BURST = 15, REFILL_MS = 700;   // 15 messages at once, then one every 0.7 s
 
+const brief = p => { if (!p) return null; const s = v => typeof v === 'string' ? clean(v, 300) : undefined; return { title: s(p.title), chapterName: s(p.chapterName), cover: s(p.cover) || null, provider: s(p.provider), slug: s(p.slug), chapterSlug: s(p.chapterSlug) }; };
+const spot = p => p ? `${p.provider}|${p.slug}|${p.chapterSlug}` : '';
+
 export class Conversation extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env);
@@ -36,10 +39,15 @@ export class Conversation extends DurableObject {
   setMeta(k, v) { if (this.meta(k) !== v) this.sql.exec('INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v', k, v); }
   // kept parsed between messages; read again whenever the stored text changes
   info() { const v = this.meta('conv'); if (v !== this.convText) { this.convText = v; try { this.conv = JSON.parse(v || 'null'); } catch { this.conv = null; } this.allowed = new Set((this.conv?.members || []).map(x => x.id)); } return this.conv; }
+  isDm() { return this.info()?.kind === 'dm'; }
+  // a direct message whose two people aren't friends any more: still readable, nothing else
+  isClosed() { return !!this.info()?.closed; }
   member(user) { return (this.info()?.members || []).find(x => x.id === user) || null; }
   canModerate(user) { const m = this.member(user); return !!m && (m.role === 'owner' || m.role === 'admin'); }
   lastId() { return this.sql.exec('SELECT MAX(id) AS id FROM msgs').toArray()[0]?.id || 0; }
   reads() { const o = {}; for (const r of this.sql.exec('SELECT user, id FROM reads').toArray()) o[r.user] = r.id; return o; }
+  // the newest message still there, shortened
+  lastMsg() { const r = this.sql.exec('SELECT id, at, user, kind, text FROM msgs WHERE deleted IS NOT 1 ORDER BY id DESC LIMIT 1').toArray()[0]; return r ? { ...r, text: r.text.slice(0, 120) } : null; }
   readOf(user) { return this.sql.exec('SELECT id FROM reads WHERE user = ?', user).toArray()[0]?.id || 0; }
 
   // ---------- connections ----------
@@ -58,26 +66,32 @@ export class Conversation extends DurableObject {
   }
   // who's online, idle or away, from the live connections (both kinds count you as online)
   members(except) {
-    const on = {};
+    const on = {}, dm = this.isDm();
+    if (this.isClosed()) return this.info().members.map(m => ({ ...m, status: undefined, custom: '', online: false, presence: 'offline', last: 0 }));
     for (const ws of this.ctx.getWebSockets()) if (ws !== except && ws.readyState === 1) { const a = ws.deserializeAttachment(); if (a) (on[a.user] ||= []).push(a); }
     const seen = {}; for (const r of this.sql.exec('SELECT user, at FROM seen').toArray()) seen[r.user] = r.at;
     return (this.info()?.members || []).map(m => {
       const s = on[m.id], live = !!s && m.status !== 'invisible';
-      const presence = !live ? 'offline' : m.status === 'dnd' ? 'dnd' : (m.status === 'idle' || s.every(a => a.idle || a.lite)) ? 'idle' : 'online';
+      const presence = !live ? 'offline' : m.status === 'dnd' ? 'dnd' : (m.status === 'idle' || s.every(a => a.idle || (a.lite && !dm))) ? 'idle' : 'online';
       return { ...m, status: undefined, online: live, presence, last: seen[m.id] || 0 };
     });
   }
   // everyone's presence, once for many joins and leaves: at most every 0.15 s in a small crew, up to every 2 s in a big one
   presenceSoon() {
     if (this.presenceTimer) return;
-    this.presenceTimer = setTimeout(() => { this.presenceTimer = null; this.broadcast({ t: 'presence', members: this.members() }); }, Math.min(2000, 150 + this.ctx.getWebSockets().length * 8));
+    this.presenceTimer = setTimeout(() => { this.presenceTimer = null; this.broadcast({ t: 'presence', members: this.members() }, { to: this.isDm() ? 'all' : 'full' }); }, Math.min(2000, 150 + this.ctx.getWebSockets().length * 8));
   }
   // read-together: each host's latest spot, kept on their own connection
   rt(except) {
     const o = {};
+    if (this.isClosed()) return o;
     for (const ws of this.socks('full')) if (ws !== except) { const a = ws.deserializeAttachment(); if (a?.pos && (!o[a.user] || o[a.user].at < a.posAt)) o[a.user] = { name: a.name, pos: a.pos, at: a.posAt, device: a.device }; }
     return o;
   }
+
+  // what each host is reading, without the spot: for friends who don't have this chat open (direct messages only)
+  reading(except) { const o = {}; for (const [id, r] of Object.entries(this.rt(except))) o[id] = brief(r.pos); return o; }
+  tellReading(user, pos) { if (this.isDm()) this.broadcast({ t: 'reading', user, reading: brief(pos) }, { to: 'lite' }); }
 
   // The Worker has already checked the sign-in and membership; it passes who you are and the conversation.
   async fetch(req) {
@@ -90,7 +104,7 @@ export class Conversation extends DurableObject {
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server, ['u' + user.id, lite ? 'lite' : 'full']);
     server.serializeAttachment({ user: user.id, name: user.name, device: req.headers.get('X-Koru-Device'), idle: false, lite });
-    if (lite) this.send(server, { t: 'lite', lastId: this.lastId(), read: this.readOf(user.id) });
+    if (lite) this.send(server, { t: 'lite', lastId: this.lastId(), read: this.readOf(user.id), ...(this.isDm() ? { members: this.members(), reading: this.reading(), last: this.lastMsg() } : {}) });
     else this.send(server, { t: 'init', me: user, crew: view, members: this.members(), msgs: this.page(null), rt: this.rt(), reads: this.reads(), lastId: this.lastId() });
     this.presenceSoon();
     return new Response(null, { status: 101, webSocket: client, headers: { "Sec-WebSocket-Protocol": WS_PROTOCOL } });
@@ -106,6 +120,10 @@ export class Conversation extends DurableObject {
     const before = this.info();
     this.setMeta('conv', JSON.stringify(conv));
     if (!before || before.name !== conv.name || before.owner !== conv.owner || before.image !== conv.image) this.broadcast({ t: 'crew', name: conv.name, owner: conv.owner, image: conv.image || null });
+    if (conv.kind === 'dm' && !!before?.closed !== !!conv.closed) {
+      if (conv.closed) for (const ws of this.socks('full')) { const a = ws.deserializeAttachment(); if (a?.pos) { ws.serializeAttachment({ ...a, pos: null, posAt: 0 }); this.broadcast({ t: 'pos', user: a.user, name: a.name, pos: null, at: Date.now() }, { except: ws }); this.tellReading(a.user, null); } }
+      this.broadcast({ t: 'closed', closed: !!conv.closed }, { to: 'all' });
+    }
     for (const m of conv.members) for (const ws of this.socks('u' + m.id)) { const a = ws.deserializeAttachment(); if (a && a.name !== m.name) ws.serializeAttachment({ ...a, name: m.name }); }
     if (removed) for (const ws of this.socks('u' + removed)) { this.send(ws, { t: 'removed' }); try { ws.close(4003, 'removed'); } catch (e) { console.error('close failed', e?.message); } }
     this.presenceSoon();
@@ -138,6 +156,7 @@ export class Conversation extends DurableObject {
     b.n -= 1; this.buckets.set(user, b); return true;
   }
   add(me, m) {
+    if (this.isClosed()) return { error: 'You can only message friends.' };
     const origin = this.meta('origin') || '', legacy = (this.env.LEGACY_ORIGINS || '').split(/\s+/).filter(Boolean);
     const kind = KINDS.includes(m.kind) ? m.kind : 'text';
     const text = clean(m.text, 4000).trim();
@@ -165,7 +184,7 @@ export class Conversation extends DurableObject {
   async post(user, m) {
     if (!this.member(user.id)) return { error: 'Not in this crew' };
     if (!this.allow(user.id)) return { error: 'Slow down a little.' };
-    return this.add({ user: user.id, name: user.name }, { ...m, reply: null, fwd: clean(m.fwd || 'another crew', 60) });
+    return this.add({ user: user.id, name: user.name }, { ...m, reply: null, fwd: m.fwd === null ? null : clean(m.fwd || 'another crew', 60) });   // fwd: null is a message that was still uploading when its sender opened another chat
   }
   // a snapshot of one message, for reports
   async snapshot(id) { return this.one(id); }
@@ -178,6 +197,7 @@ export class Conversation extends DurableObject {
     const me = ws.deserializeAttachment() || {};
     if (!this.member(me.user)) { try { ws.close(4003, 'removed'); } catch {} return; }
     const t = Date.now();
+    if (this.isClosed() && ['edit', 'react', 'pin', 'pos', 'typing'].includes(m.t)) return;
     if (m.t === 'send') {
       if (!this.allow(me.user)) { if (m.nonce) this.send(ws, { t: 'fail', nonce: clean(m.nonce, 40), error: 'Slow down a little.' }); return; }
       const r = this.add(me, m);
@@ -229,12 +249,14 @@ export class Conversation extends DurableObject {
       if (id <= this.readOf(me.user)) return;
       this.sql.exec('INSERT INTO reads (user, id, at) VALUES (?, ?, ?) ON CONFLICT(user) DO UPDATE SET id = excluded.id, at = excluded.at', me.user, id, t);
       this.broadcast({ t: 'read', user: me.user, id });
+      if (this.isDm()) for (const x of this.socks('u' + me.user)) if (x.deserializeAttachment()?.lite) this.send(x, { t: 'read', user: me.user, id });   // your other devices
     } else if (m.t === 'pos') {
       // read-together: kept on this connection only, never written to the database
       if (me.lite) return;
       const pos = m.pos && typeof m.pos === 'object' && JSON.stringify(m.pos).length <= 2000 ? m.pos : null;
       ws.serializeAttachment({ ...me, pos, posAt: pos ? t : 0 });
       this.broadcast({ t: 'pos', user: me.user, name: me.name, pos, at: t }, { except: ws });
+      if (spot(pos) !== spot(me.pos)) this.tellReading(me.user, pos);
     } else if (m.t === 'typing') {
       this.broadcast({ t: 'typing', user: me.user, name: me.name }, { except: ws });
     } else if (m.t === 'idle') {
@@ -246,7 +268,7 @@ export class Conversation extends DurableObject {
     const me = ws.deserializeAttachment() || {};
     if (me.user) this.sql.exec('INSERT INTO seen (user, at) VALUES (?, ?) ON CONFLICT(user) DO UPDATE SET at = excluded.at', me.user, Date.now());
     // a host who disconnected stops being followed
-    if (me.pos) this.broadcast({ t: 'pos', user: me.user, name: me.name, pos: this.rt(ws)[me.user]?.pos || null, at: Date.now() }, { except: ws });
+    if (me.pos) { const pos = this.rt(ws)[me.user]?.pos || null; this.broadcast({ t: 'pos', user: me.user, name: me.name, pos, at: Date.now() }, { except: ws }); if (spot(pos) !== spot(me.pos)) this.tellReading(me.user, pos); }
     this.presenceSoon();
   }
   async webSocketError(ws) { return this.webSocketClose(ws); }

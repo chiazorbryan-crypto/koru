@@ -127,7 +127,7 @@ async function functional() {
   ok('outsider: rename crew -> 404', (await api(c.token, `/v1/crews/${crew.id}`, { method: 'POST', body: { name: 'x' } })).status === 404);
   ok('outsider: delete crew -> 404', (await api(c.token, `/v1/crews/${crew.id}`, { method: 'DELETE' })).status === 404);
   ok('outsider: remove a member -> 404', (await api(c.token, `/v1/crews/${crew.id}/members/${b.id}`, { method: 'DELETE' })).status === 404);
-  ok('outsider: someone\'s profile -> 404', (await api(c.token, `/v1/users/${a.id}/profile`)).status === 404);
+  const pub = await api(c.token, `/v1/users/${a.id}/profile`); ok('outsider: only the open part of a profile', pub.status === 200 && pub.id === a.id && !('custom' in pub), JSON.stringify(pub));
   ok('outsider: report into a crew -> 403', (await api(c.token, '/v1/reports', { method: 'POST', body: { crew: crew.id, messageId: 1, reason: 'x' } })).status === 403);
   const out = await sock(c, crew.id); const outOpen = await out.open; await sleep(300);
   ok('outsider: chat connection refused', !outOpen || out.closed !== null); out.close();
@@ -209,6 +209,8 @@ async function functional() {
   ok('a removed person can\'t reconnect', !(await (await sock(c, crew.id)).open));
 
   // ---- DMs and blocking ----
+  ok('no direct message without being friends', (await api(a.token, '/v1/dms', { method: 'POST', body: { login: c.login } })).status === 403);
+  await api(a.token, '/v1/friends/requests', { method: 'POST', body: { userId: c.id } }); await api(c.token, `/v1/friends/requests/${a.id}/accept`, { method: 'POST' });
   const dm = await api(a.token, '/v1/dms', { method: 'POST', body: { login: c.login } });
   ok('direct message, named after the other person', dm.kind === 'dm' && dm.name === c.name);
   ok('the same pair gets the same DM', (await api(c.token, '/v1/dms', { method: 'POST', body: { login: a.login } })).id === dm.id);

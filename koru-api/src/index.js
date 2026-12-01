@@ -15,6 +15,7 @@ import { Vault } from './vault.js';
 import { studio } from './studio.js';
 import { koruId, teamOf, teamLogin } from './ids.js';
 import { catalogue } from './catalogue.js';
+import { friends, friendsOf, ensureDm, areFriends, openCard, unfriend, crewsToFriends } from './friends.js';
 import { googleOn, googleStart, googlePoll, googleUser, isGoogleDevice, GOOGLE_LOGIN } from './google.js';
 import {
   CORS, json, err, HttpError, fail, rand, sha256, clean, person, card, prof, okPicture, makeTicket, readTicket, WS_PROTOCOL,
@@ -28,7 +29,7 @@ const UA = 'Koru-API';
 const DAY = 86400e3, IDLE_DAYS = 30, MAX_DAYS = 180, TOUCH_MS = 3600e3;
 const nextExpiry = (created, now) => Math.min(now + IDLE_DAYS * DAY, created + MAX_DAYS * DAY);
 const MAX_CREWS_OWNED = 20, UPLOADS_PER_HOUR = 60;
-const NOTIFY_KINDS = ['added', 'removed', 'role', 'joined', 'report', 'studio'];
+const NOTIFY_KINDS = ['added', 'removed', 'role', 'joined', 'report', 'studio', 'friend_request', 'friend_accept'];
 
 const ghWeb = env => (env.GH_WEB || 'https://github.com').replace(/\/+$/, '');
 const ghApi = env => (env.GH_API || 'https://api.github.com').replace(/\/+$/, '');
@@ -88,7 +89,10 @@ async function convFull(env, id) {
   const c = await one(env, 'SELECT * FROM conversations WHERE id = ?', id);
   if (!c) return null;
   const rows = await all(env, 'SELECT u.*, m.role FROM conversation_members m JOIN users u ON u.id = m.user_id WHERE m.conversation_id = ? ORDER BY m.added', id);
-  return { id: c.id, kind: c.kind, name: c.name, image: c.image || null, owner: c.owner, members: rows.map(r => ({ ...person(r), role: r.role })) };
+  const out = { id: c.id, kind: c.kind, name: c.name, image: c.image || null, owner: c.owner, members: rows.map(r => ({ ...person(r), role: r.role })) };
+  // a direct message is open only while the two are friends (blocking ends that)
+  if (c.kind === 'dm') { out.closed = rows.length < 2 || !(await areFriends(one, env, rows[0].id, rows[1].id)); if (out.closed) out.members = out.members.map(x => ({ ...x, status: 'offline', custom: '' })); }
+  return out;
 }
 // how one person sees it: a DM is named after the other person
 const viewOf = (c, viewer) => {
@@ -96,22 +100,26 @@ const viewOf = (c, viewer) => {
   const other = c.members.find(m => m.id !== viewer) || c.members[0];
   return { ...c, name: other?.name || 'Direct message', image: other?.avatar || null };
 };
-async function convsFor(env, userId) {
+const convsFor = async (env, userId) => (await convsRaw(env, userId)).map(c => viewOf(c, userId));
+async function convsRaw(env, userId) {
   const convs = await all(env, 'SELECT c.* FROM conversation_members m JOIN conversations c ON c.id = m.conversation_id WHERE m.user_id = ? ORDER BY c.created', userId);
   if (!convs.length) return [];
   const rows = await all(env, `SELECT m.conversation_id AS cid, m.role, u.* FROM conversation_members m JOIN users u ON u.id = m.user_id
     WHERE m.conversation_id IN (SELECT conversation_id FROM conversation_members WHERE user_id = ?) ORDER BY m.added`, userId);
   const by = new Map();
   for (const r of rows) { if (!by.has(r.cid)) by.set(r.cid, []); by.get(r.cid).push({ ...person(r), role: r.role }); }
-  return convs.map(c => viewOf({ id: c.id, kind: c.kind, name: c.name, image: c.image || null, owner: c.owner, members: by.get(c.id) || [] }, userId));
+  const mine = new Set((await all(env, 'SELECT low, high FROM friends WHERE (low = ?1 OR high = ?1) AND state = \'friends\'', userId)).map(f => f.low + ':' + f.high));
+  return convs.map(c => ({ id: c.id, kind: c.kind, ...(c.kind === 'dm' ? { closed: !mine.has(c.dm_key) } : {}), name: c.name, image: c.image || null, owner: c.owner, members: (by.get(c.id) || []).map(x => c.kind === 'dm' && !mine.has(c.dm_key) ? { ...x, status: 'offline', custom: '' } : x) }));
 }
+const H = { one, all, run, audit, notify, body, tell, blocked };
 async function roleIn(env, convId, userId) { return (await one(env, 'SELECT role FROM conversation_members WHERE conversation_id = ? AND user_id = ?', convId, userId))?.role || null; }
 async function tell(env, id, removed = null) {
   const c = await convFull(env, id);
   await convStub(env, id).setMembers(c || { deleted: true }, removed);
   return c;
 }
-async function tellAll(env, userId) { for (const c of await convsFor(env, userId)) await convStub(env, c.id).setMembers(await convFull(env, c.id)); }
+// (a few queries however many chats someone has: a Worker may only make 50)
+async function tellAll(env, userId) { for (const c of await convsRaw(env, userId)) await convStub(env, c.id).setMembers(c); }
 async function blocked(env, a, b) { return !!(await one(env, 'SELECT 1 AS x FROM blocks WHERE (user_id = ? AND blocked_id = ?) OR (user_id = ? AND blocked_id = ?)', a, b, b, a)); }
 async function ghUser(env, login) {
   login = clean(login, 40).trim().replace(/^@/, '');
@@ -180,7 +188,7 @@ async function route(req, env, ctx) {
   const path = url.pathname.replace(/^\/v1(?=\/)/, '');
   let m;
 
-  if (path === '/' || path === '/health') return json({ ok: true, app: 'koru-api', version: 1, signIn: !!env.GITHUB_CLIENT_ID, teamSignIn: true, google: googleOn(env) });
+  if (path === '/' || path === '/health') return json({ ok: true, app: 'koru-api', version: 1, signIn: !!env.GITHUB_CLIENT_ID, teamSignIn: true, google: googleOn(env), friends: true });
 
   // ---- uploaded files: public by their long random id, cached at the edge ----
   if ((m = path.match(/^\/media\/([a-z2-9]{20})$/)) && M === 'GET') {
@@ -306,7 +314,7 @@ async function route(req, env, ctx) {
   }
 
   // ---- you ----
-  if (path === '/me' && M === 'GET') return json({ user: person(me), profile: card(me), crews: await convsFor(env, me.id), admin: isAdmin(env, me) || undefined, koruId: await koruId(env, me), team: teamOf(me) });
+  if (path === '/me' && M === 'GET') return json({ user: person(me), profile: card(me), ...(await friendsOf(H, env, me)), crews: await convsFor(env, me.id), admin: isAdmin(env, me) || undefined, koruId: await koruId(env, me), team: teamOf(me) });
   if (path === '/me/sessions' && M === 'GET') {
     const rows = await all(env, 'SELECT hash, label, created, last FROM sessions WHERE user_id = ? ORDER BY last DESC', me.id);
     return json({ sessions: rows.map(r => ({ id: r.hash.slice(0, 12), label: r.label, created: r.created, last: r.last, current: r.hash === me.s_hash })) });
@@ -352,9 +360,11 @@ async function route(req, env, ctx) {
   }
   if ((m = path.match(/^\/users\/(\d{1,12})\/profile$/)) && M === 'GET') {
     const id = Number(m[1]);
-    if (id !== me.id && !(await one(env, 'SELECT 1 AS x FROM conversation_members a JOIN conversation_members b ON a.conversation_id = b.conversation_id WHERE a.user_id = ? AND b.user_id = ? LIMIT 1', me.id, id))) return err(404, 'Not found');
     const u = await one(env, 'SELECT * FROM users WHERE id = ?', id);
-    return u ? json(card(u)) : err(404, 'Not found');
+    if (!u || (id !== me.id && await blocked(env, me.id, id))) return err(404, 'Not found');
+    // the whole card for you, friends and people in one of your crews; everyone else sees the open part
+    const near = id === me.id || await areFriends(one, env, me.id, id) || await one(env, 'SELECT 1 AS x FROM conversation_members a JOIN conversation_members b ON a.conversation_id = b.conversation_id JOIN conversations c ON c.id = a.conversation_id WHERE a.user_id = ? AND b.user_id = ? AND c.kind = \'crew\' LIMIT 1', me.id, id);
+    return json(near ? card(u) : openCard(u));
   }
 
   // ---- uploads ----
@@ -373,6 +383,9 @@ async function route(req, env, ctx) {
     await run(env, 'INSERT INTO media (id, owner, type, size, purpose, created) VALUES (?, ?, ?, ?, ?, ?)', id, me.id, type, buf.byteLength, clean(url.searchParams.get('purpose') || 'chat', 20), Date.now());
     return json({ id, url: origin + '/media/' + id, type, size: buf.byteLength });
   }
+
+  // ---- friends ----
+  if (path === '/people' || path === '/me/friends' || path.startsWith('/friends/')) return (await friends({ env, req, path, M, me, url, ctx, h: H })) || err(404, 'Not found');
 
   // ---- crews ----
   if (path === '/crews' && M === 'POST') {
@@ -393,17 +406,8 @@ async function route(req, env, ctx) {
     if (!other) return err(404, 'Not found');
     if (other.id === me.id) return err(400, 'That\'s you.');
     if (await blocked(env, me.id, other.id)) return err(403, 'You can\'t message this person.');
-    const key = [me.id, other.id].sort((a, z) => a - z).join(':');
-    let c = await one(env, 'SELECT id FROM conversations WHERE dm_key = ?', key);
-    if (!c) {
-      const id = rand(8), t = Date.now();
-      await env.DB.batch([
-        env.DB.prepare('INSERT INTO conversations (id, kind, name, owner, dm_key, created) VALUES (?, \'dm\', NULL, NULL, ?, ?)').bind(id, key, t),
-        env.DB.prepare('INSERT INTO conversation_members (conversation_id, user_id, role, added, added_by) VALUES (?, ?, \'member\', ?, ?), (?, ?, \'member\', ?, ?)').bind(id, me.id, t, me.id, id, other.id, t, me.id)
-      ]);
-      c = { id };
-    }
-    return json(viewOf(await convFull(env, c.id), me.id));
+    if (!(await areFriends(one, env, me.id, other.id))) return err(403, 'You can only message friends. Send a friend request first.');
+    return json(viewOf(await convFull(env, await ensureDm(H, env, me.id, other.id)), me.id));
   }
   if ((m = path.match(/^\/crews\/([a-z2-9]{8})$/))) {
     const c = await convFull(env, m[1]);
@@ -489,7 +493,7 @@ async function route(req, env, ctx) {
   }
   if ((m = path.match(/^\/invites\/([a-z2-9]{10})(\/join)?$/))) {
     const inv = await one(env, 'SELECT i.*, c.name, c.kind FROM invites i JOIN conversations c ON c.id = i.conversation_id WHERE i.code = ?', m[1]);
-    if (!inv || inv.expires < Date.now() || (inv.max_uses && inv.uses >= inv.max_uses)) return err(404, 'That invite has run out or doesn\'t exist.');
+    if (!inv || inv.kind !== 'crew' || inv.expires < Date.now() || (inv.max_uses && inv.uses >= inv.max_uses)) return err(404, 'That invite has run out or doesn\'t exist.');
     if (!m[2] && M === 'GET') return json({ crew: inv.conversation_id, name: inv.name });
     if (m[2] && M === 'POST') {
       const c = await convFull(env, inv.conversation_id);
@@ -515,7 +519,7 @@ async function route(req, env, ctx) {
   if ((m = path.match(/^\/users\/(\d{1,12})\/block$/))) {
     const id = Number(m[1]);
     if (id === me.id) return err(400, 'That\'s you.');
-    if (M === 'POST') { await run(env, 'INSERT OR IGNORE INTO blocks (user_id, blocked_id, created) VALUES (?, ?, ?)', me.id, id, Date.now()); ctx.waitUntil(audit(env, me.id, 'user.block', id)); return json({ ok: true }); }
+    if (M === 'POST') { await run(env, 'INSERT OR IGNORE INTO blocks (user_id, blocked_id, created) VALUES (?, ?, ?)', me.id, id, Date.now()); await unfriend(H, env, me.id, id); ctx.waitUntil(audit(env, me.id, 'user.block', id)); return json({ ok: true }); }
     if (M === 'DELETE') { await run(env, 'DELETE FROM blocks WHERE user_id = ? AND blocked_id = ?', me.id, id); return json({ ok: true }); }
   }
   if (path === '/reports' && M === 'POST') {
@@ -574,6 +578,8 @@ async function route(req, env, ctx) {
     if ((m = path.match(/^\/admin\/export\/studio-file\/([a-z2-9]{20})$/)) && M === 'GET') { const o = await env.MEDIA.get('studio/' + m[1]); return o ? new Response(o.body, { headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' } }) : err(404, 'Not found'); }
     // one-time move from the old koru-together server (scripts/restore.mjs)
     if (path === '/admin/import/hub' && M === 'POST') return json(await importHub(env, await body(req)));
+    // afterwards: the people of the moved crews become friends
+    if (path === '/admin/import/friends' && M === 'POST') return json(await crewsToFriends(H, env, ((await body(req)).crews || []).filter(x => CONV_RE.test(x))));
     if ((m = path.match(/^\/admin\/import\/messages\/([a-z2-9]{8})$/)) && M === 'POST') return json(await convStub(env, m[1]).importMessages((await body(req)).rows || []));
     if ((m = path.match(/^\/admin\/import\/media\/([a-z2-9]{20})$/)) && M === 'PUT') {
       const type = (req.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase(), owner = Number(url.searchParams.get('owner')) || me.id;
