@@ -79,7 +79,7 @@ let dev = null, log = '';
 if (!REMOTE) {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'koru-ids-test-')), W = path.join(ROOT, 'node_modules/wrangler/bin/wrangler.js');
   const mg = spawnSync(process.execPath, [W, 'd1', 'migrations', 'apply', 'koru', '--local', '--persist-to', tmp], { cwd: ROOT, env: { ...process.env, CI: '1' }, encoding: 'utf8', windowsHide: true }); if (mg.status !== 0) { console.log(mg.stdout, mg.stderr); process.exit(1); }
-  dev = spawn(process.execPath, [W, 'dev', '--local', '--persist-to', tmp, '--port', String(PORT), '--inspector-port', '9247', '--ip', '127.0.0.1', '--var', 'ENVIRONMENT:dev', '--var', `TEST_LOGIN_KEY:${KEY}`, '--show-interactive-dev-session=false'], { cwd: ROOT, windowsHide: true });
+  dev = spawn(process.execPath, [W, 'dev', '--local', '--persist-to', tmp, '--port', String(PORT), '--inspector-port', '9247', '--ip', '127.0.0.1', '--var', 'ENVIRONMENT:dev', '--var', `TEST_LOGIN_KEY:${KEY}`, '--var', 'TICKET_SECRET:local-ticket-secret-0123456789abcdef', '--show-interactive-dev-session=false'], { cwd: ROOT, windowsHide: true });
   dev.stdout.on('data', d => log += d); dev.stderr.on('data', d => log += d);
   let up = false; for (let j = 0; j < 120 && !up; j++) { await sleep(500); up = await fetch(API + '/health').then(r => r.ok, () => false); } if (!up) { console.log(log.slice(-2000)); process.exit(1); }
 }
