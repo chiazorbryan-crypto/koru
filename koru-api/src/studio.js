@@ -346,7 +346,7 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
     if (['changes', 'declined'].includes(to) && !note) return err(400, 'Tell the creator why.');
     if (to === 'accepted') {
       const miss = missingRights(await rightsOf(sub.series_id));
-      if (miss.length) return err(409, 'Not accepted: these rights aren\'t documented yet: ' + miss.join(', ') + '.');
+      if (miss.length) return err(409, 'Not approved: these rights aren\'t checked yet: ' + miss.join(', ') + '. The creator adds them in the work\'s Rights tab, then the team checks them in Team, Rights.');
     }
     return moveTo(sub, to, note, [sub.status]);
   }
@@ -369,7 +369,7 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
     const sub = await one(env, 'SELECT * FROM submissions WHERE series_id = ? AND status = \'accepted\' AND snapshot IS NOT NULL ORDER BY created DESC LIMIT 1', s.id);
     if (!sub) return err(409, 'It hasn\'t been approved by a reviewer.');
     const snap = parse(sub.snapshot, null), rights = await rightsOf(s.id), miss = missingRights(rights), lacks = [!snap.cover && 'a cover', !snap.synopsis && 'a synopsis', !snap.rating && 'an audience rating', (!snap.chapters.length || snap.chapters.some(c => !c.pages.length)) && 'pages in every chapter', !snap.creator && 'a creator name'].filter(Boolean);
-    if (miss.length) return err(409, 'These rights aren\'t documented: ' + miss.join(', ') + '.');
+    if (miss.length) return err(409, 'These rights aren\'t checked: ' + miss.join(', ') + '.');
     if (lacks.length) return err(409, 'It still needs: ' + lacks.join(', ') + '.');
     const at = b.publish_at ? Number(b.publish_at) : now;
     if (!Number.isFinite(at) || at > now + 366 * 864e5) return err(400, 'Pick a date within a year.');

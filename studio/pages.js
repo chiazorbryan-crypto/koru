@@ -83,11 +83,22 @@
       }) : el('div.panel.glass.empty', el('h2', { text: 'No chapters yet' }), el('p.muted', { text: 'Add one, then add its pages.' })),
       edit ? el('div.panel.glass.s6', el('h2', { text: 'Add a chapter' }), form([field('Number', no), field('Title', ti, 'Optional.')], async () => { await post(`/series/${id}/chapters`, { number: no.value, title: ti.value }); ST.dirty = false; again(); return 'Added'; }, 'Add chapter')) : null);
     }
+    // the rights a work needs before it can be approved: added by its creator, then checked by someone on the team
+    function needed() {
+      const st = k => { const rs = d.rights.filter(r => r.right_kind === k && r.state !== 'revoked'); return rs.some(r => r.state === 'disputed') ? 'disputed' : !d.missingRights.includes(k) ? 'documented' : rs.length ? 'claimed' : null; };
+      const list = ST.me.required, todo = list.filter(k => !st(k)), wait = list.filter(k => st(k) === 'claimed'), mayCheck = ST.me.staff?.rights && (!d.mine || ST.me.staff.lead);
+      const own = el('input', { type: 'checkbox' }), how = val('I made it myself', { maxLength: 1000, 'aria-label': 'How you hold them' });
+      const WHAT = { ownership: 'It\'s yours', publishing: 'Koru may publish it', distribution: 'Koru may send it to readers', hosting: 'Koru may keep the files', display: 'Koru may show it in the app' };
+      return el('div.panel.glass', el('h2', { text: 'Needed before approval' }), el('p.muted.fine', { text: todo.length ? 'Add each one, then someone on the Koru team checks it.' : wait.length ? 'All added. Someone on the Koru team still has to check them. No file or document is needed.' : 'All of them are checked.' }),
+        el('ul.list', list.map(k => el('li', el('div.grow', el('b', { text: cap(k) }), el('span.muted.fine', { text: WHAT[k] || '' })), tag(st(k) ? ST.RSTATE[st(k)] : ['Not added', 'bad'])))),
+        d.mine && todo.length ? form([field('How you hold them', how), el('label.c', own, `I hold these rights and agree to them being on record: ${todo.join(', ')}.`)], async () => { if (!own.checked) throw new Error('tick the box first.'); for (const k of todo) await post(`/series/${id}/rights`, { right_kind: k, holder: ST.me.profile?.pen_name || ST.me.user.name, basis: how.value, territory: 'worldwide' }); ST.dirty = false; again(); return 'Added'; }, todo.length === 1 ? 'Add it' : `Add these ${todo.length}`) : null,
+        mayCheck && wait.length ? el('div.row', link('#/staff/rights', 'Check them now (Team, Rights)', '.btn.primary')) : null);
+    }
     function rights() {
       const k = select(ST.me.rights.map(r => [r, cap(r)]), 'ownership'), h = val(ST.me.profile?.pen_name, { maxLength: 120 }), b = area('', { maxLength: 1000 }), t = val('worldwide', { maxLength: 120 }), a = el('input.txt', { type: 'date' }), z = el('input.txt', { type: 'date' }), x = el('input', { type: 'checkbox' });
       const ms = i => i.value ? new Date(i.value + 'T00:00').getTime() : null;
       return el('div.panels',
-        el('p.note', d.missingRights.length ? 'Not documented yet, needed before approval: ' + d.missingRights.join(', ') + '.' : 'Every right needed for approval is documented.'),
+        needed(),
         el('div.panel.glass', el('h2', { text: 'Rights on record' }), d.rights.length ? el('ul.list', d.rights.map(r => el('li', el('div.grow', el('b', { text: cap(r.right_kind) + (r.exclusive ? ' (exclusive)' : '') }), el('span.muted.fine', { text: [r.holder, r.territory, r.language === 'all' ? null : r.language, r.starts ? 'from ' + when(r.starts) : null, r.ends ? 'until ' + when(r.ends) : null, r.basis].filter(Boolean).join(' · ') }), r.evidence ? el('span.muted.fine', { text: ' Checked: ' + r.evidence }) : null), tag(ST.RSTATE[r.state], r.state), d.mine && r.status !== 'revoked' ? sure('Withdraw', async () => { await post(`/rights/${r.id}/withdraw`); again(); }, '') : null))) : el('p.muted', { text: 'Nothing yet. Start with ownership: who made this and who owns it.' })),
         d.mine ? el('div.panel.glass.s8', el('h2', { text: 'Add a right' }), el('p.muted.fine', { text: 'You keep what you own. This records who holds each right. Koru\'s rights team checks it; it isn\'t a contract.' }),
           form([field('Right', k), field('Held by', h), field('How', b, 'For example: I drew and wrote it myself.'), field('Where', t), field('From', a, 'Optional.'), field('Until', z, 'Optional.'), el('label.c', x, 'Exclusive')],
