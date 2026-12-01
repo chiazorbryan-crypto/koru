@@ -113,7 +113,7 @@
     };
     repaint = () => { if (body.isConnected) paint(); };
     function paintOut() {
-      body.replaceChildren(
+      body.replaceChildren(...[T().againNote?.()].filter(Boolean),
         el('p.muted', { text: 'Sign in once and your favourites, history, read marks, ratings, notes, shelves and stats are saved to your account. Sign in on another PC or your phone and it all comes back. Chat signs in with it too.' }),
         options(async (p, by) => {
           T().setCfg({ token: p.token, user: p.user, crew: null, named: false, by, suggest: p.suggest || null });
