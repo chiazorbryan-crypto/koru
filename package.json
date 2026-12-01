@@ -1,6 +1,6 @@
 {
   "name": "koru",
-  "version": "1.8.0",
+  "version": "1.8.2",
   "description": "Koru — a personal manga and manhwa reader",
   "type": "module",
   "main": "electron/main.js",

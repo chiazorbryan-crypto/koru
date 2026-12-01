@@ -365,7 +365,7 @@ export function createBackend({ dataDir, downloadsDir, version = '0.0.0', platfo
   return async function handle(req) {
     const { method, path: p, query } = req;
     try {
-      if (p === '/k/info' && method === 'GET') return json(200, { version, platform, downloadsDir });
+      if (p === '/k/info' && method === 'GET') return json(200, { version, platform, downloadsDir, ...(process.env.KORU_BG_TEST ? { test: true } : {}) });
       const tess = p.match(/^\/k\/tessdata\/([a-z_]{3,12})\.traineddata$/);
       if (tess && method === 'GET') return await tessdata(tess[1]);
 
