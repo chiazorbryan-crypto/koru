@@ -21,6 +21,7 @@ ST.api = async function (path, { method = 'GET', body } = {}) {
     if (!ST.dirty) { ST.setToken(null); ST.me = null; ST.render?.(); e.message = 'You\'ve been signed out. Sign in again.'; }
     throw e;
   }
+  if (r.status === 403 && path.startsWith('/studio/staff')) setTimeout(() => ST.checkAccess?.(), 0);
   if (!r.ok) { const e = new Error(j.error || 'Something went wrong on the server (' + r.status + ').'); e.status = r.status; throw e; }
   return j;
 };

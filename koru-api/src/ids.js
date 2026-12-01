@@ -6,6 +6,7 @@
 //    any of their devices. Made by a team lead, must first be used within 7 days, and can be taken back, which also signs those devices out.
 //    Only a one-way hash is kept. The member can change it, so the lead who made it no longer knows it.
 import { json, err, clean, sha256, rand } from './util.js';
+import { leftTeam } from './workspace.js';
 
 export const TEAM_ROLES = ['reviewer', 'rights', 'legal', 'publisher'];
 const A = '23456789ABCDEFGHJKMNPQRSTVWXYZ', WEEK = 7 * 864e5, TRIES = 8, WINDOW = 3600e3;   // no 0/O, 1/I/L, U
@@ -118,7 +119,7 @@ export async function ids({ env, req, p, M, me, ctx, h, staff }) {
     if (u && /\b(admin|lead)\b/.test(u.roles || '')) return err(403, 'A lead\'s or admin\'s Team ID can\'t be taken back here.');
     await env.DB.batch([
       env.DB.prepare('UPDATE team_ids SET revoked_at = ? WHERE key = ?').bind(now, m[1]),
-      ...(u ? [env.DB.prepare('UPDATE users SET roles = ? WHERE id = ?').bind((u.roles || '').split(' ').filter(r => r && !TEAM_ROLES.includes(r)).join(' '), u.id), env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND via = \'team\'').bind(u.id)] : [])
+      ...(u ? [env.DB.prepare('UPDATE users SET roles = ? WHERE id = ?').bind((u.roles || '').split(' ').filter(r => r && !TEAM_ROLES.includes(r)).join(' '), u.id), leftTeam(env, u.id), env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND via = \'team\'').bind(u.id)] : [])
     ]);
     ctx.waitUntil(audit(env, me.id, 'studio.team.revoke', t.tail, { user: t.user_id }));
     return json({ ok: true });

@@ -1,11 +1,12 @@
 // The Koru team's overview (/v1/studio/staff/...): what's waiting, how the catalogue and each creator are doing, and who's on the team.
-// Team members see a creator's works, submissions and totals. Never a Reader's library, history, chats or who read what.
+// Team members see a creator's submitted and published works, submissions and totals. Of an unsubmitted draft, only how far it is. Never a Reader's library, history, chats or who read what.
 // Opening one creator is written in the audit log. Only a lead (or admin) changes who's on the team, and nobody gives out
 // 'admin' or 'lead' here, or changes their own roles.
 import { profileShown } from './profile.js';
 import { json, err, clean, person } from './util.js';
 import { dashboard, dayOf } from './stats.js';
 import { isTest } from './cleanup.js';
+import { SHARED, leftTeam } from './workspace.js';
 
 export const TEAM_ROLES = ['reviewer', 'rights', 'legal', 'publisher'];
 const DAY = 864e5, PER = 30;
@@ -22,7 +23,7 @@ export async function team({ env, req, p, M, me, url, ctx, h, staff }) {
       one(env, 'SELECT COUNT(*) AS n FROM contracts WHERE status != \'archived\''),
       one(env, 'SELECT COUNT(*) AS n, SUM(created > ?) AS fresh FROM creator_profiles', now - 28 * DAY),
       one(env, 'SELECT COUNT(*) AS n FROM series'),
-      all(env, `SELECT e.to_status AS status, e.at, s.title, s.id AS series, COALESCE(u.nick, u.name, u.login) AS by FROM submission_events e JOIN submissions b ON b.id = e.submission_id JOIN series s ON s.id = b.series_id LEFT JOIN users u ON u.id = e.actor ORDER BY e.at DESC LIMIT 12`),
+      all(env, `SELECT e.to_status AS status, e.at, s.title, s.id AS series, COALESCE(u.nick, u.name, u.login) AS by FROM submission_events e JOIN submissions b ON b.id = e.submission_id JOIN series s ON s.id = b.series_id LEFT JOIN users u ON u.id = e.actor WHERE ${SHARED} ORDER BY e.at DESC LIMIT 12`),
       one(env, 'SELECT COUNT(*) AS n, MIN(at) AS oldest FROM work_reports WHERE status = \'open\''),
       one(env, 'SELECT bytes FROM storage WHERE owner = 0')
     ]);
@@ -44,19 +45,20 @@ export async function team({ env, req, p, M, me, url, ctx, h, staff }) {
   if ((m = p.match(/^\/staff\/creators\/(\d{1,12})(\/dashboard)?$/)) && M === 'GET') {
     const id = Number(m[1]), c = await one(env, 'SELECT u.login, u.name, u.nick, u.avatar AS face, u.profile, c.* FROM creator_profiles c JOIN users u ON u.id = c.user_id WHERE c.user_id = ?', id);
     if (!c) return err(404, 'Not found');
-    if (m[2]) return dashboard({ env, url, h, owner: id });
+    if (m[2]) return dashboard({ env, url, h, owner: id, team: id !== me.id });
     if (id !== me.id) ctx.waitUntil(audit(env, me.id, 'studio.team.creator', id));
     const [works, subs] = await Promise.all([
       all(env, `SELECT s.id, s.title, COALESCE(NULLIF(s.layout, ''), s.format) AS format, s.updated, (SELECT COUNT(*) FROM chapters x WHERE x.series_id = s.id) AS chapters, (SELECT COUNT(*) FROM studio_files f WHERE f.series_id = s.id AND f.role = 'page' AND f.pos >= 0) AS pages,
           (SELECT f.id FROM studio_files f WHERE f.series_id = s.id AND f.role = 'cover' AND f.pos >= 0) AS cover, (s.synopsis != '') AS synopsis, s.rating,
           (SELECT COUNT(DISTINCT r.right_kind) FROM rights_records r WHERE r.series_id = s.id AND r.status = 'documented') AS documented,
           (SELECT b.status FROM submissions b WHERE b.series_id = s.id ORDER BY b.created DESC LIMIT 1) AS submission, (SELECT CASE WHEN p.status = 'published' AND p.publish_at > ? THEN 'scheduled' ELSE p.status END FROM publications p WHERE p.series_id = s.id) AS publication
-        FROM series s WHERE s.owner = ? ORDER BY s.updated DESC`, now, id),
-      all(env, 'SELECT b.id, b.series_id, s.title, b.status, b.track, b.created, b.updated FROM submissions b JOIN series s ON s.id = b.series_id WHERE s.owner = ? ORDER BY b.created DESC LIMIT 40', id)
+        , ${SHARED} AS shared FROM series s WHERE s.owner = ? ORDER BY s.updated DESC`, now, id),
+      all(env, 'SELECT b.id, b.series_id, s.title, b.status, b.track, b.created, b.updated FROM submissions b JOIN series s ON s.id = b.series_id WHERE s.owner = ? AND ' + SHARED + ' ORDER BY b.created DESC LIMIT 40', id)
     ]);
+    const shown = works.map(({ shared, ...w }) => shared || id === me.id ? w : { private: true, chapters: w.chapters, pages: w.pages, cover: !!w.cover, synopsis: w.synopsis, rating: !!w.rating, documented: w.documented, updated: w.updated });
     let formats = []; try { formats = JSON.parse(c.formats || '[]'); } catch { formats = String(c.formats).split(' ').filter(Boolean); }
     let links = []; try { links = JSON.parse(c.links || '[]'); } catch {}
-    return json({ creator: { ...person({ ...c, id, avatar: c.face }), pen_name: c.pen_name, bio: c.bio, links, languages: c.languages, formats, status: c.status, created: c.created, updated: c.updated, picture: c.avatar || null, banner: c.banner || null, shown: profileShown(c), pub: JSON.parse(c.pub || 'null') }, works, submissions: subs }, 200, { 'Cache-Control': 'private, no-store' });
+    return json({ creator: { ...person({ ...c, id, avatar: c.face }), pen_name: c.pen_name, bio: c.bio, links, languages: c.languages, formats, status: c.status, created: c.created, updated: c.updated, picture: c.avatar || null, banner: c.banner || null, shown: profileShown(c), pub: JSON.parse(c.pub || 'null') }, works: shown, submissions: subs }, 200, { 'Cache-Control': 'private, no-store' });
   }
   // ---- who's on the team ----
   if (p === '/staff/team' && M === 'GET') {
@@ -73,6 +75,7 @@ export async function team({ env, req, p, M, me, url, ctx, h, staff }) {
     const had = (u.roles || '').split(' ').filter(Boolean);
     if (had.includes('admin') || had.includes('lead')) return err(403, 'A lead\'s or admin\'s roles can\'t be changed here.');
     await run(env, 'UPDATE users SET roles = ? WHERE id = ?', want.join(' '), u.id);
+    if (!want.length) await leftTeam(env, u.id).run();
     if (want.length) await run(env, 'UPDATE team_ids SET roles = ? WHERE user_id = ? AND revoked_at IS NULL', want.join(' '), u.id);
     else { await run(env, 'UPDATE team_ids SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL', now, u.id); await run(env, 'DELETE FROM sessions WHERE user_id = ? AND via = \'team\'', u.id); }   // off the team: their Team ID stops too
     ctx.waitUntil(audit(env, me.id, 'studio.team.roles', u.id, { from: had, to: want }));

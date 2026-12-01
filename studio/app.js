@@ -2,16 +2,51 @@
 'use strict';
 (function () {
   const { el, icon, $, $$ } = K;
-  const NAV = [['overview', 'Overview', 'library'], ['dashboard', 'Dashboard', 'chart'], ['works', 'My works', 'book'], ['create', 'Forge', 'pencil'], ['submissions', 'Submit', 'send'], ['rights', 'Rights', 'lock'], ['originals', 'Originals', 'sparkle', 1], ['market', 'Market', 'folder', 1], ['events', 'Events', 'calendar', 1], ['earnings', 'Earnings', 'coin'], ['staff', 'Team', 'users'], ['profile', 'Profile', 'smile'], ['settings', 'Settings', 'settings']];
-  let turn = 0, last = '', view = null;
+  // the Creator Workspace's sections; the Team Workspace's come from the roles the server says they have (staff.js)
+  const NAV = [['overview', 'Overview', 'library'], ['dashboard', 'Dashboard', 'chart'], ['works', 'My works', 'book'], ['create', 'Forge', 'pencil'], ['submissions', 'Submit', 'send'], ['rights', 'Rights', 'lock'], ['originals', 'Originals', 'sparkle', 1], ['market', 'Market', 'folder', 1], ['events', 'Events', 'calendar', 1], ['earnings', 'Earnings', 'coin'], ['profile', 'Profile', 'smile'], ['settings', 'Settings', 'settings']];
+  let turn = 0, last = '', view = null, ws = null;
+
+  // ---------- the two workspaces (koru-api/src/workspace.js decides what's there; every page is checked again on the server) ----------
+  const WS = { team: ['Team Workspace', 'users', 'Team'], creator: ['Creator Workspace', 'pencil', 'Creator'] }, KEY = 'koru-studio-ws:' + ST.server;
+  const has = () => ST.me?.workspaces || { team: false, creator: true, start: 'creator' };
+  const home = w => w === 'team' ? 'staff/home' : has().team ? 'overview' : K.data.settings.studioStart || 'overview';
+  // which one an address belongs to; Settings is in both
+  const wsOf = a => a === 'staff' ? 'team' : a === 'settings' ? null : 'creator';
+  ST.workspace = () => ws;
+  function place(a) {
+    const h = has(), want = wsOf(a) || ws || h.start, next = h[want] ? want : h.team ? 'team' : 'creator', was = ws; ws = next;
+    document.documentElement.dataset.ws = ws;
+    const t = $('#tb-ws'); if (t) t.textContent = h.team ? '· ' + WS[ws][0].toUpperCase() : '';
+    store(h);
+    if (h.team && h.creator && ws !== h.start) { h.start = ws; ST.post('/workspace', { last: ws }).catch(() => {}); }   // where they were last
+    return was !== ws;
+  }
+  // offline, Studio can still open Forge, but not for someone who has their Creator Workspace switched off
+  const store = h => ST.store.set(KEY, h.team && !h.creator ? 'team' : null);
+  const switcher = () => {
+    const h = has(), box = $('.ws'); box.replaceChildren(); box.hidden = !h.team; if (!h.team) return;
+    if (!h.creator) { box.append(el('div.ws-one', icon('users'), el('span', { text: 'Team' }))); box.title = 'Team Workspace'; return; }
+    box.title = ''; box.append(el('div.ws-two', { role: 'group', 'aria-label': 'Workspace' }, ['team', 'creator'].map(w => el('button' + (w === ws ? '.on' : ''), { type: 'button', title: WS[w][0], 'aria-label': WS[w][0], 'aria-pressed': String(w === ws), dataset: { ws: w }, onclick: () => { if (w !== ws) location.hash = '#/' + home(w); } }, icon(WS[w][1]), el('span', { text: WS[w][2] })))));
+  };
+  // roles or workspaces can change while Studio is open: looked up again when you come back to it, and when the server refuses something
+  let looked = 0, looking = null;
+  ST.checkAccess = () => looking ||= (async () => {
+    if (!ST.token() || !ST.me) return; looked = Date.now(); const before = JSON.stringify([ST.me.staff, ST.me.workspaces]), token = ST.token();
+    let m; try { m = await ST.get('/me'); } catch { return; }
+    if (token !== ST.token() || !ST.me) return;
+    const a = m.workspaces, b = JSON.parse(before)[1]; if (a && b && a.team === b.team && a.creator === b.creator) a.start = b.start;
+    ST.me.staff = m.staff; ST.me.workspaces = a; if (JSON.stringify([m.staff, a]) === before) return;
+    const p = parts()[0], gone = wsOf(p) && !has()[wsOf(p)];
+    if (ST.dirty) { place(gone ? 'settings' : p); ST.paintNav(); return; }   // what's typed stays on screen; the server refuses what isn't allowed
+    if (gone) history.replaceState(null, '', '#/' + home(has().start)); ws = null; ST.render();
+  })().finally(() => { looking = null; });
+  window.addEventListener('focus', () => { if (Date.now() - looked > 15000) ST.checkAccess(); });
 
   // ---------- sidebar (the Reader's) ----------
-  const isStaff = () => { const s = ST.me?.staff; return !!s && (s.reviewer || s.rights || s.legal || s.publisher || s.lead); };
   ST.paintNav = () => {
-    const nav = $('.nav'), here = section();
-    $$('.nav-btn').forEach(b => b.remove());
-    for (const [id, label, ic, soon] of NAV) {
-      if (id === 'staff' && !isStaff()) continue;
+    const nav = $('.nav'), here = section(), h = has(), list = ws === 'team' ? [...ST.teamTabs().map(([k, label, ic, short]) => ['staff/' + k, short || label, ic]), ['settings', 'Settings', 'settings']] : NAV;
+    $$('.nav-btn').forEach(b => b.remove()); switcher(); $('.side-logo').href = '#/' + home(ws);
+    for (const [id, label, ic, soon] of list) {
       if (soon && K.data.settings.studioHideSoon) continue;
       nav.append(el('a.nav-btn' + (soon ? '.soon' : '') + (id === here ? '.on' : ''), { href: '#/' + id, dataset: { nav: id }, title: label + (soon ? ' (planned, not built yet)' : ''), ...(id === here ? { 'aria-current': 'page' } : {}) }, icon(ic), el('span', { text: label })));
     }
@@ -25,7 +60,7 @@
   K.movePill = movePill;
   if (ST.inApp) {   // the Windows app's own title bar
     document.documentElement.classList.add('desktop');
-    $('#tb-fox').append(K.fox());
+    $('#tb-fox').append(K.fox()); $('.titlebar').append(el('span', { id: 'tb-ws' }));
     if (ST.server.includes('//127.0.0.1')) $('.titlebar').append(el('span', { text: '· TEST ON THIS COMPUTER' }));
   }
   $('.side-logo').append(K.fox());
@@ -35,21 +70,22 @@
 
   const P = () => ST.pages;
   // ---------- pages ----------
-  const parts = () => (location.hash.replace(/^#\/?/, '') || K.data.settings.studioStart || 'overview').split('/').filter(Boolean).map(decodeURIComponent);
-  const section = () => { const a = parts()[0]; return a === 'contracts' ? 'rights' : a === 'insights' ? 'dashboard' : a; };
+  const parts = () => (location.hash.replace(/^#\/?/, '') || home(ws || has().start)).split('/').filter(Boolean).map(decodeURIComponent);
+  const section = () => { const [a, b] = parts(); return a === 'staff' ? 'staff/' + (b || 'home') : a === 'contracts' ? 'rights' : a === 'insights' ? 'dashboard' : a; };
   function page(path) {
-    const [a0, b, c] = path, a = a0 === 'insights' ? 'dashboard' : a0, P = ST.pages;
+    const [a0, b, c, d] = path, a = a0 === 'insights' ? 'dashboard' : a0, P = ST.pages;
+    if (a === 'staff') return b === 'works' && c && has().team ? P.work(c, d, true) : b === 'contracts' && c && has().team ? P.contract(c, true) : P.staff(b, c);
+    if (wsOf(a) === 'creator' && !has().creator) return P.creatorOff();
     if (a === 'works' && b === 'new') return P.newWork();
     if (a === 'works' && b) return P.work(b, c);
     if (a === 'contracts' && b) return P.contract(b);
-    if (a === 'staff') return P.staff(b, c);
     if (a === 'create') return P.forge(b);
     if (['originals', 'market', 'events'].includes(a)) return P.planned(a);
     return (P[['dashboard', 'works', 'submissions', 'rights', 'earnings', 'profile', 'settings'].includes(a) ? a : 'overview'])();
   }
   // a new view slides in and the old one leaves, like the Reader
   function show(...kids) {
-    const old = view; view = el('section.view.enter', { tabIndex: -1 }, el('div.inner', ...kids));
+    const old = view; view = el('section.view.enter', { tabIndex: -1 }, el('div.inner', ws && has().team && ST.me ? el('div.ws-tag', icon(WS[ws][1]), WS[ws][0]) : null, ...kids));
     const mine = view; mine.addEventListener('animationend', () => mine.classList.remove('enter'), { once: true });
     if (old) { old.classList.add('leave'); old.inert = true; setTimeout(() => old.remove(), 220); }
     $('#main').append(view);
@@ -61,13 +97,13 @@
     if (!ST.me) {
       show(el('p.muted', { role: 'status', text: 'Opening Koru Studio…' }));
       try { ST.me = await ST.get('/me'); }
-      catch (e) { if (mine !== turn || !ST.token()) return; if (!e.status && parts()[0] === 'create') { ST.paintNav(); $('.sidebar').hidden = false; const kids = await P().forge(parts()[1]); if (mine === turn) { const inner = show([kids].flat(4).filter(Boolean)); inner.dataset.hash = location.hash; last = location.hash; } return; } if (mine === turn && ST.token()) show(el('div.empty', K.fox(), el('h3', { text: 'Couldn\'t open Studio' }), el('p', { text: e.message }), el('button.btn', { type: 'button', onclick: ST.render }, icon('refresh'), 'Try again'))); return; }
+      catch (e) { if (mine !== turn || !ST.token()) return; if (!e.status && parts()[0] === 'create' && ST.store.get(KEY) !== 'team') { ST.paintNav(); $('.sidebar').hidden = false; const kids = await P().forge(parts()[1]); if (mine === turn) { const inner = show([kids].flat(4).filter(Boolean)); inner.dataset.hash = location.hash; last = location.hash; } return; } if (mine === turn && ST.token()) show(el('div.empty', K.fox(), el('h3', { text: 'Couldn\'t open Studio' }), el('p', { text: e.message }), el('button.btn', { type: 'button', onclick: ST.render }, icon('refresh'), 'Try again'))); return; }
       if (mine !== turn) return;
-      ST.look.sync(); ST.chat.sync(true);
+      looked = Date.now(); ws = null; place(parts()[0]); ST.look.sync(); if (has().creator) ST.chat.sync(true);
     }
     if (ST.me.user.named === false && !K.data.settings.studioNameLater) { $('.sidebar').hidden = true; return pickName(); }
     $('.sidebar').hidden = false;
-    ST.paintNav();
+    place(parts()[0]); ST.paintNav();
     const scroll = same ? view?.scrollTop : 0;
     let kids;
     try { kids = await page(parts()); }
@@ -95,7 +131,10 @@
     document.title = 'Koru Studio'; last = '';
   }
 
+  // a sign-in starts where that account starts, not on the page the last one was on
+  ST.enter = token => { ws = null; last = ''; history.replaceState(null, '', location.pathname + location.search); ST.setToken(token); };
   function signIn() {
+    ws = null; delete document.documentElement.dataset.ws; const t = $('#tb-ws'); if (t) t.textContent = '';
     const box = el('div'), start = el('button.btn.primary', { type: 'button' }, icon('users'), 'Sign in with GitHub'), google = el('button.btn', { type: 'button', hidden: true }, icon('users'), 'Sign in with Google');
     ST.api('/health').then(h => { google.hidden = !h.google; }, () => {});
     let turn = 0;
@@ -117,7 +156,7 @@
           try { p = await ST.api('/auth/poll', { method: 'POST', body: { device: s.device, label: ST.inApp ? 'Koru Studio for Windows' : 'Koru Studio' } }); lost = 0; status.textContent = `Waiting for ${site}…`; }
           catch (e) { if ((e.status && e.status < 500) || ++lost > 20) throw e; status.textContent = 'The connection dropped. Still trying…'; continue; }   // a hiccup doesn't end the sign-in
           if (p.wait) { if (p.interval) every = p.interval * 1000; continue; }
-          ST.setToken(p.token); return ST.render();
+          ST.enter(p.token); return ST.render();
         }
         if (box.isConnected) throw new Error('The code ran out. Try again.');
       } catch (e) { if (mine !== turn) return; box.replaceChildren(el('p.err', { role: 'alert', text: e.message })); start.disabled = google.disabled = false; }
@@ -133,7 +172,7 @@
     return el('div.team-in', el('div.tg-or', { text: 'or, for the Koru team' }), ST.form([ST.field('Team ID', i)], async () => {
       if (!i.value.trim()) throw new Error('paste your Team ID.');
       const p = await ST.api('/auth/team', { method: 'POST', body: { id: i.value, label: ST.inApp ? 'Koru Studio for Windows' : 'Koru Studio' } });
-      ST.dirty = false; ST.me = null; ST.setToken(p.token); ST.render(); return 'Signed in';
+      ST.dirty = false; ST.me = null; ST.enter(p.token); ST.render(); return 'Signed in';
     }, 'Sign in with Team ID'));
   }
 

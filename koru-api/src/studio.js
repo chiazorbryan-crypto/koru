@@ -3,6 +3,7 @@
 // Who can do what is decided here, never in the page:
 //  - anyone signed in can make a creator profile (18 or over; ages 15-17 wait for the guardian system)
 //  - a creator only ever sees and changes their own works, and contract drafts shared with them
+//  - a work that hasn't been submitted is its creator's alone: the team can't open it (teamView in workspace.js)
 //  - staff roles live in users.roles: reviewer (submissions), rights (rights records), legal (contract drafts),
 //    publisher (the catalogue), admin (all)
 // A Reader's library, history and chats are not reachable from any of these routes.
@@ -15,6 +16,7 @@ import { cleanup, isTest } from './cleanup.js';
 import { profileShown, setShown, unused, dropPics } from './profile.js';
 import { noRoom, used, creatorMax } from './limits.js';
 import { staffReports } from './reports.js';
+import { workspaces, setWorkspace, teamView, SHARED } from './workspace.js';
 import { ids, koruId, teamOf, onGitHub } from './ids.js';
 
 export const RIGHTS = ['ownership', 'publishing', 'distribution', 'hosting', 'display', 'offline', 'translation', 'commercial', 'adaptation', 'merchandise', 'promotion'];
@@ -68,10 +70,12 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
     if (c.status !== 'active') fail(403, 'Your creator profile is suspended.');
     return c;
   }
-  // a work this person may see: their own, or any for staff. 404 for everyone else, so ids can't be guessed at.
-  async function workFor(id, write = false) {
+  // a work this person may see: their own, or for the team one that was submitted or published. 404 for everyone else, so ids can't be guessed at.
+  // record: its title, details and rights are enough (a rights checker's or the contracts role's view of an unsubmitted work)
+  async function workFor(id, write = false, record = false) {
     const s = await one(env, 'SELECT * FROM series WHERE id = ?', id);
-    if (!s || (s.owner !== me.id && (write || !anyStaff))) fail(404, 'Not found');
+    if (!s) fail(404, 'Not found');
+    if (s.owner !== me.id) { const v = write ? null : await teamView(env, staff, id); if (v !== 'all' && !(record && v)) fail(404, 'Not found'); s.view = v; }
     if (write) await creator();
     return s;
   }
@@ -81,14 +85,15 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
   const rightsOf = async id => (await all(env, 'SELECT * FROM rights_records WHERE series_id = ? ORDER BY right_kind, created', id)).map(r => ({ ...r, state: r.status === 'documented' && expired(r) ? 'expired' : r.status }));
   const missingRights = rows => NEEDED.filter(k => !rows.some(r => r.right_kind === k && r.state === 'documented' && (!r.starts || r.starts <= now)) || rows.some(r => r.right_kind === k && r.state === 'disputed'));
   const parse = (t, d) => { try { return JSON.parse(t); } catch { return d; } };
-  const showSeries = ({ layout, ...s }) => ({ ...s, format: layout || s.format, reads: readsOf(layout || s.format, s.format), contributors: parse(s.contributors, []) });
+  const showSeries = ({ layout, view, ...s }) => ({ ...s, format: layout || s.format, reads: readsOf(layout || s.format, s.format), contributors: parse(s.contributors, []) });
 
   const showProfile = ({ pub, pub_id, asked, chat, ...c }) => ({ ...c, chat: parse(chat, null), formats: formatsOf(c.formats), links: parse(c.links, []), shown: profileShown({ ...c, pub, asked }), page: pub_id });
   // ---- who am I in Studio ----
   if (p === '/me' && M === 'GET') {
     const c = await profileOf(me.id);
-    const k = card(me); return json({ user: { ...person(me), named: !!me.nick }, card: { id: k.id, login: k.login, name: k.name, bio: k.bio, avatar: k.avatar, banner: k.banner }, profile: c ? showProfile(c) : null, staff, room: { used: await used(env, me.id), max: creatorMax(env) }, required: NEEDED, rights: RIGHTS, contractFields: staff.legal ? CONTRACT_FIELDS : undefined });
+    const k = card(me); return json({ user: { ...person(me), named: !!me.nick }, card: { id: k.id, login: k.login, name: k.name, bio: k.bio, avatar: k.avatar, banner: k.banner }, profile: c ? showProfile(c) : null, staff, workspaces: await workspaces(env, me, anyStaff), room: { used: await used(env, me.id), max: creatorMax(env) }, required: NEEDED, rights: RIGHTS, contractFields: staff.legal ? CONTRACT_FIELDS : undefined });
   }
+  if (p === '/workspace' && M === 'POST') return setWorkspace({ env, req, me, ctx, h, onTeam: anyStaff });
   // the profile picture and the banner (GIFs and other moving pictures too). Readers see them once the team has checked them
   if ((m = p.match(/^\/profile\/(avatar|banner)(\/remove)?$/)) && M === 'POST') {
     const what = m[1], c = await creator(); let id = null;
@@ -212,7 +217,8 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
   }
   if ((m = p.match(new RegExp(`^/series/${ID}$`)))) {
     if (M === 'GET') {
-      const s = await workFor(m[1]), rights = await rightsOf(s.id);
+      const s = await workFor(m[1], false, true), rights = await rightsOf(s.id);
+      if (s.view === 'record') return json({ series: showSeries(s), mine: false, record: true, rights, missingRights: missingRights(rights), chapters: [], files: [], submissions: [], publication: null });
       return json({
         series: showSeries(s), mine: s.owner === me.id, rights, missingRights: missingRights(rights),
         chapters: await all(env, 'SELECT c.*, (SELECT COUNT(*) FROM studio_files f WHERE f.chapter_id = c.id) AS pages FROM chapters c WHERE c.series_id = ? ORDER BY c.number', s.id),
@@ -375,17 +381,19 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
   }
 
   // ---- contract drafts shared with me ----
+  // mine=1: only what's shared with me, also for someone with the contracts role (their Creator Workspace)
+  const asParty = url.searchParams.get('mine') === '1', legal = staff.legal && !asParty;
   if (p === '/contracts' && M === 'GET') {
-    const rows = staff.legal ? await all(env, 'SELECT c.*, s.title AS series, COALESCE(u.nick, u.name, u.login) AS party_name FROM contracts c LEFT JOIN series s ON s.id = c.series_id LEFT JOIN users u ON u.id = c.party ORDER BY c.updated DESC LIMIT 200')
+    const rows = legal ? await all(env, 'SELECT c.*, s.title AS series, COALESCE(u.nick, u.name, u.login) AS party_name FROM contracts c LEFT JOIN series s ON s.id = c.series_id LEFT JOIN users u ON u.id = c.party ORDER BY c.updated DESC LIMIT 200')
       : await all(env, 'SELECT c.*, s.title AS series FROM contracts c LEFT JOIN series s ON s.id = c.series_id WHERE c.party = ? AND c.status = \'shared\' ORDER BY c.updated DESC', me.id);
     return json({ contracts: rows, notice: DRAFT_NOTICE });
   }
   if ((m = p.match(new RegExp(`^/contracts/${ID}$`))) && M === 'GET') {
     const c = await one(env, 'SELECT * FROM contracts WHERE id = ?', m[1]);
-    if (!c || !(staff.legal || (c.party === me.id && c.status === 'shared'))) return err(404, 'Not found');
+    if (!c || !(legal || (c.party === me.id && c.status === 'shared'))) return err(404, 'Not found');
     const versions = (await all(env, 'SELECT * FROM contract_versions WHERE contract_id = ? ORDER BY version DESC', c.id)).map(v => ({ ...v, fields: parse(v.fields, {}) }));
     // the other side sees the shared version, not the team's notes and earlier drafts
-    return json({ contract: c, notice: DRAFT_NOTICE, versions: staff.legal ? versions : versions.slice(0, 1).map(({ note, ...v }) => v) });
+    return json({ contract: c, notice: DRAFT_NOTICE, versions: legal ? versions : versions.slice(0, 1).map(({ note, ...v }) => v) });
   }
 
   // ---- staff ----
@@ -400,7 +408,7 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
   if (p === '/staff/submissions' && M === 'GET') {
     need('reviewer');
     const st = url.searchParams.get('status') || 'submitted';
-    return json({ submissions: await all(env, 'SELECT b.*, s.title, COALESCE(NULLIF(s.layout, \'\'), s.format) AS format, c.pen_name FROM submissions b JOIN series s ON s.id = b.series_id LEFT JOIN creator_profiles c ON c.user_id = s.owner WHERE b.status = ? ORDER BY b.updated LIMIT 100', st) });
+    return json({ submissions: await all(env, 'SELECT b.*, s.title, COALESCE(NULLIF(s.layout, \'\'), s.format) AS format, c.pen_name FROM submissions b JOIN series s ON s.id = b.series_id LEFT JOIN creator_profiles c ON c.user_id = s.owner WHERE b.status = ? AND ' + SHARED + ' ORDER BY b.updated LIMIT 100', st) });
   }
   if ((m = p.match(new RegExp(`^/staff/submissions/${ID}$`))) && M === 'POST') {
     need('reviewer');
@@ -490,7 +498,7 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
     if (!CONTRACT_FIELDS[b.kind]) return err(400, 'Pick the kind of agreement.');
     const title = str(b.title, 160); if (!title) return err(400, 'Type a title.');
     let party = null, series = null;
-    if (b.series_id) { series = await one(env, 'SELECT * FROM series WHERE id = ?', String(b.series_id)); if (!series) return err(400, 'No such work.'); }
+    if (b.series_id) { series = await one(env, 'SELECT * FROM series WHERE id = ?', String(b.series_id)); if (!series || (series.owner !== me.id && !(await teamView(env, staff, series.id)))) return err(400, 'No such work.'); }
     if (b.party_login) { party = await one(env, 'SELECT id FROM users WHERE login = ? COLLATE NOCASE', str(b.party_login, 40)); if (!party) return err(400, 'Nobody with that username has signed in to Koru.'); }
     const fields = contractFields(b.kind, b.fields || {});
     const id = rand(12);

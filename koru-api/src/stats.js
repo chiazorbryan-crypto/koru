@@ -74,12 +74,13 @@ export async function count(req, env) {
 }
 
 // owner: a creator's id, or null for every published work (the Koru team's view)
-export async function dashboard({ env, url, h, owner }) {
+// team: someone on the team looking at a creator's: published works only, so a draft's title never shows
+export async function dashboard({ env, url, h, owner, team = false }) {
   const days = [7, 28, 90, 365].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 28;
   const now = Date.now(), to = dayOf(now), from = dayOf(now - (days - 1) * DAY), before = dayOf(now - (2 * days - 1) * DAY);
-  const { all } = h, mine = owner == null ? 'SELECT series_id FROM publications' : 'SELECT id FROM series WHERE owner = ?', own = owner == null ? [] : [owner];
+  const { all } = h, mine = owner == null ? 'SELECT series_id FROM publications' : 'SELECT id FROM series WHERE owner = ?' + (team ? ' AND id IN (SELECT series_id FROM publications)' : ''), own = owner == null ? [] : [owner];
   const [works, chapters, daily, byChapter, prev, ever, likes, subs] = await Promise.all([
-    all(env, 'SELECT s.id, s.title, COALESCE(NULLIF(s.layout, \'\'), s.format) AS format, p.status AS pub, p.publish_at, p.data FROM series s LEFT JOIN publications p ON p.series_id = s.id WHERE ' + (owner == null ? 'p.series_id IS NOT NULL' : 's.owner = ?') + ' ORDER BY s.updated DESC LIMIT 500', ...own),
+    all(env, 'SELECT s.id, s.title, COALESCE(NULLIF(s.layout, \'\'), s.format) AS format, p.status AS pub, p.publish_at, p.data FROM series s LEFT JOIN publications p ON p.series_id = s.id WHERE ' + (owner == null ? 'p.series_id IS NOT NULL' : 's.owner = ?' + (team ? ' AND p.series_id IS NOT NULL' : '')) + ' ORDER BY s.updated DESC LIMIT 500', ...own),
     all(env, `SELECT id, series_id, number, title FROM chapters WHERE series_id IN (${mine})`, ...own),
     all(env, `SELECT day, series_id, SUM(views) AS views, SUM(done) AS done, SUM(readers) AS readers FROM stats_daily WHERE day >= ? AND day <= ? AND series_id IN (${mine}) GROUP BY day, series_id ORDER BY day`, from, to, ...own),
     all(env, `SELECT series_id, chapter_id, SUM(views) AS views, SUM(done) AS done FROM stats_daily WHERE day >= ? AND day <= ? AND chapter_id != '' AND series_id IN (${mine}) GROUP BY series_id, chapter_id`, from, to, ...own),

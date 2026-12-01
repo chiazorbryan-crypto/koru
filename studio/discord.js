@@ -8,6 +8,7 @@
   // what would be shown (tested): a work's title only if you turned titles on
   ST.discordShow = function (hash, title, set = S()) {
     const p = hash.replace(/^#\/?/, '').split('/'), work = p[0] === 'works' && p[1] && p[1] !== 'new';
+    if (p[0] === 'staff') return { details: 'Using Koru Studio', state: 'In Koru Studio', start: since, button: set.button !== false };   // nothing about the team's work
     return { details: work && set.titles === true && title ? title : 'Making a comic', state: work ? DOING[p[2] || 'details'] || 'In Koru Studio' : p[0] === 'works' && p[1] === 'new' ? 'Starting a new work' : 'In Koru Studio', start: since, button: set.button !== false };
   };
   const mine = () => !document.querySelector('.view:not(.leave) .staff-view');   // never someone else's work
