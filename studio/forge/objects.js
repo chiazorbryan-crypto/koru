@@ -46,7 +46,7 @@
   }
 
   // ---------- bubbles ----------
-  F.BUBBLES = [['oval', 'Speech'], ['round', 'Rounded box'], ['cloud', 'Thought'], ['burst', 'Shout'], ['whisper', 'Whisper'], ['wobble', 'Scared'], ['electric', 'Phone or robot'], ['caption', 'Caption box'], ['none', 'Text only']];
+  F.BUBBLES = [['oval', 'Speech'], ['round', 'Rounded box'], ['cloud', 'Thought'], ['burst', 'Shout'], ['whisper', 'Whisper'], ['wobble', 'Scared'], ['electric', 'Phone or robot'], ['spikes', 'Tense lines'], ['double', 'Double line'], ['caption', 'Caption box'], ['none', 'Text only']];
   const EDGE = 96;
   function outline(kind, w, h, seed = 1) {
     const p = new Path2D(), a = w / 2, b = h / 2, r = F.rng(seed * 101 + 3), TAU = Math.PI * 2;
@@ -56,7 +56,16 @@
     else if (kind === 'burst') { const n = F.clamp(Math.round((w + h) / 55), 12, 30); for (let i = 0; i < n * 2; i++) { const q = i / (n * 2) * TAU, k = i % 2 ? .8 - r() * .06 : 1 + r() * .22; p.lineTo(Math.cos(q) * a * k, Math.sin(q) * b * k); } p.closePath(); }
     else if (kind === 'wobble') { for (let i = 0; i <= EDGE; i++) { const q = i / EDGE * TAU, k = 1 + Math.sin(q * 17) * .025 + Math.sin(q * 7 + seed) * .02, [x, y] = sup(q); p.lineTo(x * k, y * k); } p.closePath(); }
     else if (kind === 'electric') { const n = 22; for (let i = 0; i < n * 2; i++) { const q = i / (n * 2) * TAU, [x, y] = sup(q, 3.4), k = i % 2 ? .91 : 1.04; p.lineTo(x * k, y * k); } p.closePath(); }
-    else { for (let i = 0; i <= EDGE; i++) p.lineTo(...sup(i / EDGE * TAU)); p.closePath(); }
+    else { const n = kind === 'spikes' ? 2 : 2.5; for (let i = 0; i <= EDGE; i++) p.lineTo(...sup(i / EDGE * TAU, n)); p.closePath(); }
+    return p;
+  }
+  // fine lines standing out all around the edge, like a held breath or a cold stare
+  function spikes(l) {
+    const r = F.rng((l.seed || 1) * 53 + 11), a = l.w / 2, b = l.h / 2, lw = Math.max(1, l.line ?? 5), per = Math.PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b))), n = F.clamp(Math.round(per / (lw * 1.25)), 60, 900), p = new Path2D(), reach = Math.min(a, b);
+    for (let i = 0; i < n; i++) {
+      const q = (i + (r() - .5) * .9) / n * Math.PI * 2, c = Math.cos(q), s = Math.sin(q), x = c * a, y = s * b, L = Math.hypot(b * c, a * s) || 1, nx = b * c / L, ny = a * s / L, out = reach * (r() < .16 ? .2 + r() * .24 : .04 + r() * .13), inn = reach * (.03 + r() * .1), w = lw * (.3 + r() * .42);
+      p.moveTo(x - nx * inn, y - ny * inn); p.lineTo(x - ny * w / 2, y + nx * w / 2); p.lineTo(x + nx * out, y + ny * out); p.lineTo(x + ny * w / 2, y - nx * w / 2); p.closePath();
+    }
     return p;
   }
   function tailPath(l, t) {   // t: { x, y, bend } in the bubble's own space
@@ -76,8 +85,12 @@
   function bubble(ctx, l, env, part) {
     ctx.save(); ctx.translate(l.x, l.y); if (l.rot) ctx.rotate(l.rot);
     const { body, tails } = F.bubbleShape(l), lw = l.line ?? 5;
-    if (body && part !== 'text') {
-      if (part !== 'fill' && lw > 0) { ctx.strokeStyle = l.color || '#111111'; ctx.lineWidth = lw * 2; ctx.lineJoin = l.kind === 'burst' || l.kind === 'electric' ? 'miter' : 'round'; ctx.miterLimit = 6; if (l.kind === 'whisper') ctx.setLineDash([lw * 3, lw * 2.6]); for (const t of tails) ctx.stroke(t); ctx.stroke(body); ctx.setLineDash([]); }
+    if (body && part !== 'text' && l.kind === 'spikes') {
+      if (part !== 'line' && l.bg) { ctx.fillStyle = l.bg; for (const t of tails) ctx.fill(t); ctx.fill(body); }
+      if (part !== 'fill' && lw > 0) { ctx.fillStyle = l.color || '#111111'; ctx.fill(spikes(l)); }
+    } else if (body && part !== 'text') {
+      if (part !== 'fill' && lw > 0 && l.kind === 'double') { for (const [c, w] of [[l.color || '#111111', 6], [l.bg || '#ffffff', 4], [l.color || '#111111', 2]]) { ctx.strokeStyle = c; ctx.lineWidth = lw * w; ctx.lineJoin = 'round'; for (const t of tails) ctx.stroke(t); ctx.stroke(body); } }
+      else if (part !== 'fill' && lw > 0) { ctx.strokeStyle = l.color || '#111111'; ctx.lineWidth = lw * 2; ctx.lineJoin = l.kind === 'burst' || l.kind === 'electric' ? 'miter' : 'round'; ctx.miterLimit = 6; if (l.kind === 'whisper') ctx.setLineDash([lw * 3, lw * 2.6]); for (const t of tails) ctx.stroke(t); ctx.stroke(body); ctx.setLineDash([]); }
       if (part !== 'line' && l.bg) { ctx.fillStyle = l.bg; for (const t of tails) ctx.fill(t); ctx.fill(body); }
     }
     if ((!part || part === 'text') && l.style.text && env.editing !== l.id) textLines(ctx, l.style, F.bubbleText(l), 0, 0, l.w * .84);
@@ -262,5 +275,5 @@
     return pts.map((_, i) => { const [a, b] = L[(i + n - 1) % n], [c, d] = L[i], x = (a[0] - b[0]) * (c[1] - d[1]) - (a[1] - b[1]) * (c[0] - d[0]); if (Math.abs(x) < 1e-6) return c; const t = ((a[0] - c[0]) * (c[1] - d[1]) - (a[1] - c[1]) * (c[0] - d[0])) / x; return [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])]; });
   };
   F.scrollPanels = (lay, page, y0) => lay.map(r => r.p ? F.panel(r.p.map(([x, y]) => [x * page.w, y0 + y])) : F.panel([[r[0] * page.w, y0 + r[1]], [(r[0] + r[2]) * page.w, y0 + r[1]], [(r[0] + r[2]) * page.w, y0 + r[1] + r[3]], [r[0] * page.w, y0 + r[1] + r[3]]]));
-  F.newBubble = (kind, x, y, page, text = '') => F.layer('bubble', { kind, x, y, w: page.w * (kind === 'caption' ? .36 : .28), h: page.w * (kind === 'caption' ? .1 : .17), rot: 0, seed: 1 + (Math.random() * 50 | 0), line: kind === 'none' ? 0 : Math.max(3, Math.round(page.w / 320)), bg: kind === 'caption' ? '#fff7d6' : '#ffffff', color: '#111111', tails: ['caption', 'none'].includes(kind) ? [] : [{ x: page.w * .06, y: page.w * .16, bend: .2 }], style: { text, font: 'Comic Sans MS', size: Math.round(page.w / 34), color: '#111111', align: 'center', upper: false, bold: kind === 'burst' } });
+  F.newBubble = (kind, x, y, page, text = '') => F.layer('bubble', { kind, x, y, w: page.w * (kind === 'caption' ? .36 : .28), h: page.w * (kind === 'caption' ? .1 : .17), rot: 0, seed: 1 + (Math.random() * 50 | 0), line: kind === 'none' ? 0 : Math.max(3, Math.round(page.w / 320)), bg: kind === 'caption' ? '#fff7d6' : '#ffffff', color: '#111111', tails: ['caption', 'none', 'spikes'].includes(kind) ? [] : [{ x: page.w * .06, y: page.w * .16, bend: .2 }], style: { text, font: 'Comic Sans MS', size: Math.round(page.w / 34), color: '#111111', align: 'center', upper: false, bold: kind === 'burst' } });
 })();

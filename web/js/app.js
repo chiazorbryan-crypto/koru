@@ -76,8 +76,8 @@
     if (r.name === 'read') { K.openReader(r.parts[0], r.parts[1], r.parts[2]); return; }
     K.closeReader?.(true);
     const render = K.views[r.name] || K.views.library;
-    const navId = r.name === 'series' ? (sessionStorage.getItem('koru-from') || 'library') : r.name === 'local' ? 'downloads' : r.name === 'wrapped' ? 'stats' : r.name;
-    if (r.name !== 'series') sessionStorage.setItem('koru-from', r.name === 'local' ? 'downloads' : K.views[r.name] ? r.name : 'library');
+    const navId = r.name === 'series' || r.name === 'creator' ? (sessionStorage.getItem('koru-from') || 'library') : r.name === 'local' ? 'downloads' : r.name === 'wrapped' ? 'stats' : r.name;
+    if (r.name !== 'series' && r.name !== 'creator') sessionStorage.setItem('koru-from', r.name === 'local' ? 'downloads' : K.views[r.name] ? r.name : 'library');
     $$('.nav-btn').forEach(b => b.classList.toggle('on', b.dataset.nav === navId));
     movePill();
 
@@ -255,7 +255,7 @@
       K.updateScreen.show('Updated to Koru ' + f.to); K.updateScreen.progress(100, 'All done. Your library and settings are just as you left them.');
       setTimeout(() => K.updateScreen.hide(), 2600);
     }).catch(() => {});
-    K.koruSource?.start();   // Koru's own catalogue, the first source
+    K.koruSource?.start(); K.fans?.start();   // Koru's own catalogue, the first source
     await K.customSources?.start();   // sources you added yourself, before anything asks them for series
     // 0.5.1: ambient light is far lighter now, so turn it back on where the old smooth guard switched it off
     const rs = K.data.settings.reader;

@@ -458,7 +458,7 @@
     const bar = el('div.row', { style: { marginBottom: '18px', gap: '12px' } },
       segmented([['latest', 'Latest', 'clock'], ['popular', 'Popular', 'sparkle'], ...(K.disc ? [['trending', 'Trending', 'chart']] : [])], sort, v => { sort = v; sessionStorage.setItem('koru-sort', v); load(true); }),
       K.disc?.doneChip?.(() => load(true)) || null);
-    root.append(K.disc?.recsRow?.() || '', srcRow, bar);   // More like this, Trending, Completed only: discover.js
+    root.append(K.fans?.row?.() || '', K.disc?.recsRow?.() || '', srcRow, bar);   // More like this, Trending, Completed only: discover.js
     const grid = el('div.grid'), more = el('div', { style: { height: '60px' } });
     root.append(grid, more);
     let page = 1, hasMore = true, busy = false, gen = 0, dry = 0, quiet = 0, said = false;   // quiet: pages in a row with nothing to show (Completed only); said: a card on this source had a status
@@ -584,6 +584,7 @@
       else { K.data.liked[key] = { provider, slug, title: s.title, cover: s.cover, at: Date.now() }; liked.classList.add('on'); K.toast('Added to Liked', 'ok'); }
       K.save('liked');
     };
+    if (!offline) K.fans?.like?.(liked, s, key);
     const avail = chapters.filter(c => !c.locked).length;
     const readN = K.readCount(provider, slug);
     const prog = el('div.sprog', el('div.bar', el('i', { style: { width: (avail ? Math.min(100, Math.round(readN / avail * 100)) : 0) + '%' } })),
@@ -601,7 +602,7 @@
         el('div.info',
           el('div.row', el('span.tag', { text: P(provider)?.name, style: { color: P(provider)?.hue } }), s.status ? el('span.tag', { text: s.status }) : null, offline ? el('span.tag', { text: 'Offline' }) : null),
           el('h1', { text: s.title }),
-          s.author ? el('div.muted', { text: s.author }) : null,
+          K.fans?.author?.(s) || (s.author ? el('div.muted', { text: s.author }) : null),
           el('div.tags', (s.tags || []).slice(0, 10).map(t => el('span.tag', { text: t }))),
           K.seriesBadges?.chip?.(s, key, chapters) || null,
           prog,

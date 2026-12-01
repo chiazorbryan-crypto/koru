@@ -8,15 +8,19 @@
 
   F.Editor = class {
     constructor(doc, host, cv, over) {
-      this.doc = doc; this.host = host; this.cv = cv; this.over = over; this.ox = over.getContext('2d'); this.view = new F.View(cv); this.subs = new Map();
+      this.doc = doc; this.subs = new Map(); this.offs = []; this.panes = []; this.main = { host, cv, over, ox: over.getContext('2d'), view: new F.View(cv) }; this.use(this.main);
       this.hist = new F.History(this); this.tool = 'brush'; this.color = F.prefs.color || '#111111'; this.color2 = F.prefs.color2 || '#ffffff'; this.recent = F.prefs.recent || ['#111111', '#ffffff', '#e0446d', '#2b6cff', '#ffd23e', '#39b36b'];
       this.bset = F.prefs.bset || {}; this.brushId = F.prefs.brush || 'gpen'; this.eraserId = F.prefs.eraser || 'eraser'; if (!F.brush(this.brushId)) this.brushId = 'gpen'; if (!F.brush(this.eraserId)) this.eraserId = 'eraser';
       this.opt = { fillTol: 40, fillGap: 8, fillGrow: 2, fillRef: 'all', wandTol: 40, gutter: Math.round(doc.w * .018), border: 6, bubble: 'oval', shape: 'rect', shapeFill: false, fx: 'focus', pose: 0, withArt: true, smooth: null, ...(F.prefs.opt || {}) };
       this.sel = null; this.live = null; this.float = null; this.symmetry = null; this.sym = null; this.ruler = null; this.editing = null; this.ptr = new Map(); this.pen = false; this.hover = null; this.closed = false;
       this.env = { missing: t => { if (!t.loading) F.store.load(t).then(() => this.redraw()); }, missingImage: id => F.store.image(id).then(() => this.redraw()), boxOf: l => { const f = F.find(this.page, l.id); return F.fxBox(l, this.page, f?.parent); } };
-      this.hist.reset(); this.input();
-      this.ro = new ResizeObserver(() => this.resize()); this.ro.observe(host); this.resize(); this.view.fit(this.page);
+      this.hist.reset(); this.ro = new ResizeObserver(() => this.resize()); this.hold(this.main); this.resize(); this.view.fit(this.page);
     }
+    // the page can be shown in more than one place. view, over, host and ox belong to the one the pointer is in
+    use(p) { if (this.pane === p) return; this.pane = p; this.host = p.host; this.cv = p.cv; this.over = p.over; this.ox = p.ox; this.view = p.view; this.hover = null; }
+    hold(p) { this.panes.push(p); this.ro.observe(p.host); this.input(p); }
+    addPane(host, cv, over) { const p = { host, cv, over, ox: over.getContext('2d'), view: new F.View(cv) }; this.hold(p); this.resize(); p.view.fit(this.page); return p; }
+    dropPane(p) { if (this.editing) this.emit('endtext'); if (this.pane === p) { if (this.stroke) { this.stroke.cancel(); this.stroke = null; } this.gesture = null; this.use(this.main); } this.ro.unobserve(p.host); this.panes = this.panes.filter(x => x !== p); for (const off of p.offs) off(); this.redraw(); }
     get page() { return this.doc.pages[this.doc.cur]; }
     get active() { return F.find(this.page, this.page.active)?.l || null; }
     brush(id = this.tool === 'eraser' ? this.eraserId : this.brushId) { return { ...F.brush(id), ...(this.bset[id] || {}) }; }
@@ -25,20 +29,28 @@
     on(ev, fn) { if (!this.subs.has(ev)) this.subs.set(ev, new Set()); this.subs.get(ev).add(fn); return () => this.subs.get(ev).delete(fn); }
     emit(ev, x) { for (const fn of this.subs.get(ev) || []) fn(x); for (const fn of this.subs.get('*') || []) fn(ev, x); }
     say(t, kind) { this.emit('say', { t, kind }); }
-    close() { this.closed = true; this.ro.disconnect(); for (const off of this.offs || []) off(); cancelAnimationFrame(this.raf); cancelAnimationFrame(this.raf2); clearInterval(this.ants); }
+    close() { this.closed = true; this.ro.disconnect(); for (const off of this.offs) off(); for (const p of this.panes) for (const off of p.offs) off(); cancelAnimationFrame(this.raf); cancelAnimationFrame(this.raf2); clearInterval(this.ants); }
 
     // ---------- screen ----------
-    resize() { const r = this.host.getBoundingClientRect(); if (r.width < 2) return; this.view.size(r.width, r.height); const o = this.over, d = this.view.dpr; o.width = this.view.W; o.height = this.view.H; o.style.width = r.width + 'px'; o.style.height = r.height + 'px'; this.ox.setTransform(d, 0, 0, d, 0, 0); this.redraw(); }
+    resize() { for (const p of this.panes) { const r = { width: p.host.clientWidth, height: p.host.clientHeight }; if (r.width < 2) continue; p.view.size(r.width, r.height); const o = p.over, d = p.view.dpr; o.width = p.view.W; o.height = p.view.H; o.style.width = r.width + 'px'; o.style.height = r.height + 'px'; p.ox.setTransform(d, 0, 0, d, 0, 0); } this.redraw(); }
     dirty(x, y, w, h) { if (this.full) return; const b = this.box; if (!b) this.box = { x, y, w, h }; else { const X = Math.min(b.x, x), Y = Math.min(b.y, y); this.box = { x: X, y: Y, w: Math.max(b.x + b.w, x + w) - X, h: Math.max(b.y + b.h, y + h) - Y }; } this.ask(); }
     redraw() { this.full = true; this.ask(); }
-    pan() { this.panned = true; this.ask(); clearTimeout(this.still); this.still = setTimeout(() => { if (!this.gesture && !this.closed) this.redraw(); }, 180); }   // only the place changed; drawn fresh once it stops
+    pan() { (this.panned ||= new Set()).add(this.view); this.ask(); clearTimeout(this.still); this.still = setTimeout(() => { if (!this.gesture && !this.closed) this.redraw(); }, 180); }   // only the place changed; drawn fresh once it stops
     ask() { if (!this.raf && !this.closed) this.raf = requestAnimationFrame(() => { this.raf = 0; this.frame(); }); }
     frame() {
       const wasFull = this.full, box = wasFull ? null : this.box; this.full = false; this.box = null; if (this.closed) return;
-      const t = performance.now(), env = { ...this.env, live: this.live, float: this.float, editing: this.editing, skip: this.solo ? l => this.solo(l) : null }, bg = this.host.dataset.bg || '#15162b', slide = this.panned; this.panned = false; if (slide && !wasFull && !box) this.view.scroll(this.page, env, bg); else this.view.draw(this.page, env, slide ? null : box, bg); this.ms = performance.now() - t;
-      this.paintOver(true);
+      const t = performance.now(), env = { ...this.env, live: this.live, float: this.float, editing: this.editing, skip: this.solo ? l => this.solo(l) : null }, bg = F.desk(this.root), slid = this.panned; this.panned = null;
+      for (const p of this.panes) { const slide = slid?.has(p.view); if (wasFull || box) p.view.draw(this.page, env, slide ? null : box, bg); else if (slide) p.view.scroll(this.page, env, bg); }
+      this.ms = performance.now() - t; this.paintOver(true);
     }
-    paintOver(now) { if (!now) { if (!this.raf2 && !this.closed) this.raf2 = requestAnimationFrame(() => { this.raf2 = 0; this.paintOver(true); }); return; } const x = this.ox; x.clearRect(0, 0, this.view.W, this.view.H); try { F.overlay(this, x); } catch (e) { console.error(e); } }
+    paintOver(now) {
+      if (!now) { if (!this.raf2 && !this.closed) this.raf2 = requestAnimationFrame(() => { this.raf2 = 0; this.paintOver(true); }); return; }
+      const { pane, gesture, hover } = this;
+      try { for (const p of this.panes) { const mine = p === pane, x = p.ox; x.clearRect(0, 0, p.view.W, p.view.H); this.use(p); this.gesture = mine ? gesture : null; this.hover = mine ? hover : null; F.overlay(this, x); if (p !== this.main) this.where(p, x); } } catch (e) { console.error(e); }
+      this.use(pane); this.gesture = gesture; this.hover = hover;
+    }
+    // in the other views: what the main one is showing
+    where(p, x) { const v = this.main.view, W = v.W / v.dpr, H = v.H / v.dpr, q = [[0, 0], [W, 0], [W, H], [0, H]].map(a => p.view.out(...v.in(...a))); x.save(); x.beginPath(); q.forEach((a, i) => i ? x.lineTo(...a) : x.moveTo(...a)); x.closePath(); x.lineWidth = 2.5; x.strokeStyle = 'rgba(0,0,0,.45)'; x.stroke(); x.lineWidth = 1; x.strokeStyle = '#ff9a3d'; x.stroke(); x.restore(); }
 
     // ---------- changes ----------
     // every change ends here: one undo step, and it's saved soon
@@ -219,15 +231,15 @@
       };
     }
     setTool(t) { if (this.float && t !== 'move') this.endFloat(true); if (this.editing) this.emit('endtext'); this.tool = t; if (t !== 'move' && t !== 'pose' && t !== 'bubble' && t !== 'text') this.picked = null; this.gesture = null; this.emit('tool'); this.paintOver(); this.cursor(); }
-    cursor() { const t = this.held || this.tool; this.over.style.cursor = { hand: 'grab', zoom: 'zoom-in', pick: 'crosshair', move: 'default', text: 'text', bubble: 'copy', pose: 'default', space: 'row-resize' }[t] || 'crosshair'; }
+    cursor() { const t = this.held || this.tool, c = { hand: 'grab', zoom: 'zoom-in', pick: 'crosshair', move: 'default', text: 'text', bubble: 'copy', pose: 'default', space: 'row-resize' }[t] || 'crosshair'; for (const p of this.panes) p.over.style.cursor = c; }
 
     // ---------- pointer and keys ----------
-    input() {
-      const o = this.over, offs = this.offs = [], on = (el, ev, fn, op) => { el.addEventListener(ev, fn, op); offs.push(() => el.removeEventListener(ev, fn, op)); };
+    input(pane) {
+      const o = pane.over, offs = pane.offs = [], on = (el, ev, fn, op) => { el.addEventListener(ev, fn, op); offs.push(() => el.removeEventListener(ev, fn, op)); }, mine = () => { if (!this.gesture && !this.ptr.size) this.use(pane); return this.pane === pane; };
       const at = e => { const r = o.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
       on(o, 'pointerdown', e => {
         if (this.editing) { this.emit('endtext'); }
-        const [X, Y] = at(e); o.focus({ preventScroll: true }); e.preventDefault();
+        if (!mine()) return; const [X, Y] = at(e); o.focus({ preventScroll: true }); e.preventDefault();
         if (e.pointerType === 'pen') this.pen = true;
         try { o.setPointerCapture(e.pointerId); } catch {}
         if (e.pointerType === 'touch') {
@@ -241,23 +253,23 @@
         this.down(t, X, Y, e);
       });
       on(o, 'pointermove', e => {
-        const [X, Y] = at(e); this.hover = { X, Y, touch: e.pointerType === 'touch' };
+        if (!mine()) return; const [X, Y] = at(e); this.hover = { X, Y, touch: e.pointerType === 'touch' };
         if (e.pointerType === 'touch' && this.ptr.has(e.pointerId)) { const p = this.ptr.get(e.pointerId); p.X = X; p.Y = Y; if (F.dist(p.X0, p.Y0, X, Y) > 14) this.tapMoved = true; if (this.ptr.size >= 2) { this.pinchMove(); return; } }
         if (!this.gesture) { this.paintOver(); return; }
         const ev = e.getCoalescedEvents?.(); this.move(X, Y, e, ev && ev.length ? ev : [e], at);
       });
       const up = e => {
-        const touch = this.ptr.delete(e.pointerId), [X, Y] = at(e);
+        if (this.pane !== pane) { this.ptr.delete(e.pointerId); return; } const touch = this.ptr.delete(e.pointerId), [X, Y] = at(e);
         if (touch && this.taps) { if (!this.ptr.size) { if (!this.tapMoved && performance.now() - this.tapAt < 320) { if (this.taps === 2) this.undo(-1); else if (this.taps === 3) this.undo(1); } this.taps = 0; this.tapAt = 0; this.pinch = null; } return; }
         if (this.gesture) this.up(X, Y, e);
       };
       on(o, 'pointerup', up);
       on(o, 'pointercancel', e => { this.ptr.delete(e.pointerId); if (!this.ptr.size) { this.taps = 0; this.tapAt = 0; } if (this.stroke) { this.stroke.cancel(); this.stroke = null; this.redraw(); } this.gesture = null; });
-      on(o, 'pointerleave', () => { this.hover = null; this.paintOver(); });
+      on(o, 'pointerleave', () => { if (this.pane !== pane) return; this.hover = null; if (!this.gesture && !this.ptr.size && !this.editing) this.use(this.main); this.paintOver(); });
       on(o, 'contextmenu', e => e.preventDefault());
-      on(o, 'dblclick', e => { const [X, Y] = at(e), [x, y] = this.view.in(X, Y), l = this.objAt(x, y); if (l && (l.type === 'bubble' || l.type === 'text') && !this.locked(l)) { this.picked = l.id; this.page.active = l.id; this.emit('layers'); this.emit('edittext', l); } });
+      on(o, 'dblclick', e => { if (!mine()) return; const [X, Y] = at(e), [x, y] = this.view.in(X, Y), l = this.objAt(x, y); if (l && (l.type === 'bubble' || l.type === 'text') && !this.locked(l)) { this.picked = l.id; this.page.active = l.id; this.emit('layers'); this.emit('edittext', l); } });
       on(o, 'wheel', e => {
-        e.preventDefault(); const [X, Y] = at(e), k = e.deltaMode === 1 ? 24 : 1;
+        e.preventDefault(); if (!mine()) return; const [X, Y] = at(e), k = e.deltaMode === 1 ? 24 : 1;
         if (e.ctrlKey || e.metaKey) this.view.zoomAt(X, Y, this.view.s * Math.exp(-e.deltaY * k * (Math.abs(e.deltaY) < 30 && !e.deltaMode ? .01 : .0016)));
         else if (e.shiftKey) this.view.pan(-(e.deltaY || e.deltaX) * k, 0); else this.view.pan(-e.deltaX * k, -e.deltaY * k);
         this.view.keep(this.page); this.emit('view'); e.ctrlKey || e.metaKey ? this.redraw() : this.pan();
@@ -273,5 +285,7 @@
     move(X, Y, e, list, at) { const g = this.gesture; if (g.kind === 'pan') { this.view.pan(X - g.X, Y - g.Y); g.X = X; g.Y = Y; this.view.keep(this.page); this.emit('view'); this.pan(); return; } const [x, y] = this.view.in(X, Y); g.dx = x - g.x; g.dy = y - g.y; g.X1 = g.X; g.Y1 = g.Y; g.X = X; g.Y = Y; g.x = x; g.y = y; g.tool.move?.(this, g, e, list, at); this.paintOver(); }
     up(X, Y, e) { const g = this.gesture; this.gesture = null; if (g.kind === 'pan') return; try { g.tool.up?.(this, g, e); } catch (err) { console.error(err); this.say('That didn\'t work: ' + err.message, 'error'); } this.paintOver(); }
   };
+  // around the page: the person's own choice, or the interface's grey
+  F.desk = root => F.prefs.desk && F.prefs.desk !== '#15162b' ? F.prefs.desk : root?.dataset.look === 'light' ? '#8e8e90' : '#2a2a2b';
   F.drawFloat = (x, f) => { x.save(); x.translate(f.x, f.y); x.rotate(f.rot); x.scale(f.sx, f.sy); x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(f.img, -f.w / 2, -f.h / 2); x.restore(); };
 })();

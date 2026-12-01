@@ -59,7 +59,7 @@ Worker ──(membership, role or name changes)──► Conversation.setMembers
 - **Roles:** `users.roles` (space-separated) gets values such as `creator`, `editor`, `admin`. Checks are the same `isAdmin`-style helpers.
 - **Routes:** Studio adds its own `/v1/studio/...` routes to the same Worker, or a second Worker bound to the same D1, R2 and Vault. New D1 tables (creators, series, episodes, submissions, reviews, contracts) arrive as new migration files (`0002_...sql`). Existing tables don't change.
 - **Files:** Studio uploads use their own R2 prefix (e.g. `studio/…`) with their own size and type rules.
-- **Messaging:** creators and readers can DM through the same `/v1/dms` and Conversation objects.
+- **Messaging:** people who are friends can DM (`src/friends.js`, table `friends`, `/v1/people`, `/v1/friends/...`); each pair has one Conversation of kind `dm`. It closes (read only, no presence) when they stop being friends or one blocks the other. Crews are for groups; being in one doesn't make people friends, except crews moved from the old server (migration 0008 and `/v1/admin/import/friends`).
 - **Money and admin** go in separate, staff-only route groups, never in the public app.
 
 ## Koru Studio, first part (test server only)
@@ -112,4 +112,6 @@ member list for each one made Cloudflare cut connections in a crew of 200.
 - **Reader**: a Team ID signs in to this server (with chat tickets); everybody else stays on the old one. That's not the production move: it's opt-in and only for the team.
 - **Own works**: a lead may review, check the rights of and publish their own work (the owner's choice). Others can't. It's in the audit log as `studio.own.*`.
 - **Koru source in the released Reader** (Koru 1.7.0, Android, 1 December): the public app reads `/v1/catalogue` from this test server. Test works must be paused before readers see them.
+- **Creator pages, likes, subscribers** (`src/fans.js`, `src/profile.js`, migration 0009): `GET /v1/catalogue/creators/<public id>`, `POST /v1/catalogue/like|subscribe|mine` with a random code kept on one device (only a hash of it is stored, no account, no address). One network can add 8 a day to one target, 80 in all. Series from other sources are liked under a hash of their name. A creator's bio, links and picture are shown only as the team last checked them (`/studio/profile/show`, `/staff/creators/:id/profile`).
+- **Deleting for good** (`src/cleanup.js`): leads only; test accounts and the lead's own works, never something readers can see (`/staff/works/:id/delete`, `/staff/creators/:id/delete`, `/staff/test/clear`).
 - Tests: `test/ids.mjs` (45). Running it with `--remote` locks this network out of Team ID sign-in for the rest of the hour (`DELETE FROM team_tries` on the test database clears it).

@@ -8,6 +8,7 @@ A Windows app for making and submitting comics. It uses the Reader's styles and 
 | Build the app and installer | `npm run dist` (in this folder), result in `dist/` |
 | Test the pages in a headless browser | `node test/ui.mjs` |
 | Test the pages inside the Windows app, off-screen | `node test/ui.mjs --app` |
+| Test the Reader with creator pages and likes | `node test/reader.mjs` |
 | Test Forge (add `--full` for 500 pages) | `node test/forge.mjs` |
 | Open in a browser while developing | `node serve.mjs` |
 
@@ -17,4 +18,4 @@ A Windows app for making and submitting comics. It uses the Reader's styles and 
 - **Formats:** eight named ones (`formats.js`) and your own (`own:Name` on the server). Each is read as pages or as a scroll.
 - **Dashboard:** counted by `../koru-api/src/stats.js`. Totals only.
 - **Discord:** `../electron/discord.js` for both apps. Each has its own application id on discord.com/developers (`DISCORD_ID`).
-- **Forge** (`forge/`): `core.js` (pages, layers, tiles, drawing, undo), `brush.js` (brushes, fill), `objects.js` (bubbles, text, effects, figures, panels), `store.js` (saving on this computer: IndexedDB `koru-forge`, backups, ZIP), `editor.js` and `tools.js`, `ui.js`, `home.js` (list, import, export, send to a chapter), `lab.js` (Test Lab, `#/create/lab`). Projects stay on this computer; nothing is uploaded until Send. Tests: `node test/forge.mjs [--app] [--full]`.
+- **Forge** (`forge/`): `core.js` (pages, layers, tiles, drawing, undo), `brush.js` (brushes, fill), `objects.js` (bubbles, text, effects, figures, panels), `store.js` (saving on this computer: IndexedDB `koru-forge`, backups, ZIP), `editor.js` and `tools.js`, `ui.js`, `home.js` (list, import, export, send to a chapter), `lab.js` (Test Lab, `#/create/lab`). Projects stay on this computer; nothing is uploaded until Send. Tests: `node test/forge.mjs [--app] [--full]`. The workspace is `workspace.js` (menu bar, commands, keyboard, two views), `docks.js` (the panels) and `ui.js` (small parts, tool settings); neutral grey on purpose.

@@ -103,4 +103,6 @@ for (const [uid, files] of Object.entries(vaultFiles)) {
 }
 const summary = { users: users.length, crews: hub.crews.length, members: hub.members.length, messages: msgCount, media: `${mediaOk}/${media.length}`, vaults: Object.keys(vaultFiles).length, problems };
 console.log(JSON.stringify(summary, null, 2));
+// only once everything above was verified: the people of each crew become friends, and a crew of two becomes their direct chat
+if (!problems.length) console.log('friends:', JSON.stringify(await call('/v1/admin/import/friends', { method: 'POST', body: { crews: hub.crews.map(c => c.id) } })));
 process.exit(problems.length ? 1 : 0);

@@ -271,3 +271,40 @@ html.lite .tg-compose, html.lite div.tg-side { backdrop-filter: none; }
 .tg-stabs button:hover { background: rgba(255,255,255,.12); }
 .tg-stabs button.on { background: var(--accent, #5865f2); color: #fff; }
 .tg-giphy { text-align: right; font-size: .7em; flex: none; }
+
+/* ---------- friends and direct chats (friends.js) ---------- */
+.tg-dm { display: flex; gap: 14px; height: calc(100vh - var(--titlebar, 0px) - 30px); min-height: 380px; }
+.view:has(.tg-dm) { padding-top: 14px; padding-bottom: 14px; overflow: hidden; }
+.tg-friends { width: 270px; flex: none; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid rgba(255,255,255,.07); padding-right: 12px; }
+.tg-fhead { display: flex; align-items: center; gap: 8px; padding-bottom: 10px; }
+.tg-fhead .sp, .tg-pane .tg-top .sp { flex: 1; }
+.tg-fhead h1 { margin: 0; font-size: 1.5em; }
+.tg-fsearch { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 12px; border-radius: 10px; background: rgba(0,0,0,.25); color: var(--muted); border: 1px solid rgba(255,255,255,.08); }
+.tg-fsearch:focus-within { border-color: var(--accent-solid); }
+.tg-fsearch .ic { width: 16px; height: 16px; flex: none; }
+.tg-fsearch input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--text); font: inherit; }
+.tg-flist { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 0; display: flex; flex-direction: column; gap: 2px; }
+.tg-frow { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px; border-radius: 10px; cursor: pointer; }
+.tg-frow:hover, .tg-frow:focus-visible { background: rgba(255,255,255,.06); outline: 0; }
+.tg-frow.cur { background: rgba(255,255,255,.1); }
+.tg-frow.new .tg-mtext b, .tg-frow.new .tg-mtext small { color: var(--text); font-weight: 700; }
+.tg-fbtns { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; padding-left: 42px; }
+.tg-newdot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent-solid); flex: none; }
+.tg-fnote { padding: 8px; display: block; }
+.tg-factions { margin-top: 10px; flex-wrap: wrap; }
+.tg-pane { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 0; }
+.tg-pane > .tg-chat { flex: 1; height: auto; min-height: 0; }
+.tg-pane > .tg-chat.dm .tg-dmname { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; text-align: left; }
+.tg-dmname small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 40vw; }
+.tg-shut { padding: 12px 14px; border-radius: 12px; background: rgba(255,255,255,.05); color: var(--muted); text-align: center; }
+.tg-back { display: none; }
+.tg-editbox.tg-small { width: min(420px, calc(100vw - 32px)); max-height: 80vh; display: flex; flex-direction: column; }
+@media (max-width: 760px) {
+  .tg-dm { height: calc(100dvh - 120px); }
+  .tg-friends { width: 100%; border: 0; padding: 0; }
+  .tg-dm:not(.open) .tg-pane, .tg-dm.open .tg-friends { display: none; }
+  .tg-back { display: inline-grid; }
+  .tg-frow { min-height: 52px; }
+  .tg-fbtns .btn { min-height: 40px; }
+}
+.tg-again { margin: 0 0 12px; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--accent-solid) 18%, transparent); }

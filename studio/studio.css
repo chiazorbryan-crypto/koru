@@ -159,3 +159,6 @@ dl.kv dt { color: var(--muted); } dl.kv dd { margin: 0; white-space: pre-wrap; o
 .mono { font-family: ui-monospace, Consolas, monospace; letter-spacing: .06em; user-select: text; } .idline { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 14px; margin-bottom: 14px; border-radius: 12px; border: var(--edge-w) solid var(--edge); background: var(--glass); } .idline b { display: block; font-size: 1.15em; margin: 2px 0; } .idline small { display: block; }
 .idnew { margin-top: 14px; padding: 18px; text-align: center; border-radius: 14px; border: 1px solid var(--accent-solid); } .idnew .code { font-size: 1.5em; overflow-wrap: anywhere; }
 .team-in { margin-top: 22px; text-align: left; } .team-in .tg-or { text-align: center; margin: 0 0 12px; opacity: .7; } .team-in .row { justify-content: center; }
+
+.avatar.big { display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; overflow: hidden; font-size: 1.8em; font-weight: 700; background: var(--glass); border: 1px solid var(--edge); flex: none; } .avatar.big img { width: 100%; height: 100%; object-fit: cover; }
+.inner > .panel.s8 + .panel.s8 { margin-top: 18px; }

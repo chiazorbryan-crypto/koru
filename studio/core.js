@@ -44,9 +44,9 @@ ST.upload = async function (path, file, onProgress = () => {}) {
 };
 // private pictures need the sign-in, so they're fetched and shown from memory
 const pics = new Map();
-ST.img = function (id, alt = '') {
+ST.img = function (id, alt = '', from = 'files') {
   const box = ST.el('img', { alt });
-  const got = pics.has(id) ? Promise.resolve(pics.get(id)) : fetch(ST.server + '/v1/studio/files/' + id, { headers: { Authorization: 'Bearer ' + ST.token() } }).then(r => r.ok ? r.blob() : Promise.reject(new Error('no'))).then(b => { const u = URL.createObjectURL(b); pics.set(id, u); return u; });
+  const got = pics.has(id) ? Promise.resolve(pics.get(id)) : fetch(ST.server + '/v1/studio/' + from + '/' + id, { headers: { Authorization: 'Bearer ' + ST.token() } }).then(r => r.ok ? r.blob() : Promise.reject(new Error('no'))).then(b => { const u = URL.createObjectURL(b); pics.set(id, u); return u; });
   got.then(u => { box.src = u; }, () => { box.replaceWith('Couldn\'t load'); });
   return box;
 };

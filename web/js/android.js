@@ -47,7 +47,8 @@
     const rset = document.querySelector('.reader .rset');
     if (rset) { rset.remove(); return true; }
     if (K.androidUI?.closeSheet()) return true;   // the More sheet (below)
-    if (document.querySelector('.menu:not(.out), .lx-sheetwrap:not(.out), .lx-pop:not(.out), .reader')) { esc(); return true; }
+    if (document.querySelector('.menu:not(.out), .lx-sheetwrap:not(.out), .lx-pop:not(.out), .reader, .tg-prof, .tg-editp, .tg-light, .tg-emoji, .tg-stick')) { esc(); return true; }
+    if (/^#\/chat/.test(location.hash) && K.together?.closeTop?.()) return true;
     if (K.androidUI?.backInPage()) return true;   // chapter selection, a Settings page
     if (K.androidUI?.backToLibrary()) return true;
     const route = location.hash.slice(1) || '/library';
@@ -438,8 +439,11 @@
     refreshT = 0;
     document.body.classList.toggle('an-selbar', !!main.querySelector('.selbar'));   // (a class instead of html:has(): that one restyled the whole app on every change)
     const v = curView(), r = routeName();
-    const deep = !isTop(r) || setPage;
-    html.classList.toggle('an-nonav', r !== 'read' && !isTop(r));
+    // Chat has the whole screen: no bottom bar, and its back button goes to Library. Once there's a chat or the friends list, its own header takes the top bar's place too
+    const chat = r === 'chat', full = chat && !!v?.querySelector('.tg-dm, .tg-chat');
+    const deep = !isTop(r) || setPage || chat;
+    html.classList.toggle('an-nonav', r !== 'read' && (!isTop(r) || chat));
+    html.classList.toggle('an-chat', full);
     backBtn.hidden = !deep;
     shareBtn.hidden = r !== 'series' || !(N.shareText || navigator.share);
     if (!v) return;
@@ -485,6 +489,7 @@
   function goBack() {
     buzz('tick');
     if (backInPage()) return;
+    if (routeName() === 'chat' && K.androidUI.backToLibrary()) return;
     K.back();
   }
 
@@ -535,6 +540,7 @@
     else { trail.push(location.hash); if (trail.length > 40) trail.shift(); if (!(isTop(now) && isTop(was))) dir = isTop(now) ? 'back' : 'fwd'; }
     html.dataset.anNav = dir;
     sheet?.close();
+    if (now !== 'chat') html.classList.remove('an-chat');
     refresh();
   });
 
@@ -697,6 +703,7 @@
     backToLibrary() {
       const r = routeName();
       if (r === 'library' || !isTop(r)) return false;
+      if (r === 'chat' && /^#\/chat\/./.test(location.hash) && document.querySelector('.tg-back')?.offsetParent) { K.go('/chat', true); return true; }   // from a friend's chat: the list first
       K.go('/library');
       return true;
     },

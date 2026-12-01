@@ -5,6 +5,7 @@ import { app, BrowserWindow, Menu, dialog, nativeTheme, protocol, session, shell
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createIcon } from './icon.js';
 
 const STUDIO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const READER = [path.join(STUDIO, 'web'), path.join(STUDIO, '..', 'web')].find(d => fs.existsSync(d));   // packed next to Studio, or in the repo
@@ -35,11 +36,13 @@ if (first) app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_w, p, cb) => cb(p === 'clipboard-sanitized-write'));   // copying a code, nothing else: no camera, microphone, location or notifications
   session.defaultSession.setPermissionCheckHandler((_w, p) => p === 'clipboard-sanitized-write');
 
+  const setIcon = createIcon({ win: () => win, aumid: 'app.koru.studio', shortcuts: process.platform === 'win32' && app.isPackaged && !HIDDEN && !api });   // only the installed app touches your shortcuts
   protocol.handle('korustudio', request => {
     const url = new URL(request.url), no = () => new Response('Not found', { status: 404 });
     let p; try { p = decodeURIComponent(url.pathname); } catch { return no(); }
     if (url.host !== 'app') return no();
     if (p === '/k/discord') return discord(request);
+    if (p === '/k/window-icon' && request.method === 'POST') return request.text().then(t => { let ok = false; try { ok = t.length < 3.1e6 && setIcon(JSON.parse(t).png); } catch {} return new Response(JSON.stringify({ ok }), { status: ok ? 200 : 400, headers: { 'Content-Type': 'application/json' } }); });
     if (request.method !== 'GET') return no();
     const [root, rel] = p.startsWith('/reader/') ? [READER, p.slice(8)] : [STUDIO, p.slice(1) || 'index.html'];
     const full = path.resolve(root, rel), type = MIME[path.extname(full)], inside = path.relative(root, full);
