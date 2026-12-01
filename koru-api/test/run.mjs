@@ -322,7 +322,7 @@ let dev = null, log = '';
 if (!REMOTE) {
   gh.listen(GH_PORT);
   dev = spawn(process.execPath, [path.join(ROOT, 'node_modules/wrangler/bin/wrangler.js'), 'dev', '--local', '--port', String(API_PORT), '--ip', '127.0.0.1',
-    '--var', `GH_WEB:http://127.0.0.1:${GH_PORT}`, '--var', `GH_API:http://127.0.0.1:${GH_PORT}`, '--var', 'MAX_MEMBERS:600', '--var', 'ENVIRONMENT:dev', '--var', `TEST_LOGIN_KEY:${TEST_KEY}`, '--show-interactive-dev-session=false'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+    '--var', `GH_WEB:http://127.0.0.1:${GH_PORT}`, '--var', `GH_API:http://127.0.0.1:${GH_PORT}`, '--var', 'MAX_MEMBERS:600', '--var', 'ENVIRONMENT:dev', '--var', `TEST_LOGIN_KEY:${TEST_KEY}`, '--var', 'TICKET_SECRET:local-ticket-secret-0123456789abcdef', '--show-interactive-dev-session=false'], { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
   dev.stdout.on('data', d => log += d); dev.stderr.on('data', d => log += d);
   let up = false;
   for (let i = 0; i < 120 && !up; i++) { await sleep(500); up = await fetch(API + '/health').then(r => r.ok, () => false); }
