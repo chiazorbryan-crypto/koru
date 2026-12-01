@@ -59,7 +59,7 @@ Worker ──(membership, role or name changes)──► Conversation.setMembers
 - **Roles:** `users.roles` (space-separated) gets values such as `creator`, `editor`, `admin`. Checks are the same `isAdmin`-style helpers.
 - **Routes:** Studio adds its own `/v1/studio/...` routes to the same Worker, or a second Worker bound to the same D1, R2 and Vault. New D1 tables (creators, series, episodes, submissions, reviews, contracts) arrive as new migration files (`0002_...sql`). Existing tables don't change.
 - **Files:** Studio uploads use their own R2 prefix (e.g. `studio/…`) with their own size and type rules.
-- **Messaging:** creators and readers can DM through the same `/v1/dms` and Conversation objects.
+- **Messaging:** people who are friends can DM (`src/friends.js`, table `friends`, `/v1/people`, `/v1/friends/...`); each pair has one Conversation of kind `dm`. It closes (read only, no presence) when they stop being friends or one blocks the other. Crews are for groups; being in one doesn't make people friends, except crews moved from the old server (migration 0008 and `/v1/admin/import/friends`).
 - **Money and admin** go in separate, staff-only route groups, never in the public app.
 
 ## Koru Studio, first part (test server only)
