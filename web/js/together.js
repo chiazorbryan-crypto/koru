@@ -680,8 +680,10 @@
     menu.style.top = Math.max(8, Math.min(y, innerHeight - h - 8)) + 'px';
     if (!menu._auto) {
       menu._auto = true;
-      const out = e => { if (!menu.contains(e.target)) { menu.remove(); document.removeEventListener('pointerdown', out, true); } };
-      setTimeout(() => document.addEventListener('pointerdown', out, true), 0);
+      const off = () => { menu.remove(); document.removeEventListener('pointerdown', out, true); document.removeEventListener('keydown', esc, true); };
+      const out = e => { if (!menu.contains(e.target)) off(); };
+      const esc = e => { if (!menu.isConnected) off(); else if (e.key === 'Escape') { e.stopPropagation(); off(); } };   // (the phone's back button sends this too)
+      setTimeout(() => { document.addEventListener('pointerdown', out, true); document.addEventListener('keydown', esc, true); }, 0);
     }
   }
 
@@ -1279,5 +1281,13 @@
   // friend requests show up sooner while you're looking at Chat
   setInterval(() => { if (dms() && !document.hidden && Date.now() - lastRefresh > 18000 && (location.hash.slice(1) || '').startsWith('/chat')) { lastRefresh = Date.now(); refresh().catch(() => {}); } }, 20000);
 
+  // the phone's back button: what's open on top of the chat goes first
+  T.closeTop = () => {
+    const s = document.querySelector('.tg-chat.searching'); if (s) { s.classList.remove('searching'); return true; }
+    const p = document.querySelector('.tg-side.show'); if (p?.offsetParent) { p.replaceChildren(); p.classList.remove('show'); return true; }
+    if (T.editing) { cancelEdit(); return true; }
+    if (T.replyTo) { T.replyTo = null; paintCompose(); return true; }
+    return false;
+  };
   Object.assign(T, { dms, unread, chatOpen, face, card, placeMenu, showProfile, route, takeFriends, meId, PRESENCE, preview, profileChanged: id => profCache.delete(id) });
 })();

@@ -47,7 +47,8 @@
     const rset = document.querySelector('.reader .rset');
     if (rset) { rset.remove(); return true; }
     if (K.androidUI?.closeSheet()) return true;   // the More sheet (below)
-    if (document.querySelector('.menu:not(.out), .lx-sheetwrap:not(.out), .lx-pop:not(.out), .reader')) { esc(); return true; }
+    if (document.querySelector('.menu:not(.out), .lx-sheetwrap:not(.out), .lx-pop:not(.out), .reader, .tg-prof, .tg-editp, .tg-light, .tg-emoji, .tg-stick')) { esc(); return true; }
+    if (/^#\/chat/.test(location.hash) && K.together?.closeTop?.()) return true;
     if (K.androidUI?.backInPage()) return true;   // chapter selection, a Settings page
     if (K.androidUI?.backToLibrary()) return true;
     const route = location.hash.slice(1) || '/library';
