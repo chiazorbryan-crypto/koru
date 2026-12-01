@@ -98,3 +98,16 @@ member list for each one made Cloudflare cut connections in a crew of 200.
 - **Linked account:** `GET /v1/studio/account` says which devices save to the account and which kinds of things, never their contents.
 - **Pages:** `/v1/studio/series/<id>/files/<id>/remove|move` and `/chapters/<id>/clear`. A page that was in an accepted submission is kept, so readers keep the approved version.
 - Tests: `node test/stats.mjs`, `test/studio.mjs`, `test/publish.mjs`.
+
+## Added 1 December 2026 (test server only)
+
+- **Counting readers** (`src/stats.js`): the Reader sends a random code that changes every day, never an account. Only daily totals are kept.
+- **Koru team pages** (`src/team.js`, `/v1/studio/staff/...`): overview, creators and their progress, dashboards, members. Never anyone's library, history or chats.
+- **Team ID sign-in** (`src/ids.js`, migration 0006), for the Koru team only:
+  - `POST /v1/auth/team` signs in with a Team ID alone. First use makes the account (numbers from 900,000,000,000 up, username `koru_xxxxxxxx`); later uses open the same one, in Reader and Studio.
+  - `POST /v1/studio/team/join` adds a Team ID to an account that's already signed in; `POST /v1/studio/team/change` swaps your own.
+  - A lead makes, replaces and takes back IDs (`/v1/studio/staff/team/ids`). Taking one back ends the sessions made with it (`sessions.via = 'team'`) and the roles; the account's data stays for if it's given back. IDs can't hold `lead` or `admin`, and a lead can't make a way in to a GitHub account or to another lead's.
+  - Only a hash is kept. 78 random bits, 7 days to first use, 20 wrong tries per network per hour.
+  - A lead has seen the IDs they make, and can replace a member's, so they could sign in as that member. The member can change theirs; replacing signs the member out, notifies them and is in the audit log.
+- **Reader**: a Team ID signs in to this server (with chat tickets); everybody else stays on the old one. That's not the production move: it's opt-in and only for the team.
+- Tests: `test/ids.mjs` (45). Running it with `--remote` locks this network out of Team ID sign-in for the rest of the hour (`DELETE FROM team_tries` on the test database clears it).

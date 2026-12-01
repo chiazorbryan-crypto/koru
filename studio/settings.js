@@ -4,7 +4,7 @@
   const { el, icon } = K, { toggle, select, panel, organize } = K.setUI;
   const SECTIONS = [
     { id: 'look', name: 'Appearance', ic: 'palette', sub: 'Style, colours, glass, wallpaper, motion and the sidebar. The same as in Koru Reader.', has: ['Style', 'Looks', 'Colours', 'Gradients', 'Wallpaper', 'Glass', 'Glow', 'Motion', 'Shape and text', 'Sidebar'] },
-    { id: 'account', name: 'Account & sync', ic: 'users', sub: 'One account for Koru Reader and Studio: your name, what\'s linked and where you\'re signed in.', has: ['Your Koru account', 'What\'s linked', 'Devices that save here', 'Look sync', 'Signed-in devices'] },
+    { id: 'account', name: 'Account & sync', ic: 'users', sub: 'One account for Koru Reader and Studio: your name, what\'s linked and where you\'re signed in.', has: ['Your Koru account', 'Koru team', 'What\'s linked', 'Devices that save here', 'Look sync', 'Signed-in devices'] },
     { id: 'studio', name: 'Studio', ic: 'pencil', sub: 'How Studio opens and warns you.', rest: true, has: ['Working in Studio', 'Uploads', 'Discord'] },
     { id: 'notify', name: 'Notifications', ic: 'chat', sub: 'What Koru tells you about.', has: ['Notifications'] },
     { id: 'speed', name: 'Performance', ic: 'chart', sub: 'Graphics and smoothness.', has: ['Graphics'] },

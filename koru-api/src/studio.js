@@ -10,6 +10,8 @@
 import { json, err, fail, rand, clean, person, IMAGE_TYPES } from './util.js';
 import { LABELS } from './catalogue.js';
 import { dashboard } from './stats.js';
+import { team } from './team.js';
+import { ids, koruId, teamOf, onGitHub } from './ids.js';
 
 export const RIGHTS = ['ownership', 'publishing', 'distribution', 'hosting', 'display', 'offline', 'translation', 'commercial', 'adaptation', 'merchandise', 'promotion'];
 // what has to be documented before a work can be accepted (accepting still isn't publishing)
@@ -45,8 +47,8 @@ export const FORMATS = { manga: 'p', pages: 'p', dynamic: 'p', splash: 'p', stri
 export async function studio({ env, req, path, M, me, url, ctx, h }) {
   const { one, all, run, audit, notify, body, isAdmin } = h;
   const has = role => isAdmin(env, me) || (me.roles || '').split(' ').includes(role);
-  const staff = { reviewer: has('reviewer'), rights: has('rights'), legal: has('legal'), publisher: has('publisher'), admin: isAdmin(env, me) };
-  const anyStaff = staff.reviewer || staff.rights || staff.legal || staff.publisher;
+  const staff = { reviewer: has('reviewer'), rights: has('rights'), legal: has('legal'), publisher: has('publisher'), lead: has('lead'), admin: isAdmin(env, me) };
+  const anyStaff = staff.reviewer || staff.rights || staff.legal || staff.publisher || staff.lead;
   const need = role => { if (!staff[role]) fail(403, 'Not allowed'); };
   const now = Date.now();
   const str = (v, max) => clean(v, max).trim();
@@ -105,7 +107,7 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
       device: String(f.device).slice(0, 40), name: clean(f.name || 'Device', 60), studio: f.device === 'koru-studio', at: at[f.device] || 0,
       has: { look: any(f.prefs?.look), library: ['library', 'liked', 'bookmarks', 'history', 'read', 'notes', 'shelves'].some(k => any(f.data?.[k])), streaks: any(f.stats?.days), sources: any(f.prefs?.sources) }
     })).sort((a, b) => b.at - a.at);
-    return json({ user: { ...person(me), named: !!me.nick }, joined: me.joined || null, devices }, 200, { 'Cache-Control': 'private, no-store' });
+    return json({ user: { ...person(me), named: !!me.nick }, koruId: await koruId(env, me), team: teamOf(me), github: onGitHub(me), teamId: (await one(env, 'SELECT tail FROM team_ids WHERE user_id = ? AND revoked_at IS NULL', me.id))?.tail || null, joined: me.joined || null, devices }, 200, { 'Cache-Control': 'private, no-store' });
   }
 
   // ---- look sync: only the look part of a person's own sync files, never their library or history ----
@@ -120,7 +122,7 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
     return json({ ok: true });
   }
 
-  if (p === '/dashboard' && M === 'GET') return dashboard({ env, me, url, h });   // how their own published works are doing
+  if (p === '/dashboard' && M === 'GET') return dashboard({ env, url, h, owner: me.id });   // how their own published works are doing
 
   // ---- works ----
   if (p === '/series' && M === 'GET') {
@@ -321,6 +323,12 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
   }
 
   // ---- staff ----
+  if (p === '/team/join' || p === '/team/change' || p.startsWith('/staff/team/ids')) { const r = await ids({ env, req, p, M, me, ctx, h, staff }); if (r) return r; }
+  if (/^\/staff\/(overview|dashboard|creators|team)(\/|$)/.test(p)) {
+    if (!anyStaff) fail(403, 'Not allowed');
+    const r = await team({ env, req, p, M, me, url, ctx, h, staff });
+    if (r) return r;
+  }
   if (p === '/staff/submissions' && M === 'GET') {
     need('reviewer');
     const st = url.searchParams.get('status') || 'submitted';

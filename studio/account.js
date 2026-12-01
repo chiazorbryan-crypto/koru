@@ -6,6 +6,7 @@
   const face = u => { const b = el('span.acc-face', (u.name || u.login || '?')[0].toUpperCase()); if (u.avatar) { const i = el('img', { src: u.avatar, alt: '', referrerPolicy: 'no-referrer' }); i.onload = () => b.replaceChildren(i); } return b; };
   ST.face = face;
   const KINDS = [['look', 'palette', 'Themes and looks', 'Between Studio and Reader, both ways.'], ['library', 'book', 'Library and history', 'Saved by Koru Reader. Studio can\'t open it.'], ['streaks', 'chart', 'Streaks and stats', 'Saved by Koru Reader.'], ['sources', 'folder', 'Your sources', 'Saved by Koru Reader.']];
+  const signOut = async () => { await ST.api('/auth/signout', { method: 'POST' }).catch(() => {}); ST.setToken(null); ST.me = null; ST.render(); };
   const ago = t => t ? K.ago(t) : 'not yet';
 
   // the name people see, the same in Reader, Chat and Studio
@@ -18,8 +19,28 @@
     }, label);
   };
 
+  // the Team ID: typed once, then this account is on the team in Studio and in Reader
+  function teamPanel(a, redraw) {
+    if (!a.team) return null;
+    if (a.team.length || a.teamId) {
+      const out = el('div');
+      const change = a.teamId ? ST.ui.sure('Change my Team ID', async () => {
+        const r = await ST.post('/team/change');
+        out.replaceChildren(el('div.idnew', el('div.cap', { text: 'Your new Team ID. It\'s shown only once: save it somewhere safe.' }), el('div.code', { text: r.id }), el('div.row.mid', el('button.btn.primary', { type: 'button', onclick: () => navigator.clipboard?.writeText(r.id).then(() => K.toast('Copied', 'ok'), () => {}) }, icon('copy'), 'Copy'), el('button.btn', { type: 'button', onclick: redraw }, 'Done'))));
+      }) : null;
+      return K.setUI.panel('lock', 'Koru team', 'You\'re on the Koru team. It goes with your account, so it\'s the same in Reader and Studio.', el('div.row.roles', a.team.map(r => el('span.tag.acc', { title: ST.ROLE[r]?.[1] || '', text: ST.ROLE[r]?.[0] || r }))),
+        a.teamId ? el('p.muted.fine', { text: `Your Team ID ends in ${a.teamId}. It signs you in to Studio and Reader, so keep it like a password. The lead who made it has seen it: change it once so only you know it. Changing it signs out your other devices that used the old one.` }) : null,
+        el('div.row', ST.ui.link('#/staff', 'Open Team'), change), out);
+    }
+    const i = el('input.txt.mono', { type: 'password', placeholder: 'TEAM-XXXX-XXXX-XXXX-XXXX', maxLength: 40, spellcheck: false, autocomplete: 'off' });
+    return K.setUI.panel('lock', 'Koru team', 'Only for people on the Koru team. A team lead gives you a Team ID. Pasting it here joins it to this account, and from then on it signs you in too.', ST.form([ST.field('Team ID', i, 'Keep it like a password.')], async () => {
+      if (!i.value.trim()) throw new Error('type your Team ID.');
+      await ST.post('/team/join', { id: i.value }); ST.me = null; ST.dirty = false; K.toast('Welcome to the Koru team', 'ok'); ST.render(); return 'Joined';
+    }, 'Join the team'));
+  }
+
   ST.accountPanels = async function (redraw) {
-    let a; try { a = await ST.get('/account'); } catch (e) { return [K.setUI.panel('users', 'Your Koru account', '', el('p.err', { text: 'Couldn\'t load your account: ' + e.message }), el('div.row', ST.act('Try again', redraw)))]; }
+    let a; try { a = await ST.get('/account'); } catch (e) { return [K.setUI.panel('users', 'Your Koru account', '', el('p.err', { text: 'The rest of your account didn\'t load: ' + e.message }), el('p', { text: `You're signed in as @${ST.me.user.login}.` }), el('div.row', ST.act('Try again', redraw), ST.act('Sign out', signOut)))]; }
     const { sessions = [] } = await ST.api('/me/sessions').catch(() => ({}));
     const reader = a.devices.filter(d => !d.studio);
     const row = ([k, ic, name, sub]) => {
@@ -28,10 +49,12 @@
     };
     return [
       K.setUI.panel('users', 'Your Koru account', '',
-        el('div.acc-me', face(a.user), el('div.grow', el('b', { text: a.user.name }), el('div.muted', { text: `@${a.user.login} · signed in with GitHub` })), ST.tag(reader.length ? ['Linked with Koru Reader', 'ok'] : ['Koru Reader not linked yet', 'warn'])),
+        el('div.acc-me', face(a.user), el('div.grow', el('b', { text: a.user.name }), el('div.muted', { text: `@${a.user.login} · ${a.github === false ? 'Team ID account' : 'GitHub account'}` })), ST.tag(reader.length ? ['Linked with Koru Reader', 'ok'] : ['Koru Reader not linked yet', 'warn'])),
+        a.koruId ? el('div.idline', el('div.grow', el('div.cap', { text: 'Koru ID' }), el('b.mono', { text: a.koruId }), el('small.muted', { text: 'The same in Reader and Studio. Safe to share: it isn\'t a password.' })), el('button.btn.small', { type: 'button', onclick: () => navigator.clipboard?.writeText(a.koruId).then(() => K.toast('Koru ID copied', 'ok'), () => {}) }, icon('copy'), 'Copy')) : null,
         ST.nameForm(a.user, redraw),
-        el('div.row', ST.act('Sign out', async () => { await ST.api('/auth/signout', { method: 'POST' }); ST.setToken(null); ST.me = null; ST.render(); }))),
-      K.setUI.panel('refresh', 'What\'s linked', reader.length ? 'Reader and Studio use this one account.' : 'An account made in Studio is already a Koru account. In Koru Reader, sign in with the same GitHub account (Settings → Library & sync) and these link by themselves.',
+        el('div.row', ST.act('Sign out', signOut))),
+      teamPanel(a, redraw),
+      K.setUI.panel('refresh', 'What\'s linked', reader.length ? 'Reader and Studio use this one account.' : 'An account made in Studio is already a Koru account. In Koru Reader, sign in with the same ' + (a.github === false ? 'Team ID' : 'GitHub account') + ' (Settings → Library & sync) and these link by themselves.',
         el('ul.list.acc-kinds', KINDS.map(row)),
         el('div.row', ST.act('Sync now', async () => { await ST.look.sync(true); redraw(); }), el('small.muted', { text: ST.look.state() }))),
       K.setUI.panel('folder', 'Devices that save here', '',

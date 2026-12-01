@@ -1,7 +1,7 @@
 // Koru page slicer (runs in a background worker). Decodes a page file and draws it straight into the
 // reader's slice canvases from here, so the main thread never touches the big pictures.
 'use strict';
-const pics = new Map(), canv = new Map();
+const pics = new Map(), canv = new Map(), stopped = new Set();
 onmessage = async ({ data: m }) => {
   try {
     if (m.type === 'decode') {
@@ -25,6 +25,27 @@ onmessage = async ({ data: m }) => {
       b.close();
       canv.set(m.id, m.canvases);
       postMessage({ type: 'drawn', id: m.id });
+    } else if (m.type === 'tiles') {
+      // Phones: the page cut into ready-made pieces at the size of the screen (never bigger than it can show), one at
+      // a time, so only one full-size picture is ever in memory.
+      const b = await createImageBitmap(m.blob);
+      try {
+        const w = Math.min(b.width, m.width), k = w / b.width, cut = Math.max(64, Math.round(m.slice / k));
+        postMessage({ type: 'size', id: m.id, step: true, w: b.width, h: b.height });
+        const count = Math.ceil(b.height / cut), first = Math.max(0, Math.min(count - 1, Math.floor((m.from || 0) * b.height / cut)));
+        const order = [...Array(count - first).keys()].map(n => n + first).concat([...Array(first).keys()].reverse());   // from what's on screen down, then back up
+        for (const n of order) {
+          const y = n * cut;
+          if (stopped.has(m.id)) break;
+          const sh = Math.min(cut + m.over, b.height - y);
+          const t = await createImageBitmap(b, 0, y, b.width, sh, k < 1 ? { resizeWidth: w, resizeHeight: Math.max(1, Math.round(sh * k)), resizeQuality: 'medium' } : undefined);
+          postMessage({ type: 'tile', id: m.id, step: true, n, y, sh, H: b.height, bitmap: t }, [t]);
+          await new Promise(r => setTimeout(r));   // a stop can get in between pieces
+        }
+      } finally { b.close(); stopped.delete(m.id); }
+      postMessage({ type: 'drawn', id: m.id });
+    } else if (m.type === 'stop') {
+      stopped.add(m.id); setTimeout(() => stopped.delete(m.id), 20000);
     } else if (m.type === 'thumb') {
       const src = await createImageBitmap(m.blob);
       const w = Math.min(m.w, src.width), h = Math.max(1, Math.round(src.height * w / src.width));

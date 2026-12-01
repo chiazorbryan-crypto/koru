@@ -36,6 +36,27 @@
     throw new Error('The code ran out. Try again.');
   }
 
+  const TEAM = { reviewer: 'Koru team: reviewer', rights: 'Koru team: rights', legal: 'Koru team: contracts', publisher: 'Koru team: publisher', lead: 'Koru team lead', admin: 'Koru admin' };
+  let repaint = () => {};
+  const idBox = (label, go) => {
+    const i = el('input.txt', { type: 'password', placeholder: 'TEAM-XXXX-XXXX-XXXX-XXXX', maxLength: 60, spellcheck: false, autocomplete: 'off', 'aria-label': 'Team ID' }), msg = el('small.muted', { role: 'status' });
+    const b = el('button.btn', { type: 'button', onclick: async () => { if (!i.value.trim()) { i.focus(); return; } b.disabled = true; msg.textContent = ''; try { await go(i.value); } catch (e) { msg.textContent = e.message; } b.disabled = false; } }, icon('lock'), label);
+    i.addEventListener('keydown', e => { if (e.key === 'Enter') b.click(); });
+    return [el('div.lookbar', i, b), msg];
+  };
+  // the Koru team's own sign-in: no GitHub, just the Team ID. The same account opens in Koru Studio
+  async function teamIn(id) {
+    T().setCfg({ team: true });
+    let p; try { p = await T().api('/auth/team', { method: 'POST', body: { id, label: K.native?.() ? 'Koru Reader' : 'Koru' } }); } catch (e) { T().setCfg({ team: undefined }); throw e; }
+    T().setCfg({ token: p.token, user: p.user, crew: null, named: p.named === true, team: true });
+    K.data.settings.acctSync = true; K.save('settings');
+    await T().refresh().catch(() => {});
+    K.toast('Signed in to the Koru team', 'ok');
+    if (p.named) { K.sync?.start(); K.sync?.now(true).catch(() => {}); }
+    repaint();
+  }
+  // already signed in: add the Team ID to this account
+  const teamBox = () => el('details.acct-team', el('summary.muted', { text: 'On the Koru team?' }), ...idBox('Join', async id => { await T().api('/v1/studio/team/join', { method: 'POST', body: { id } }); await T().refresh(); K.toast('Welcome to the Koru team', 'ok'); repaint(); }));
   function panel(mk) {
     const body = el('div.acct');
     const paint = () => {
@@ -43,6 +64,7 @@
       if (T().cfg().named === false) return paintName();
       paintIn();
     };
+    repaint = () => { if (body.isConnected) paint(); };
     function paintOut() {
       const status = el('div.tg-signin');
       const go = el('button.btn.primary', { type: 'button', onclick: async () => {
@@ -54,7 +76,8 @@
         el('p.muted', { text: 'Sign in once and your favourites, history, read marks, ratings, notes, shelves and stats are saved to your account. Sign in on another PC or your phone and it all comes back. Chat signs in with it too.' }),
         el('div.row', go, el('button.btn', { type: 'button', onclick: () => openLink('https://github.com/signup') }, icon('plus'), 'Make a GitHub account')),
         status,
-        el('small.muted', { text: 'GitHub is free. Koru never sees your password.' }));
+        el('small.muted', { text: 'GitHub is free. Koru never sees your password.' }),
+        el('div.acct-team', el('p.muted', { text: 'On the Koru team? Sign in with your Team ID instead. No GitHub needed.' }), ...idBox('Sign in with Team ID', teamIn)));
     }
     // the name people see in Chat, picked once (changeable any time in your profile)
     function paintName() {
@@ -92,7 +115,9 @@
         T().signOut(); K.toast('Signed out. Your library stays on this device.', 'ok'); paint();
       } }, icon('logout'), el('span', { text: 'Sign out' }));
       body.replaceChildren(
-        el('div.acct-me', me.avatar ? el('img.acct-ava', { src: me.avatar, alt: '' }) : el('span.acct-ava'), el('div', el('b', { text: me.name || me.login || '' }), el('small.muted', { text: '@' + (me.login || '') + ' · GitHub' }))),
+        el('div.acct-me', me.avatar ? el('img.acct-ava', { src: me.avatar, alt: '' }) : el('span.acct-ava'), el('div', el('b', { text: me.name || me.login || '' }), el('small.muted', { text: '@' + (me.login || '') + (me.id >= 9e11 ? ' · Team ID' : ' · GitHub') }))),
+        ...(T().koruId ? [el('div.acct-id', el('span', 'Koru ID ', el('b', { text: T().koruId })), el('button.btn.small', { type: 'button', onclick: () => navigator.clipboard?.writeText(T().koruId).then(() => K.toast('Koru ID copied', 'ok'), () => {}) }, icon('copy'), 'Copy'), ...(T().team || []).map(r => el('span.tag', { text: TEAM[r] || r })))] : []),
+        ...(T().team && !T().team.length ? [teamBox()] : []),
         state,
         el('label.acct-tgl', el('input', { type: 'checkbox', checked: on, onchange: e => { K.data.settings.acctSync = e.target.checked; K.save('settings'); if (e.target.checked) { K.sync?.start(); K.sync?.now(true).catch(() => {}); } paint(); } }),
           el('span', { text: 'Save my library and history to my account' })),
@@ -104,5 +129,5 @@
     return mk('users', 'Your Koru account', '', body);
   }
 
-  K.account = { panel, signedIn };
+  K.account = { panel, signedIn, repaint: () => repaint() };
 })();

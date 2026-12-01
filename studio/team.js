@@ -1,0 +1,85 @@
+// Koru Studio: the team's overview, creators and members. Shown only to people the server says are on the team.
+'use strict';
+(function () {
+  const { el, get, post, act, field, form, tag, when, toast } = ST, { head, link, val, select, sure } = ST.ui, { icon } = K, D = ST.dash;
+  const ROLE = { reviewer: ['Reviewer', 'Reviews, approves and rejects submissions'], rights: ['Rights', 'Checks who holds which rights'], legal: ['Contracts', 'Writes contract drafts'], publisher: ['Publisher', 'Publishes, pauses and removes works'], lead: ['Team lead', 'Adds and removes team members'], admin: ['Admin', 'Everything'] };
+  ST.ROLE = ROLE;
+  const age = t => { const d = Math.floor((Date.now() - t) / 864e5); return d < 1 ? 'today' : d === 1 ? '1 day' : d + ' days'; };
+  const tab = (k, parts) => { location.hash = ['#/staff', k, ...(parts || [])].join('/'); };
+  const tile = (label, n, sub, to, warn) => el(to ? 'a.panel.glass.s3.stat.go' : 'div.panel.glass.s3.stat', to ? { href: to } : {}, el('div.muted', { text: label }), el('div.num', { text: typeof n === 'number' ? D.num(n) : n }), el('div.fine' + (warn ? '.warn' : '.muted'), { text: sub }));
+
+  // ---------- home: what's waiting and how the catalogue is doing ----------
+  ST.teamHome = async () => {
+    const o = await get('/staff/overview'), s = ST.me.staff, sub = k => o.submissions.find(x => x.status === k) || { n: 0 }, pub = k => o.publications.find(x => x.status === k)?.n || 0;
+    const wait = sub('submitted');
+    return el('div', el('div.panels',
+      tile('Waiting for review', wait.n, wait.n ? 'oldest: ' + age(wait.oldest) : 'nothing waiting', s.reviewer ? '#/staff/review/submitted' : '', wait.n && Date.now() - wait.oldest > 7 * 864e5),
+      tile('In review', sub('in_review').n, sub('changes').n + ' with changes requested', s.reviewer ? '#/staff/review/in_review' : ''),
+      tile('Rights to check', o.rights.claimed, o.rights.disputed ? o.rights.disputed + ' disputed' : 'none disputed', s.rights ? '#/staff/rights' : '', o.rights.disputed),
+      tile('Published works', pub('published'), `${pub('scheduled')} scheduled · ${pub('paused')} paused`, s.publisher ? '#/staff/publish' : ''),
+      tile('Creators', o.creators.n, o.creators.fresh + ' new in 28 days', '#/staff/creators'), tile('Works in Studio', o.works, 'drafts and published'), tile('Contract drafts', o.drafts, 'none can be signed yet', s.legal ? '#/staff/contracts' : ''),
+      el('div.panel.glass.s3.stat', el('div.muted', { text: 'Your roles' }), el('div.row.roles', Object.keys(ROLE).filter(k => s[k]).map(k => el('span.tag.acc', { title: ROLE[k][1], text: ROLE[k][0] })))),
+      el('div.panel.glass', el('h2', { text: 'Latest decisions' }), o.recent.length ? el('ul.list', o.recent.map(x => el('li', el('a.grow', { href: '#/works/' + x.series, text: x.title }), el('span.muted.fine', { text: `${x.by || 'Someone'} · ${K.ago(x.at)}` }), tag(ST.STATUS[x.status], x.status)))) : el('p.muted', { text: 'None yet.' }))),
+      el('h2.gap', { text: 'The whole catalogue' }), await ST.dashView({ path: '/staff/dashboard', key: 'team', empty: 'Nothing is published yet, so there\'s nothing to count.', workLink: id => '#/works/' + id }));
+  };
+
+  // ---------- creators ----------
+  let q = '', sort = 'active';
+  ST.teamCreators = async id => id ? creator(id) : el('div', await creatorsList());
+  async function creatorsList() {
+    const box = el('div.panel.glass'), more = el('div.row');
+    const inp = val(q, { placeholder: 'Find a creator', 'aria-label': 'Find a creator', oninput: K.debounce(() => { q = inp.value.trim(); load(1); }, 250) });
+    const pick = select([['active', 'Latest activity'], ['views', 'Most views in 28 days'], ['new', 'Newest']], sort, { 'aria-label': 'Order', onchange: () => { sort = pick.value; load(1); } });
+    let run = 0, list = [];
+    async function load(page) {
+      const mine = ++run; let d; try { d = await get(`/staff/creators?page=${page}&sort=${sort}&q=${encodeURIComponent(q)}`); } catch (e) { toast(e.message, 'error'); return; }
+      if (mine !== run) return;
+      list = page === 1 ? d.creators : [...list, ...d.creators];
+      box.replaceChildren(list.length ? ST.dashTable(['Creator', 'Works', 'Published', 'In review', 'Views, 28 days', 'Last active'], list.map(c => [el('a', { href: '#/staff/creators/' + c.id }, el('b', { text: c.pen_name }), el('span.muted.fine', { text: ' @' + c.login }), c.status !== 'active' ? ST.tag(['Suspended', 'bad']) : null), c.works, c.live, c.open || '', D.num(c.views), K.ago(c.active)])) : el('p.muted', { text: q ? 'Nobody matches that.' : 'No creators yet.' }));
+      more.replaceChildren(...(d.hasMore ? [act('Show more', () => load(page + 1))] : []));
+    }
+    await load(1);
+    return [el('div.dash-bar', inp, pick), box, more];
+  }
+  // how far one work is: the same steps the creator sees before submitting
+  function progress(w) {
+    const steps = [['Cover', !!w.cover], ['Synopsis', !!w.synopsis], ['Audience', !!w.rating], ['Pages', w.pages > 0], ['Rights', w.documented >= ST.me.required.length], ['Approved', w.submission === 'accepted' || !!w.publication], ['Published', ['published', 'scheduled'].includes(w.publication)]], n = steps.filter(s => s[1]).length;
+    return el('div.prog', { title: steps.map(s => (s[1] ? '✓ ' : '○ ') + s[0]).join('\n') }, el('div.prog-bar', { role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': steps.length, 'aria-valuenow': n, 'aria-label': `${n} of ${steps.length} steps` }, steps.map(s => el('i' + (s[1] ? '.on' : '')))), el('span.fine.muted', { text: n === steps.length ? 'Done' : 'Next: ' + steps.find(s => !s[1])[0].toLowerCase() }));
+  }
+  async function creator(id) {
+    const d = await get('/staff/creators/' + encodeURIComponent(id)), c = d.creator;
+    return el('div', el('div.row.gap-b', link('#/staff/creators', 'All creators')),
+      el('div.panels',
+        el('div.panel.glass.s5', el('div.acc-me', ST.face({ name: c.pen_name, avatar: c.avatar }), el('div.grow', el('h2', { text: c.pen_name }), el('div.muted.fine', { text: `@${c.login} · creator since ${when(c.created)}` })), c.status !== 'active' ? ST.tag(['Suspended', 'bad']) : null), c.bio ? el('p', { text: c.bio }) : null,
+          c.formats.length ? el('div.row.roles', c.formats.map(f => el('span.tag', { text: ST.formatName(f) }))) : null, c.links.length ? el('ul.plain', c.links.map(x => el('li', { text: x }))) : null),
+        el('div.panel.glass.s7', el('h2', { text: 'Progress' }), d.works.length ? el('ul.list', d.works.map(w => el('li', el('div.grow', el('a', { href: '#/works/' + w.id }, el('b', { text: w.title })), el('span.muted.fine', { text: `${ST.formatName(w.format)} · ${w.chapters} ${w.chapters === 1 ? 'chapter' : 'chapters'} · ${w.pages} ${w.pages === 1 ? 'page' : 'pages'}` })), progress(w), w.publication ? ST.tag(ST.PUB[w.publication]) : w.submission ? ST.tag(ST.STATUS[w.submission]) : ST.tag(['Draft', ''])))) : el('p.muted', { text: 'No works yet.' })),
+        el('div.panel.glass', el('h2', { text: 'Submissions' }), d.submissions.length ? el('ul.list', d.submissions.map(b => el('li', el('a.grow', { href: '#/works/' + b.series_id, text: b.title }), el('span.muted.fine', { text: `${b.track} · sent ${when(b.created)}` }), ['submitted', 'in_review', 'changes'].includes(b.status) && ST.me.staff.reviewer && c.id !== ST.me.user.id ? link('#/staff/review/' + b.status, 'Review', '.btn.small') : null, tag(ST.STATUS[b.status])))) : el('p.muted', { text: 'Nothing submitted.' }))),
+      el('h2.gap', { text: 'Their dashboard' }), await ST.dashView({ path: `/staff/creators/${c.id}/dashboard`, key: 'c' + c.id, empty: 'None of their works are published yet.', workLink: x => '#/works/' + x }));
+  }
+
+  // ---------- members ----------
+  ST.teamMembers = async () => {
+    const d = await get('/staff/team'), can = d.canChange;
+    const boxes = on => d.roles.map(r => { const i = el('input', { type: 'checkbox', value: r, checked: on.includes(r) }); return el('label.c', i, el('span', el('b', { text: ROLE[r][0] }), el('span.muted.fine', { text: ' ' + ROLE[r][1] }))); });
+    const read = list => list.map(l => l.querySelector('input')).filter(i => i.checked).map(i => i.value);
+    const note = val('', { maxLength: 80, placeholder: 'For example: Ada' }), fresh = boxes(['reviewer']), out = el('div');
+    const showNew = id => { out.replaceChildren(el('div.idnew', el('div.cap', { text: 'New Team ID. It\'s shown only once.' }), el('div.code', { text: id }), el('div.row.mid', el('button.btn.primary', { type: 'button', onclick: () => navigator.clipboard?.writeText(id).then(() => toast('Copied', 'ok'), () => {}) }, icon('copy'), 'Copy'), el('button.btn', { type: 'button', onclick: () => ST.render() }, 'Done')))); out.scrollIntoView({ block: 'center' }); };
+    const ids = can ? (await get('/staff/team/ids')).ids : [], ST_ID = { waiting: ['Waiting', 'warn'], active: ['In use', 'ok'], expired: ['Expired', ''], revoked: ['Taken back', 'bad'] };
+    return el('div.panels',
+      ...d.members.map(u => {
+        const fixed = !can || u.me || u.roles.some(r => ['lead', 'admin'].includes(r)), list = boxes(u.roles);
+        return el('div.panel.glass.s6', el('div.acc-me', ST.face(u), el('div.grow', el('b', { text: u.name + (u.me ? ' (you)' : '') }), el('div.muted.fine', { text: '@' + u.login }))),
+          fixed ? el('div.row.roles', u.roles.map(r => el('span.tag.acc', { title: ROLE[r]?.[1] || '', text: ROLE[r]?.[0] || r })))
+            : el('div', list, el('div.row', act('Save roles', async () => { await post('/staff/team', { login: u.login, roles: read(list) }); toast('Saved'); ST.render(); }, '.primary'), sure('Remove from the team', async () => { await post('/staff/team', { login: u.login, roles: [] }); toast('Removed from the team'); ST.render(); }))));
+      }),
+      can ? el('div.panel.glass', el('h2', { text: 'Add someone' }), el('p.muted.fine', { text: 'Make a Team ID and send it to them privately. They paste it on the sign-in page of Koru Studio or Koru Reader: no GitHub needed, and their history is saved to their own account. It must first be used within 7 days. Nobody can review, check or publish their own work, whatever their roles.' }),
+        form([field('Who it\'s for', note, 'Only you and other leads see this.'), ...fresh], async () => {
+          const r = await post('/staff/team/ids', { roles: read(fresh), note: note.value }); ST.dirty = false;
+          showNew(r.id);
+          return 'Made. Copy it now.';
+        }, 'Make a Team ID'), out) : null,
+      can ? el('div.panel.glass', el('h2', { text: 'Team IDs' }), ids.length ? el('ul.list', ids.map(x => el('li', el('div.grow', el('b.mono', { text: 'TEAM-••••-••••-••••-' + x.tail }), el('small.muted', { text: [x.note, x.roles.map(r => ROLE[r]?.[0] || r).join(', '), x.who ? `${x.who.name} (@${x.who.login}${x.who.koruId ? ', ' + x.who.koruId : ''})` : x.state === 'waiting' ? 'use before ' + when(x.expires) : ''].filter(Boolean).join(' · ') })), tag(ST_ID[x.state]),
+        x.who && !x.who.github && !x.who.lead && ['active', 'revoked'].includes(x.state) ? sure(x.state === 'revoked' ? 'Give back' : 'New ID', async () => { const r = await post(`/staff/team/ids/${x.key}/replace`); showNew(r.id); }, '.small') : null,
+        ['waiting', 'active'].includes(x.state) && !x.who?.lead ? sure('Take back', async () => { await post(`/staff/team/ids/${x.key}/revoke`); toast('Taken back'); ST.render(); }, '.small') : null))) : el('p.muted', { text: 'None made yet.' })) : null);
+  };
+})();

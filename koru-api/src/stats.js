@@ -3,14 +3,17 @@
 // POST /v1/catalogue/count {series, chapter, done}   from Koru Reader, no sign-in and nothing about the person
 //   - a view: a chapter was open for a few seconds. One person counts once per chapter per day.
 //   - done: the same person reached the end of it that day.
-//   - To count someone once, their network address is mixed with a random text that exists for one day (UTC) and turned
-//     into a code that can't be turned back. Codes and the random text are deleted when the next day starts, so
+//   - reader: a random code the Reader makes new every day, so every reader counts, also two on one Wi-Fi, and one who
+//     changes network counts once. One network can bring at most 40 of them a day; after that (and for readers without a
+//     code) the network counts as one. That limits made-up readers.
+//   - The code, or the network address, is mixed with a random text that exists for one day (UTC) and turned into one that
+//     can't be turned back. Codes and the random text are deleted when the next day starts, so
 //     nobody can be followed from one day to the next. The address itself is never stored.
 // GET /v1/studio/dashboard?days=   a creator's own works only
 import { json, err, rand, sha256 } from './util.js';
 import { LIVE } from './catalogue.js';
 
-const DAY = 864e5, ID = /^[a-z2-9]{12}$/, MAX_A_DAY = 400;   // chapters one address can count in a day
+const DAY = 864e5, ID = /^[a-z2-9]{12}$/, MAX_A_DAY = 400, MAX_PER_NETWORK = 40;   // chapters one reader, and readers one network, can count in a day
 export const dayOf = t => new Date(t).toISOString().slice(0, 10);
 const parse = t => { try { return JSON.parse(t); } catch { return {}; } };
 
@@ -40,14 +43,23 @@ export async function count(req, env) {
     ]);
     salt = await env.DB.prepare('SELECT salt FROM view_days WHERE day = ?').bind(day).first('salt');
   }
-  const who = (await sha256(salt + '|' + who0)).slice(0, 24);
+  const netWho = (await sha256(salt + '|' + who0)).slice(0, 24);
+  let who = netWho;
+  if (typeof b.reader === 'string' && /^[0-9a-f]{16}$/.test(b.reader)) {
+    const mine = (await sha256(salt + '|reader|' + b.reader)).slice(0, 24), one = (sql, ...v) => env.DB.prepare(sql).bind(...v).first('n');
+    if (await one('SELECT COUNT(*) AS n FROM view_seen WHERE day = ? AND who = ?', day, mine)) who = mine;   // known today, on whichever network
+    else if (b.done !== true && await one('SELECT COUNT(*) AS n FROM view_seen WHERE day = ? AND who = ? AND chapter_id LIKE \'r:%\'', day, netWho) < MAX_PER_NETWORK) {
+      await env.DB.prepare('INSERT OR IGNORE INTO view_seen (day, who, series_id, chapter_id) VALUES (?, ?, \'\', ?)').bind(day, netWho, 'r:' + mine).run();
+      who = mine;
+    }
+  }
   const add = (chapter, col) => env.DB.prepare(`INSERT INTO stats_daily (day, series_id, chapter_id, ${col}) VALUES (?, ?, ?, 1) ON CONFLICT (day, series_id, chapter_id) DO UPDATE SET ${col} = ${col} + 1`).bind(day, b.series, chapter).run();
   const changed = async (sql, ...v) => (await env.DB.prepare(sql).bind(...v).run()).meta.changes > 0;
   if (b.done === true) {   // only after a view counted the same day
     if (await changed('UPDATE view_seen SET done = 1 WHERE day = ? AND who = ? AND chapter_id = ? AND done = 0', day, who, b.chapter)) await add(b.chapter, 'done');
     return json({ ok: true });
   }
-  if ((await env.DB.prepare('SELECT COUNT(*) AS n FROM view_seen WHERE day = ? AND who = ?').bind(day, who).first('n')) >= MAX_A_DAY) return json({ ok: true });
+  if ((await env.DB.prepare('SELECT COUNT(*) AS n FROM view_seen WHERE day = ? AND who = ? AND chapter_id NOT LIKE \'r:%\'').bind(day, who).first('n')) >= MAX_A_DAY) return json({ ok: true });
   if (await changed('INSERT OR IGNORE INTO view_seen (day, who, series_id, chapter_id) VALUES (?, ?, ?, ?)', day, who, b.series, b.chapter)) {
     await add(b.chapter, 'views');
     // chapter_id '' = the whole work: its readers that day
@@ -56,17 +68,18 @@ export async function count(req, env) {
   return json({ ok: true });
 }
 
-export async function dashboard({ env, me, url, h }) {
+// owner: a creator's id, or null for every published work (the Koru team's view)
+export async function dashboard({ env, url, h, owner }) {
   const days = [7, 28, 90, 365].includes(Number(url.searchParams.get('days'))) ? Number(url.searchParams.get('days')) : 28;
   const now = Date.now(), to = dayOf(now), from = dayOf(now - (days - 1) * DAY), before = dayOf(now - (2 * days - 1) * DAY);
-  const { all } = h, mine = 'SELECT id FROM series WHERE owner = ?';
+  const { all } = h, mine = owner == null ? 'SELECT series_id FROM publications' : 'SELECT id FROM series WHERE owner = ?', own = owner == null ? [] : [owner];
   const [works, chapters, daily, byChapter, prev, ever] = await Promise.all([
-    all(env, 'SELECT s.id, s.title, COALESCE(NULLIF(s.layout, \'\'), s.format) AS format, p.status AS pub, p.publish_at, p.data FROM series s LEFT JOIN publications p ON p.series_id = s.id WHERE s.owner = ? ORDER BY s.updated DESC', me.id),
-    all(env, `SELECT id, series_id, number, title FROM chapters WHERE series_id IN (${mine})`, me.id),
-    all(env, `SELECT day, series_id, SUM(views) AS views, SUM(done) AS done, SUM(readers) AS readers FROM stats_daily WHERE day >= ? AND day <= ? AND series_id IN (${mine}) GROUP BY day, series_id ORDER BY day`, from, to, me.id),
-    all(env, `SELECT series_id, chapter_id, SUM(views) AS views, SUM(done) AS done FROM stats_daily WHERE day >= ? AND day <= ? AND chapter_id != '' AND series_id IN (${mine}) GROUP BY series_id, chapter_id`, from, to, me.id),
-    all(env, `SELECT series_id, SUM(views) AS views, SUM(done) AS done, SUM(readers) AS readers FROM stats_daily WHERE day >= ? AND day < ? AND series_id IN (${mine}) GROUP BY series_id`, before, from, me.id),
-    all(env, `SELECT series_id, SUM(views) AS views FROM stats_daily WHERE series_id IN (${mine}) GROUP BY series_id`, me.id)
+    all(env, 'SELECT s.id, s.title, COALESCE(NULLIF(s.layout, \'\'), s.format) AS format, p.status AS pub, p.publish_at, p.data FROM series s LEFT JOIN publications p ON p.series_id = s.id WHERE ' + (owner == null ? 'p.series_id IS NOT NULL' : 's.owner = ?') + ' ORDER BY s.updated DESC LIMIT 500', ...own),
+    all(env, `SELECT id, series_id, number, title FROM chapters WHERE series_id IN (${mine})`, ...own),
+    all(env, `SELECT day, series_id, SUM(views) AS views, SUM(done) AS done, SUM(readers) AS readers FROM stats_daily WHERE day >= ? AND day <= ? AND series_id IN (${mine}) GROUP BY day, series_id ORDER BY day`, from, to, ...own),
+    all(env, `SELECT series_id, chapter_id, SUM(views) AS views, SUM(done) AS done FROM stats_daily WHERE day >= ? AND day <= ? AND chapter_id != '' AND series_id IN (${mine}) GROUP BY series_id, chapter_id`, from, to, ...own),
+    all(env, `SELECT series_id, SUM(views) AS views, SUM(done) AS done, SUM(readers) AS readers FROM stats_daily WHERE day >= ? AND day < ? AND series_id IN (${mine}) GROUP BY series_id`, before, from, ...own),
+    all(env, `SELECT series_id, SUM(views) AS views FROM stats_daily WHERE series_id IN (${mine}) GROUP BY series_id`, ...own)
   ]);
   return json({
     days, from, to,

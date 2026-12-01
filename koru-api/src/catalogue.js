@@ -15,9 +15,9 @@ export async function catalogue({ req, env, path, M, url, origin }) {
   const file = id => id ? `${origin}/v1/catalogue/files/${id}` : null;
   const card = r => { const d = parse(r.data); return { id: r.series_id, title: r.title, creator: d.creator, cover: file(d.cover), synopsis: d.synopsis.slice(0, 200), genres: d.genres, format: String(d.format || '').replace(/^own:/, ''), reads: d.reads || (d.format === 'manhwa' ? 'scroll' : 'pages'), rating: d.rating, label: LABELS[r.label], latest: d.chapters.at(-1) ? d.chapters.at(-1).number : null, updated: r.updated, first: r.first_at }; };
   if (p === '/' || p === '') {
-    const page = Math.max(1, Math.min(500, Math.floor(Number(url.searchParams.get('page')) || 1))), q = clean(url.searchParams.get('q') || '', 60).trim(), sort = url.searchParams.get('sort') === 'new' ? 'first_at' : 'updated';
+    const page = Math.max(1, Math.min(500, Math.floor(Number(url.searchParams.get('page')) || 1))), q = clean(url.searchParams.get('q') || '', 60).trim(), by = url.searchParams.get('sort'), sort = by === 'new' ? 'first_at' : by === 'popular' ? '(SELECT COALESCE(SUM(d.views), 0) FROM stats_daily d WHERE d.series_id = publications.series_id AND d.day >= ?5)' : 'updated';
     const like = '%' + q.replace(/[%_\\]/g, '\\$&') + '%';
-    const rows = (await env.DB.prepare(`SELECT * FROM publications WHERE ${LIVE} AND (?2 = '' OR title LIKE ?3 ESCAPE '\\' OR json_extract(data, '$.creator') LIKE ?3 ESCAPE '\\') ORDER BY ${sort} DESC, series_id LIMIT ${PER + 1} OFFSET ?4`).bind(now, q, like, (page - 1) * PER).all()).results;
+    const rows = (await env.DB.prepare(`SELECT * FROM publications WHERE ${LIVE} AND (?2 = '' OR title LIKE ?3 ESCAPE '\\' OR json_extract(data, '$.creator') LIKE ?3 ESCAPE '\\') ORDER BY ${sort} DESC, updated DESC, series_id LIMIT ${PER + 1} OFFSET ?4`).bind(now, q, like, (page - 1) * PER, ...(by === 'popular' ? [new Date(now - 27 * 864e5).toISOString().slice(0, 10)] : [])).all()).results;
     return json({ items: rows.slice(0, PER).map(card), hasMore: rows.length > PER }, 200, short);
   }
   let m;

@@ -10,11 +10,11 @@ const TK = 'koru-studio-token:' + ST.server;
 ST.token = () => store.get(TK);
 ST.setToken = t => store.set(TK, t);
 ST.api = async function (path, { method = 'GET', body } = {}) {
-  let r;
-  try { r = await fetch(ST.server + '/v1' + path, { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(ST.token() ? { Authorization: 'Bearer ' + ST.token() } : {}) }, body: body ? JSON.stringify(body) : undefined }); }
+  const used = ST.token(); let r;
+  try { r = await fetch(ST.server + '/v1' + path, { method, headers: { ...(body ? { 'Content-Type': 'application/json' } : {}), ...(used ? { Authorization: 'Bearer ' + used } : {}) }, body: body ? JSON.stringify(body) : undefined }); }
   catch { throw new Error('Couldn\'t reach the Koru server. Check your connection and try again.'); }
   const j = await r.json().catch(() => ({}));
-  if (r.status === 401 && ST.token()) {
+  if (r.status === 401 && used && used === ST.token()) {   // an older request can't end a newer sign-in
     // the sign-in ended: keep what's typed on screen, so it isn't lost
     const e = new Error(inApp ? 'You\'ve been signed out. Copy anything you haven\'t saved, then press F5 and sign in again.' : 'You\'ve been signed out. Open Koru Studio in another tab and sign in, then save again.'); e.status = 401;
     if (!ST.dirty) { ST.setToken(null); ST.me = null; ST.render?.(); e.message = 'You\'ve been signed out. Sign in again.'; }
@@ -72,7 +72,7 @@ ST.form = function (fields, save, label = 'Save') {
     e.preventDefault(); if (btn.disabled) return;
     btn.disabled = true; line.className = 'save'; line.textContent = 'Saving…';
     try { const m = await save(); ST.dirty = false; line.textContent = m || 'Saved'; }
-    catch (x) { line.className = 'err'; line.textContent = 'Not saved: ' + x.message; }
+    catch (x) { line.className = 'err'; line.textContent = (label.startsWith('Sign in') ? '' : 'Not saved: ') + x.message; }
     btn.disabled = false;
   } }, fields, ST.el('div.row', btn, line));
 };

@@ -15,13 +15,15 @@
 (function () {
   const { el, icon } = K;
   const DEFAULT_SERVER = 'https://koru-together.clippilot-api.workers.dev';
+  // Koru team members (Team ID sign-in) use the new server, the one Koru Studio uses. Everyone else stays on the one above.
+  const TEAM_SERVER = 'https://koru-api-dev.koru-app.workers.dev';
   const SEEN = 'koru-tg-seen', CACHE = 'koru-tg-cache', RECENT = 'koru-tg-recent', BM = 'koru-tg-bookmarks', REM = 'koru-tg-reminders';
   const cfg = () => K.data.settings.together || {};
   const setCfg = patch => { K.data.settings.together = { ...cfg(), ...patch }; K.save('settings'); };
   const ls = { get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 
   const T = K.together = { ws: null, state: 'off', crews: null, crew: null, members: [], msgs: ls.get(CACHE, []), rt: {}, typing: {}, hosting: false, follow: null, paused: false, hasOlder: true, view: null, replyTo: null, editing: null, detached: false, profile: null };
-  const server = () => String(cfg().server || DEFAULT_SERVER).trim().replace(/\/+$/, '');
+  const server = () => String(cfg().server || (cfg().team ? TEAM_SERVER : DEFAULT_SERVER)).trim().replace(/\/+$/, '');
   const device = () => { let d = cfg().device; if (!d) { d = 'd' + (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : String(Math.random()).slice(2) + Date.now()).slice(0, 22); setCfg({ device: d }); } return d; };
   const me = () => cfg().user || null;
   const meId = () => cfg().user?.id;
@@ -47,7 +49,7 @@
     try { r = await fetch(server() + path, { method, headers: { 'Content-Type': type || 'application/json', ...(cfg().token ? { Authorization: 'Bearer ' + cfg().token } : {}) }, body: raw || (body ? JSON.stringify(body) : undefined) }); }
     catch { throw new Error('Couldn\'t reach the Koru Together server. Check your connection.'); }
     const j = await r.json().catch(() => ({}));
-    if (r.status === 401 && cfg().token && !path.startsWith('/auth/')) { signOutLocal(); K.toast('Sign in with GitHub again.', 'error'); route(); }
+    if (r.status === 401 && cfg().token && !path.startsWith('/auth/')) { signOutLocal(); K.toast('Sign in again.', 'error'); K.account?.repaint(); route(); }
     if (!r.ok) { const e = new Error(j.error || 'Something went wrong (' + r.status + ')'); e.status = r.status; throw e; }
     return j;
   }
@@ -56,7 +58,7 @@
   Object.assign(T, { cfg, setCfg, device, signedIn, me, refresh: () => refresh(), signOut: () => signOutLocal() });
   async function refresh() {
     if (!signedIn()) return null;
-    const j = await api('/me');
+    const j = await api('/me'); T.koruId = j.koruId || null; T.team = Array.isArray(j.team) ? j.team : null;   // only the new server knows teams
     setCfg({ user: j.user });
     // a crew you weren't in before: someone added you
     const had = T.crews ? new Set(T.crews.map(x => x.id)) : null;
@@ -82,7 +84,7 @@
   T.refresh = refresh;
   function signOutLocal() {
     disconnect();
-    const s = { ...cfg() }; delete s.token; delete s.user; delete s.crew; K.data.settings.together = s; K.save('settings');
+    const s = { ...cfg() }; delete s.token; delete s.user; delete s.crew; delete s.team; T.koruId = null; T.team = null; K.data.settings.together = s; K.save('settings');
     T.crews = null; T.crew = null; T.msgs = []; ls.set(CACHE, []); K.setNavBadge?.('chat', false); syncLite();
   }
 
@@ -92,12 +94,21 @@
   // then backs off a little. Coming back to Koru or getting the network back re-opens it straight away.
   let pingT = 0, pongT = 0, retryT = 0, tries = 0;
   function disconnect() { clearTimeout(retryT); clearInterval(pingT); clearTimeout(pongT); const w = T.ws; T.ws = null; T.state = 'off'; try { w?.close(); } catch {} }
-  function connect() {
+  // the new server takes a one-minute ticket instead of the sign-in itself in the address
+  const getTicket = () => api('/ws-ticket', { method: 'POST', body: { device: device() } }).then(j => j.ticket);
+  const socket = (crew, ticket, extra = {}) => ticket ? new WebSocket(server().replace(/^http/, 'ws') + `/crews/${crew}/ws?` + new URLSearchParams(extra), ['koru.v1', 'ticket.' + ticket]) : new WebSocket(server().replace(/^http/, 'ws') + `/crews/${crew}/ws?` + new URLSearchParams({ token: cfg().token, device: device(), ...extra }));
+  let asking = 0;
+  function connect(ticket) {
     clearTimeout(retryT);
     if (!inCrew()) return;
+    if (cfg().team && typeof ticket !== 'string') {
+      const mine = ++asking; T.state = 'connecting'; paint();
+      getTicket().then(t => { if (mine === asking) connect(t); }, () => { if (mine !== asking) return; T.state = 'off'; paint(); if (inCrew()) retryT = setTimeout(connect, Math.min(15000, 1000 * 2 ** ++tries)); });
+      return;
+    }
     const old = T.ws; T.ws = null; try { old?.close(); } catch {}
     let ws;
-    try { ws = new WebSocket(server().replace(/^http/, 'ws') + `/crews/${cfg().crew}/ws?` + new URLSearchParams({ token: cfg().token, device: device() })); }
+    try { ws = socket(cfg().crew, ticket); }
     catch { T.state = 'off'; paint(); return; }
     let opened = false;
     T.ws = ws; T.state = 'connecting'; paint();
@@ -157,7 +168,9 @@
   }
   function openLite(id, l) {
     lite.set(id, l);
-    let ws; try { ws = new WebSocket(server().replace(/^http/, 'ws') + `/crews/${id}/ws?` + new URLSearchParams({ token: cfg().token, device: device(), lite: '1' })); } catch { return; }
+    if (cfg().team && !l.ticket) { getTicket().then(t => { if (l.stop || lite.get(id) !== l) return; l.ticket = t; openLite(id, l); }, () => { if (!l.stop && lite.get(id) === l) l.retry = setTimeout(() => openLite(id, l), Math.min(30000, 1000 * 2 ** ++l.tries)); }); return; }
+    let ws; try { ws = socket(id, l.ticket, { lite: '1' }); } catch { return; }
+    l.ticket = null;
     l.ws = ws;
     ws.onopen = () => { l.tries = 0; clearInterval(l.ping); l.ping = setInterval(() => { if (ws.readyState === 1) ws.send('ping'); }, 30000); };
     ws.onmessage = e => {

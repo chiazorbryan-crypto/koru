@@ -167,7 +167,7 @@
     input.addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
     paintMine();
     return mk('plus', 'Add or remove sources', 'Paste the address of a manga or manhwa site. Koru checks its list, a series, its chapters and a chapter\'s pictures, then adds it with all its series. Works with WordPress manga sites (Madara and MangaThemesia), which most scan sites use.',
-      el('div.row', input, go), out, K.koruSource?.toggle(), mine);
+      el('div.row', input, go), out, K.koruSource?.note(), mine);
   }
 
   K.customSources = { start, check, add, remove, cleanSource, addSynced, removeSynced, setHiddenSynced, list, panel, removeBuiltIn, restoreBuiltIn };
