@@ -38,10 +38,14 @@
   }
   async function rights() {
     const { rights } = await get('/staff/rights');
-    return el('div.panels', rights.length ? rights.map(r => {
-      const ev = area('', { placeholder: 'What you checked (needed). Never paste ID documents.', 'aria-label': 'What you checked' });
-      return el('div.panel.glass', el('div.head', el('div', el('h2', { text: `${cap(r.right_kind)}: ${r.title}` }), el('p.muted.fine', { text: `${r.pen_name || ''} says ${r.holder} holds it · ${r.territory}${r.ends ? ' · until ' + when(r.ends) : ''}` })), tag(ST.RSTATE[r.status])), r.basis ? el('p', { text: r.basis }) : null, ev,
-        el('div.row', [['documented', 'Mark documented', '.primary'], ['disputed', 'Mark disputed', '.bad']].map(([to, t, c]) => act(t, async () => { await post('/staff/rights/' + r.id, { status: to, evidence: ev.value }); toast('Saved'); ST.render(); }, c)), link(`#/works/${r.series_id}/rights`, 'Open the work')));
+    // one box per work: what's ticked is checked together, with one note about what was looked at
+    const works = new Map(); for (const r of rights) { if (!works.has(r.series_id)) works.set(r.series_id, []); works.get(r.series_id).push(r); }
+    return el('div.panels', works.size ? [...works].map(([sid, rs]) => {
+      const ev = area('', { placeholder: 'What you checked (needed). For example: my own original work, made by me. Never paste ID documents.', 'aria-label': 'What you checked' }), on = new Map(rs.map(r => [r.id, r.status === 'claimed']));
+      const mark = to => async () => { const ids = rs.filter(r => on.get(r.id)); if (!ids.length) throw new Error('Tick at least one.'); if (!ev.value.trim()) throw new Error('Write down what you checked.'); let n = 0; try { for (const r of ids) { await post('/staff/rights/' + r.id, { status: to, evidence: ev.value }); n++; } toast(n === 1 ? '1 saved' : n + ' saved'); } catch (e) { toast(n ? `${n} saved, then: ${e.message}` : e.message, 'error'); } ST.render(); };
+      return el('div.panel.glass', el('div.head', el('div', el('h2', { text: rs[0].title }), el('p.muted.fine', { text: rs[0].pen_name || '' }))),
+        el('ul.list', rs.map(r => { const i = el('input', { type: 'checkbox', checked: on.get(r.id), onchange: () => on.set(r.id, i.checked) }); return el('li', el('label.c.grow', i, el('span', el('b', { text: cap(r.right_kind) + (r.exclusive ? ' (exclusive)' : '') }), el('span.muted.fine', { text: ' ' + [r.holder, r.territory, r.ends ? 'until ' + when(r.ends) : null, r.basis].filter(Boolean).join(' · ') }))), tag(ST.RSTATE[r.status])); })), ev,
+        el('div.row', [['documented', 'Mark as checked', '.primary'], ['disputed', 'Mark disputed', '.bad']].map(([to, t, c]) => act(t, mark(to), c)), link(`#/works/${sid}/rights`, 'Open the work')));
     }) : el('div.panel.glass.empty', el('p.muted', { text: 'No rights waiting to be checked.' })));
   }
   const label = k => cap(k.replace(/_/g, ' '));

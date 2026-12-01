@@ -54,7 +54,7 @@ ST.toast = (t, kind) => K.toast(t, kind);
 ST.when = t => t ? new Date(t).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 ST.STATUS = { submitted: ['Submitted', 'acc'], in_review: ['Under review', 'acc'], changes: ['Changes requested', 'warn'], accepted: ['Approved', 'ok'], declined: ['Rejected', 'bad'], withdrawn: ['Withdrawn', ''] };
 ST.PUB = { published: ['Published', 'ok'], scheduled: ['Scheduled', 'acc'], updated: ['Updated', 'ok'], paused: ['Paused', 'warn'], removed: ['Removed', 'bad'] };
-ST.RSTATE = { claimed: ['Claimed, not checked', 'warn'], documented: ['Documented', 'ok'], disputed: ['Disputed', 'bad'], revoked: ['Withdrawn', ''], expired: ['Expired', 'bad'] };
+ST.RSTATE = { claimed: ['Claimed, not checked', 'warn'], documented: ['Checked', 'ok'], disputed: ['Disputed', 'bad'], revoked: ['Withdrawn', ''], expired: ['Expired', 'bad'] };
 ST.tag = (pair, fallback) => ST.el('span.tag' + (pair?.[1] ? '.' + pair[1] : ''), { text: pair?.[0] || fallback });
 ST.field = (label, input, help) => ST.el('label.f', ST.el('span', { text: label }), input, help ? ST.el('small', { text: help }) : null);
 // a button that shows what's happening, and only says it worked when the server answered
