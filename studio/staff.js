@@ -1,7 +1,7 @@
 // Koru Studio: the team's pages. Only shown to people the server says are staff, and the server checks every request.
 'use strict';
 (function () {
-  const { el, get, post, act, field, form, tag, when, toast } = ST, { head, link, val, area, select } = ST.ui;
+  const { el, get, post, act, field, form, tag, when, toast } = ST, { head, link, val, area, select, sure } = ST.ui;
   const cap = s => s[0].toUpperCase() + s.slice(1);
 
   ST.pages.staff = async (tab, status) => {
@@ -32,8 +32,9 @@
       el('div.panel.glass', el('h2', { text: 'In the catalogue' }), d.publications.length ? el('ul.list', d.publications.map(x => {
         const why = val('', { placeholder: 'Reason', 'aria-label': 'Reason for ' + x.title }), st = x.status === 'published' && x.publish_at > Date.now() ? 'scheduled' : x.status;
         const set = to => async () => { await post(`/staff/publications/${x.series_id}/status`, { status: to, reason: why.value }); toast('Now: ' + to); ST.render(); };
-        return el('li', el('div.grow', el('b', { text: x.title }), el('span.muted.fine', { text: d.labels[x.label] + (st === 'scheduled' ? ' · on ' + when(x.publish_at) : ' · since ' + when(x.first_at)) + (x.reason ? ' · ' + x.reason : '') })), tag(ST.PUB[st]),
-          x.status === 'published' ? el('div.row', why, act('Pause', set('paused')), act('Remove', set('removed'), '.bad')) : act('Put back', async () => { await post('/staff/publish/' + x.series_id, { label: x.label }); toast('Published'); ST.render(); }));
+        return el('li', el('div.grow', el('b', { text: x.title }), x.test ? tag(['Test', '']) : null, el('span.muted.fine', { text: d.labels[x.label] + (st === 'scheduled' ? ' · on ' + when(x.publish_at) : ' · since ' + when(x.first_at)) + (x.reason ? ' · ' + x.reason : '') })), tag(ST.PUB[st]),
+          x.status === 'published' ? el('div.row', why, act('Pause', set('paused')), act('Remove', set('removed'), '.bad')) : el('div.row', act('Put back', async () => { await post('/staff/publish/' + x.series_id, { label: x.label }); toast('Published'); ST.render(); }),
+            ST.me.staff.lead && (x.test || x.mine) ? sure('Delete', async () => { await post(`/staff/works/${x.series_id}/delete`); toast('Deleted for good'); ST.render(); }) : null));
       })) : el('p.muted', { text: 'Nothing published.' })));
   }
   async function rights() {

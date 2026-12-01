@@ -34,12 +34,24 @@
     async function load(page) {
       const mine = ++run; let d; try { d = await get(`/staff/creators?page=${page}&sort=${sort}&q=${encodeURIComponent(q)}`); } catch (e) { toast(e.message, 'error'); return; }
       if (mine !== run) return;
-      list = page === 1 ? d.creators : [...list, ...d.creators];
-      box.replaceChildren(list.length ? ST.dashTable(['Creator', 'Works', 'Published', 'In review', 'Views, 28 days', 'Last active'], list.map(c => [el('a', { href: '#/staff/creators/' + c.id }, el('b', { text: c.pen_name }), el('span.muted.fine', { text: ' @' + c.login }), c.status !== 'active' ? ST.tag(['Suspended', 'bad']) : null), c.works, c.live, c.open || '', D.num(c.views), K.ago(c.active)])) : el('p.muted', { text: q ? 'Nobody matches that.' : 'No creators yet.' }));
-      more.replaceChildren(...(d.hasMore ? [act('Show more', () => load(page + 1))] : []));
+      list = page === 1 ? d.creators : [...list, ...d.creators]; hasMore = d.hasMore; at = page; draw();
+    }
+    let hasMore = false, at = 1; const lead = ST.me.staff.lead;
+    function draw() {
+      box.replaceChildren(list.length ? ST.dashTable(['Creator', 'Works', 'Published', 'In review', 'Views, 28 days', 'Last active', ...(lead ? [''] : [])], list.map(c => [el('a', { href: '#/staff/creators/' + c.id }, el('b', { text: c.pen_name }), el('span.muted.fine', { text: ' @' + c.login }), c.test ? ST.tag(['Test', '']) : null, c.status !== 'active' ? ST.tag(['Suspended', 'bad']) : null), c.works, c.live, c.open || '', D.num(c.views), K.ago(c.active), ...(lead ? [c.test ? ST.ui.sure('Delete', async () => { await ST.post(`/staff/creators/${c.id}/delete`); toast('Deleted for good'); list = list.filter(x => x !== c); draw(); }, '.small.bad') : ''] : [])])) : el('p.muted', { text: q ? 'Nobody matches that.' : 'No creators yet.' }));
+      more.replaceChildren(...(hasMore ? [act('Show more', () => load(at + 1))] : []));
     }
     await load(1);
-    return [el('div.dash-bar', inp, pick), box, more];
+    // every test creator at once. Asks first with what it does; what readers can see is kept
+    const clear = lead ? el('button.btn.bad', { type: 'button', onclick: () => {
+      const line = el('p.save', { role: 'status' }), close = () => card.remove(), go = el('button.btn.bad', { type: 'button', onclick: async () => {
+        go.disabled = no.disabled = true; let n = 0, w = 0;
+        try { for (;;) { const r = await post('/staff/test/clear'); n += r.removed; w += r.works; line.textContent = `${n} deleted, ${r.left} left`; if (!r.removed || !r.left) break; } toast(n ? `${n} test accounts and ${w} test works deleted` : 'There were none', 'ok'); ST.render(); }
+        catch (e) { line.className = 'err'; line.textContent = `${n} deleted, then: ${e.message}`; go.disabled = no.disabled = false; }
+      } }, 'Delete them'), no = el('button.btn', { type: 'button', onclick: close }, 'Keep them');
+      const card = el('div.panel.glass', el('h2', { text: 'Delete all test creators?' }), el('p', { text: 'Test creators, test team members and their works, pages and chats are deleted for good. It can\'t be undone. Real people are never touched, and a test creator with a work readers can see is kept.' }), line, el('div.row', go, no)); box.before(card); go.focus();
+    } }, icon('trash'), 'Delete all test creators') : null;
+    return [el('div.dash-bar', inp, pick, clear), box, more];
   }
   // how far one work is: the same steps the creator sees before submitting
   function progress(w) {
@@ -70,7 +82,8 @@
         const fixed = !can || u.me || u.roles.some(r => ['lead', 'admin'].includes(r)), list = boxes(u.roles);
         return el('div.panel.glass.s6', el('div.acc-me', ST.face(u), el('div.grow', el('b', { text: u.name + (u.me ? ' (you)' : '') }), el('div.muted.fine', { text: '@' + u.login }))),
           fixed ? el('div.row.roles', u.roles.map(r => el('span.tag.acc', { title: ROLE[r]?.[1] || '', text: ROLE[r]?.[0] || r })))
-            : el('div', list, el('div.row', act('Save roles', async () => { await post('/staff/team', { login: u.login, roles: read(list) }); toast('Saved'); ST.render(); }, '.primary'), sure('Remove from the team', async () => { await post('/staff/team', { login: u.login, roles: [] }); toast('Removed from the team'); ST.render(); }))));
+            : el('div', list, el('div.row', act('Save roles', async () => { await post('/staff/team', { login: u.login, roles: read(list) }); toast('Saved'); ST.render(); }, '.primary'), sure('Remove from the team', async () => { await post('/staff/team', { login: u.login, roles: [] }); toast('Removed from the team'); ST.render(); }))),
+          can && u.test && !u.me ? el('div.row', sure('Delete test account', async () => { await post(`/staff/creators/${u.id}/delete`); toast('Deleted for good'); ST.render(); })) : null);
       }),
       can ? el('div.panel.glass', el('h2', { text: 'Add someone' }), el('p.muted.fine', { text: 'Make a Team ID and send it to them privately. They paste it on the sign-in page of Koru Studio or Koru Reader: no GitHub needed, and their history is saved to their own account. It must first be used within 7 days. Only a lead can review, check or publish their own work, and it\'s recorded.' }),
         form([field('Who it\'s for', note, 'Only you and other leads see this.'), ...fresh], async () => {

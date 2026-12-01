@@ -146,6 +146,32 @@ async function tests() {
   ok('the creator sees only the shared version, without team notes', seen.versions?.length === 1 && seen.versions[0].version === 2 && !JSON.stringify(seen).includes('secret note'), seen);
   ok('every version is kept', (await get(leg, '/contracts/' + k.id)).versions.length === 2);
   ok('staff pages refuse a creator', (await get(a, '/staff/submissions')).status === 403 && (await get(a, '/staff/rights')).status === 403);
+  // deleting for good: leads only, test things and their own only, nothing public
+  const real = { w: bw.id };
+  ok('only a lead can delete a work', (await post(rev, '/staff/works/' + real.w + '/delete')).status === 403);
+  ok('only a lead can delete a test creator', (await post(rev, '/staff/creators/' + boss.id + '/delete')).status === 403 && (await post(rev, '/staff/test/clear')).status === 403);
+  const tc = await signIn(); await post(tc, '/profile', { pen_name: 'Gone Soon', adult: true }); const tw = (await post(tc, '/series', { title: 'Gone work', format: 'manga' })).series; await post(tc, `/series/${tw.id}/chapters`, { number: 1 }); await post(tc, `/series/${tw.id}/rights`, { right_kind: 'ownership', holder: 'x' });
+  ok('a lead deletes a test work, with everything in it', (await post(boss, '/staff/works/' + tw.id + '/delete')).ok === true && (await get(tc, '/series/' + tw.id)).status === 404);
+  ok('deleting it again: not found', (await post(boss, '/staff/works/' + tw.id + '/delete')).status === 404);
+  ok('a lead can\'t delete themselves', (await post(boss, '/staff/creators/' + boss.id + '/delete')).status === 403);
+  await post(tc, '/series', { title: 'Gone work 2', format: 'manga' });
+  const crew = await api(tc.token, '/v1/crews', { method: 'POST', body: { name: 'Test crew' } }); ok('(the test creator also owns a chat)', crew.status === 200 || crew.status === 201, crew);
+  ok('a lead deletes a test creator', (await post(boss, '/staff/creators/' + tc.id + '/delete')).works === 1);
+  ok('and that sign-in is dead', (await get(tc, '/me')).status === 401);
+  { // a real person (here: a Team ID account) is never deleted, nor their work
+    const tid = (await post(boss, '/staff/team/ids', { roles: ['reviewer'], note: 'real' })).id, me2 = await api(null, '/v1/auth/team', { method: 'POST', body: { id: tid, label: 'x' } }), real = { ...me2.user, token: me2.token };
+    await api(real.token, '/v1/me/name', { method: 'POST', body: { name: 'Real One' } }); await post(real, '/profile', { pen_name: 'Real One', adult: true }); const rw = (await post(real, '/series', { title: 'Real work', format: 'manga' })).series;
+    ok('a real creator can\'t be deleted', rw?.id && (await post(boss, '/staff/creators/' + real.id + '/delete')).status === 403, me2);
+    ok('nor their work', (await post(boss, '/staff/works/' + rw?.id + '/delete')).status === 403);
+    globalThis.realOne = { real, rw };
+  }
+  ok('nobody else: an unknown or real account', (await post(boss, '/staff/creators/12345/delete')).status === 404);
+  if (!REMOTE) {   // never on the shared test server: it deletes every test creator there is
+    let gone = 0, left = 1, turns = 0; while (left && turns++ < 40) { const r = await post(boss, '/staff/test/clear'); if (r.error) { ok('clearing works', false, r); break; } gone += r.removed; left = r.left; }
+    ok('all test creators at once, but never the lead who asked', gone > 3 && left === 0 && (await get(boss, '/me')).status === 200 && (await get(boss, '/series/' + bw.id)).status === 200, { gone, left });
+    const { real, rw } = globalThis.realOne; ok('the real person and their work are still there', (await get(real, '/series/' + rw.id)).status === 200);
+    ok('the creators list is down to the lead and the real one', (await get(boss, '/staff/creators')).creators.every(x => x.id === boss.id || x.id === real.id));
+  }
 }
 
 let dev = null, log = '', tmp = null;

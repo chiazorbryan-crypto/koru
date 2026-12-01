@@ -11,6 +11,7 @@ import { json, err, fail, rand, clean, person, IMAGE_TYPES } from './util.js';
 import { LABELS } from './catalogue.js';
 import { dashboard } from './stats.js';
 import { team } from './team.js';
+import { cleanup, isTest } from './cleanup.js';
 import { ids, koruId, teamOf, onGitHub } from './ids.js';
 
 export const RIGHTS = ['ownership', 'publishing', 'distribution', 'hosting', 'display', 'offline', 'translation', 'commercial', 'adaptation', 'merchandise', 'promotion'];
@@ -326,6 +327,7 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
 
   // ---- staff ----
   if (p === '/team/join' || p === '/team/change' || p.startsWith('/staff/team/ids')) { const r = await ids({ env, req, p, M, me, ctx, h, staff }); if (r) return r; }
+  if (M === 'POST' && (/^\/staff\/(works|creators)\/[^/]+\/delete$/.test(p) || p === '/staff/test/clear')) { const r = await cleanup({ env, p, M, me, ctx, h, staff }); if (r) return r; }
   if (/^\/staff\/(overview|dashboard|creators|team)(\/|$)/.test(p)) {
     if (!anyStaff) fail(403, 'Not allowed');
     const r = await team({ env, req, p, M, me, url, ctx, h, staff });
@@ -355,7 +357,7 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
     need('publisher');
     const ready = await all(env, `SELECT b.id AS submission, b.series_id, b.track, s.title, COALESCE(NULLIF(s.layout, ''), s.format) AS format, b.updated FROM submissions b JOIN series s ON s.id = b.series_id LEFT JOIN publications p ON p.series_id = b.series_id
       WHERE b.status = 'accepted' AND b.snapshot IS NOT NULL AND (p.series_id IS NULL OR p.submission != b.id) AND b.created = (SELECT MAX(x.created) FROM submissions x WHERE x.series_id = b.series_id AND x.status = 'accepted') ORDER BY b.updated LIMIT 100`);
-    return json({ open: env.ENVIRONMENT === 'dev', labels: LABELS, ready, publications: (await all(env, 'SELECT series_id, title, status, label, publish_at, first_at, updated, reason FROM publications ORDER BY updated DESC LIMIT 200')) });
+    return json({ open: env.ENVIRONMENT === 'dev', labels: LABELS, ready, publications: (await all(env, 'SELECT p.series_id, p.title, p.status, p.label, p.publish_at, p.first_at, p.updated, p.reason, s.owner, u.login FROM publications p JOIN series s ON s.id = p.series_id JOIN users u ON u.id = s.owner ORDER BY (p.status = \'published\') DESC, p.updated DESC LIMIT 200')).map(({ owner, login, ...x }) => ({ ...x, test: isTest({ id: owner, login }), mine: owner === me.id })) });
   }
   if ((m = p.match(new RegExp(`^/staff/publish/${ID}$`))) && M === 'POST') {
     need('publisher');
