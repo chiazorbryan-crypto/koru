@@ -118,7 +118,8 @@ export async function friends({ env, req, path, M, me, url, ctx, h }) {
       if (relation(r, me.id) !== 'incoming') return err(404, 'That request isn\'t there any more.');
       if (await h.blocked(env, me.id, id)) return err(403, 'You can\'t add this person.');
       if (await full(me.id) || await full(id)) return err(400, 'One of you has too many friends already.');
-      return (await accept(id)) ? made(u, id) : err(404, 'That request isn\'t there any more.');
+      if (await accept(id)) return made(u, id);
+      return (await row(id))?.state === 'friends' ? answer('friends', u) : err(404, 'That request isn\'t there any more.');   // (tapped twice at once)
     }
     if (m[2] === '/decline' && M === 'POST') {
       await run(env, 'UPDATE friends SET state = \'declined\', changed = ? WHERE low = ? AND high = ? AND state = \'pending\' AND asked_by = ?', Date.now(), l, hi, id);
