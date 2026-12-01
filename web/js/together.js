@@ -17,7 +17,7 @@
   const { el, icon } = K;
   const DEFAULT_SERVER = 'https://koru-together.clippilot-api.workers.dev';
   // Koru team members (Team ID sign-in) use the new server, the one Koru Studio uses. Everyone else stays on the one above.
-  const TEAM_SERVER = 'https://koru-api-dev.koru-app.workers.dev';
+  const TEAM_SERVER = 'https://koru-api.koru-app.workers.dev';
   // Koru's own server. Koru moves there by itself once it says it's open (checkMove), and back if it ever says it isn't.
   const NEW_SERVER = 'https://koru-api.koru-app.workers.dev';
   const SEEN = 'koru-tg-seen', CACHE = 'koru-tg-cache', RECENT = 'koru-tg-recent', BM = 'koru-tg-bookmarks', REM = 'koru-tg-reminders';
@@ -134,7 +134,7 @@
   function signOutLocal() {
     disconnect();
     const s = { ...cfg() }; delete s.token; delete s.user; delete s.crew; delete s.team; delete s.by; delete s.suggest; delete s.dms; delete s.api2; for (const x of Object.keys(localStorage).filter(x => x.startsWith(SEEN + ':'))) localStorage.removeItem(x); queue = []; known = null; T.friends = []; T.incoming = []; T.outgoing = []; T.live.clear(); T.kept.clear(); stopHosting(); T.koruId = null; T.team = null; K.data.settings.together = s; K.save('settings');
-    T.crews = null; T.crew = null; T.msgs = []; ls.set(CACHE, []); K.setNavBadge?.('chat', false); syncLite();
+    T.crews = null; T.crew = null; T.msgs = []; ls.set(CACHE, []); K.setNavBadge?.('chat', false); syncLite(); T.profile = null;
   }
 
   // ---------- moving to Koru's own server ----------
