@@ -173,3 +173,21 @@ html.reading .imp-hand { display: none; }
 .upd-ready-t small { display: block; margin-top: 2px; }
 .upd-ready .row { justify-content: flex-end; gap: 8px; }
 html.android .upd-ready { right: 12px; left: 12px; width: auto; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); }
+
+/* ---------- sign-in choices (account.js): Settings and Chat ---------- */
+.si { display: grid; gap: 12px; margin-top: 12px; max-width: 380px; }
+.si-list { display: grid; gap: 10px; }
+.si-btn { display: flex; align-items: center; justify-content: center; gap: 12px; width: 100%; min-height: 48px; padding: 0 16px; border-radius: 12px; border: 1px solid transparent; font: 600 1em/1.2 inherit; font-family: inherit; cursor: pointer; transition: filter .15s; }
+.si-btn:hover { filter: brightness(.94); }
+.si-btn:focus-visible { outline: 2px solid var(--accent, #8f7bff); outline-offset: 2px; }
+.si-google { background: #fff; color: #1f1f1f; border-color: #747775; }
+.si-github { background: #24292f; color: #fff; border-color: rgba(255,255,255,.22); }
+.si-github:hover { filter: brightness(1.2); }
+.si-logo { display: inline-grid; width: 20px; height: 20px; flex: none; }
+.si-logo svg { width: 100%; height: 100%; }
+.si-new { justify-self: center; background: none; border: 0; padding: 8px; color: inherit; opacity: .75; font: inherit; font-size: .88em; text-decoration: underline; cursor: pointer; }
+.si-box:empty { display: none; }
+.si-code { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.si-code p { margin: 0; }
+.si-code .row { flex-wrap: wrap; }
+.si-h { display: flex; align-items: center; gap: 10px; }
