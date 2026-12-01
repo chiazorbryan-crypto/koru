@@ -82,9 +82,12 @@ async function tests() {
   ok('and it can\'t be put back until it\'s settled', (await post(pbl, '/staff/publish/' + id)).status === 409);
   await post(rig, '/staff/rights/' + rid, { status: 'documented', evidence: 'settled' }); await post(pbl, '/staff/publish/' + id);
   ok('settled: back in the catalogue', (await pub('/' + id)).status === 200);
+  const led = await signIn(['lead']); ok('what readers can see can\'t be deleted, nor its creator', (await post(led, '/staff/works/' + id + '/delete')).status === 409 && (await post(led, '/staff/creators/' + a.user.id + '/delete')).status === 409);
   ok('the catalogue is read only', (await api(null, '/v1/catalogue/' + id, { method: 'POST', body: {} })).status === 405 && (await api(null, '/v1/catalogue/' + id, { method: 'DELETE' })).status === 405);
   if (KEEP) { await post(a, '/series/' + id, { ...base, rating: 'everyone' }); await accept(); await post(pbl, '/staff/publish/' + id); fs.writeFileSync(path.join(os.tmpdir(), 'koru-published.json'), JSON.stringify({ id, title, pbl: pbl.token, a: a.token, rev: rev.token })); console.log('KEPT ' + id); }
-  else { await post(pbl, `/staff/publications/${id}/status`, { status: 'removed', reason: 'test finished' }); ok('removed', (await pub('/' + id)).status === 404); }
+  else { await post(pbl, `/staff/publications/${id}/status`, { status: 'removed', reason: 'test finished' }); ok('removed', (await pub('/' + id)).status === 404);
+    const row = (await get(pbl, '/staff/publications')).publications.find(x => x.series_id === id); ok('the team list marks it as a test', row?.test === true && row.mine === false && !('owner' in row) && !('login' in row), row);
+    const del = await post(led, '/staff/works/' + id + '/delete'); ok('then it can be deleted, files too', del.ok && del.files >= 4, del); ok('and it\'s gone from the list', !(await get(pbl, '/staff/publications')).publications.some(x => x.series_id === id)); }
 }
 let dev = null, log = '';
 if (!REMOTE) {

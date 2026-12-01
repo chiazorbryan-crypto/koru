@@ -4,6 +4,7 @@
 // 'admin' or 'lead' here, or changes their own roles.
 import { json, err, clean, person } from './util.js';
 import { dashboard, dayOf } from './stats.js';
+import { isTest } from './cleanup.js';
 
 export const TEAM_ROLES = ['reviewer', 'rights', 'legal', 'publisher'];
 const DAY = 864e5, PER = 30;
@@ -35,7 +36,7 @@ export async function team({ env, req, p, M, me, url, ctx, h, staff }) {
         (SELECT COALESCE(SUM(d.views), 0) FROM series s JOIN stats_daily d ON d.series_id = s.id WHERE s.owner = c.user_id AND d.day >= ?2) AS views,
         MAX(c.updated, COALESCE((SELECT MAX(s.updated) FROM series s WHERE s.owner = c.user_id), 0)) AS active
       FROM creator_profiles c JOIN users u ON u.id = c.user_id WHERE ?3 = '' OR c.pen_name LIKE ?4 ESCAPE '\\' OR u.login LIKE ?4 ESCAPE '\\' ORDER BY ${by}, c.user_id LIMIT ${PER + 1} OFFSET ?5`, now, since, q, like, (page - 1) * PER);
-    return json({ creators: rows.slice(0, PER), hasMore: rows.length > PER }, 200, { 'Cache-Control': 'private, no-store' });
+    return json({ creators: rows.slice(0, PER).map(c => ({ ...c, test: isTest(c) })), hasMore: rows.length > PER }, 200, { 'Cache-Control': 'private, no-store' });
   }
   if ((m = p.match(/^\/staff\/creators\/(\d{1,12})(\/dashboard)?$/)) && M === 'GET') {
     const id = Number(m[1]), c = await one(env, 'SELECT c.*, u.login, u.name, u.nick, u.avatar, u.profile FROM creator_profiles c JOIN users u ON u.id = c.user_id WHERE c.user_id = ?', id);
@@ -57,7 +58,7 @@ export async function team({ env, req, p, M, me, url, ctx, h, staff }) {
   // ---- who's on the team ----
   if (p === '/staff/team' && M === 'GET') {
     const rows = await all(env, 'SELECT * FROM users WHERE roles IS NOT NULL AND TRIM(roles) != \'\' ORDER BY login LIMIT 200');
-    return json({ members: rows.map(u => ({ ...person(u), roles: u.roles.split(' ').filter(Boolean), me: u.id === me.id })), roles: TEAM_ROLES, canChange: staff.lead });
+    return json({ members: rows.map(u => ({ ...person(u), roles: u.roles.split(' ').filter(Boolean), me: u.id === me.id, test: isTest(u) })), roles: TEAM_ROLES, canChange: staff.lead });
   }
   if (p === '/staff/team' && M === 'POST') {
     if (!staff.lead) return err(403, 'Only a team lead can change the team.');
