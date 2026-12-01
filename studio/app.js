@@ -2,7 +2,7 @@
 'use strict';
 (function () {
   const { el, icon, $, $$ } = K;
-  const NAV = [['overview', 'Overview', 'library'], ['dashboard', 'Dashboard', 'chart'], ['works', 'My works', 'book'], ['create', 'Forge', 'pencil', 1], ['submissions', 'Submit', 'send'], ['rights', 'Rights', 'lock'], ['originals', 'Originals', 'sparkle', 1], ['market', 'Market', 'folder', 1], ['events', 'Events', 'calendar', 1], ['earnings', 'Earnings', 'coin'], ['staff', 'Team', 'users'], ['profile', 'Profile', 'smile'], ['settings', 'Settings', 'settings']];
+  const NAV = [['overview', 'Overview', 'library'], ['dashboard', 'Dashboard', 'chart'], ['works', 'My works', 'book'], ['create', 'Forge', 'pencil'], ['submissions', 'Submit', 'send'], ['rights', 'Rights', 'lock'], ['originals', 'Originals', 'sparkle', 1], ['market', 'Market', 'folder', 1], ['events', 'Events', 'calendar', 1], ['earnings', 'Earnings', 'coin'], ['staff', 'Team', 'users'], ['profile', 'Profile', 'smile'], ['settings', 'Settings', 'settings']];
   let turn = 0, last = '', view = null;
 
   // ---------- sidebar (the Reader's) ----------
@@ -33,6 +33,7 @@
   $('.side-min-btn').onclick = () => { const m = !K.theme.current().sideMin; K.theme.set({ sideMin: m }); $('.side-min-btn').title = m ? 'Expand sidebar' : 'Minimize sidebar'; setTimeout(movePill, 380); };
   window.addEventListener('resize', K.debounce(movePill, 80));
 
+  const P = () => ST.pages;
   // ---------- pages ----------
   const parts = () => (location.hash.replace(/^#\/?/, '') || K.data.settings.studioStart || 'overview').split('/').filter(Boolean).map(decodeURIComponent);
   const section = () => { const a = parts()[0]; return a === 'contracts' ? 'rights' : a === 'insights' ? 'dashboard' : a; };
@@ -42,7 +43,8 @@
     if (a === 'works' && b) return P.work(b, c);
     if (a === 'contracts' && b) return P.contract(b);
     if (a === 'staff') return P.staff(b, c);
-    if (['create', 'originals', 'market', 'events'].includes(a)) return P.planned(a);
+    if (a === 'create') return P.forge(b);
+    if (['originals', 'market', 'events'].includes(a)) return P.planned(a);
     return (P[['dashboard', 'works', 'submissions', 'rights', 'earnings', 'profile', 'settings'].includes(a) ? a : 'overview'])();
   }
   // a new view slides in and the old one leaves, like the Reader
@@ -59,7 +61,7 @@
     if (!ST.me) {
       show(el('p.muted', { role: 'status', text: 'Opening Koru Studio…' }));
       try { ST.me = await ST.get('/me'); }
-      catch (e) { if (mine === turn && ST.token()) show(el('div.empty', K.fox(), el('h3', { text: 'Couldn\'t open Studio' }), el('p', { text: e.message }), el('button.btn', { type: 'button', onclick: ST.render }, icon('refresh'), 'Try again'))); return; }
+      catch (e) { if (mine !== turn || !ST.token()) return; if (!e.status && parts()[0] === 'create') { ST.paintNav(); $('.sidebar').hidden = false; const kids = await P().forge(parts()[1]); if (mine === turn) { const inner = show([kids].flat(4).filter(Boolean)); inner.dataset.hash = location.hash; last = location.hash; } return; } if (mine === turn && ST.token()) show(el('div.empty', K.fox(), el('h3', { text: 'Couldn\'t open Studio' }), el('p', { text: e.message }), el('button.btn', { type: 'button', onclick: ST.render }, icon('refresh'), 'Try again'))); return; }
       if (mine !== turn) return;
       ST.look.sync();
     }

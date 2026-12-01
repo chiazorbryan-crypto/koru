@@ -139,7 +139,6 @@
 
   // sections that aren't built: said plainly, with nothing to press
   const PLANNED = {
-    create: ['Koru Forge', 'The creative workspace: pages, panels, speech bubbles, captions and sound effects, for page-based and vertical-scroll comics.', 'Until it\'s ready, draw in your own software and add the finished pages to a chapter in My works.'],
     originals: ['Koru Originals', 'Koru\'s own publishing programme. Every agreement is negotiated on its own, with no set percentage and no promised payments.', 'You can already mark a submission as Originals so reviewers know. Proposals, milestones and agreements come later.'],
     market: ['Koru Market', 'Digital products and publishing services from creators.', 'No listings, orders or payments exist yet, and the commission hasn\'t been decided.'],
     events: ['Koru Events', 'A directory of conventions, competitions, showcases and launches.', 'No events are listed yet.']

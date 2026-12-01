@@ -25,6 +25,8 @@
       "electron/**/*",
       "*.js",
       "*.css",
+      "forge/*.js",
+      "forge/*.css",
       "index.html",
       "icon.svg",
       "build/icon.ico",

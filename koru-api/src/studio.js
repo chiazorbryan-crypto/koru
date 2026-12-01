@@ -50,6 +50,8 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
   const staff = { reviewer: has('reviewer'), rights: has('rights'), legal: has('legal'), publisher: has('publisher'), lead: has('lead'), admin: isAdmin(env, me) };
   const anyStaff = staff.reviewer || staff.rights || staff.legal || staff.publisher || staff.lead;
   const need = role => { if (!staff[role]) fail(403, 'Not allowed'); };
+  // on your own work: only a lead may (the owner's choice, 1 December 2026), and it's in the audit log as that
+  const onOwn = (owner, what, target) => { if (owner !== me.id) return; if (!staff.lead) fail(403, `You can't ${what} your own work. Ask someone else on the team.`.replace('check rights', 'check rights on')); ctx.waitUntil(audit(env, me.id, 'studio.own.' + what.split(' ')[0], target)); };
   const now = Date.now();
   const str = (v, max) => clean(v, max).trim();
   const p = path.slice('/studio'.length) || '/';
@@ -338,7 +340,7 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
     need('reviewer');
     const sub = await one(env, 'SELECT b.*, s.owner FROM submissions b JOIN series s ON s.id = b.series_id WHERE b.id = ?', m[1]);
     if (!sub) return err(404, 'Not found');
-    if (sub.owner === me.id) return err(403, 'You can\'t review your own work.');
+    onOwn(sub.owner, 'review', sub.id);
     const b = await body(req), to = b.status, note = str(b.note, 2000);
     if (!(FLOW[sub.status] || []).includes(to)) return err(409, 'That isn\'t possible from here.');
     if (['changes', 'declined'].includes(to) && !note) return err(400, 'Tell the creator why.');
@@ -360,7 +362,7 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
     if (env.ENVIRONMENT !== 'dev') return err(403, 'Publishing isn\'t open yet.');
     const s = await one(env, 'SELECT * FROM series WHERE id = ?', m[1]);
     if (!s) return err(404, 'Not found');
-    if (s.owner === me.id) return err(403, 'You can\'t publish your own work.');
+    onOwn(s.owner, 'publish', s.id);
     const b = await body(req), label = b.label || 'independent';
     if (!LABELS[label]) return err(400, 'Pick how it\'s published.');
     if (label !== 'independent') return err(409, `"${LABELS[label]}" needs a signed agreement, and signing isn't available yet.`);
@@ -408,7 +410,7 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
     need('rights');
     const r = await one(env, 'SELECT r.*, s.owner FROM rights_records r JOIN series s ON s.id = r.series_id WHERE r.id = ?', m[1]);
     if (!r) return err(404, 'Not found');
-    if (r.owner === me.id) return err(403, 'You can\'t check rights on your own work.');
+    onOwn(r.owner, 'check rights', r.id);
     const b = await body(req), ev = str(b.evidence, 2000);
     if (!['documented', 'disputed', 'revoked', 'claimed'].includes(b.status)) return err(400, 'Bad status');
     if (!ev) return err(400, 'Write down what you checked.');

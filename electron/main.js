@@ -23,7 +23,8 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 protocol.registerSchemesAsPrivileged([{ scheme: 'koru', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
 const TEST_APP = !!process.env.KORU_TEST_APP;   // opened by studio/test/app.mjs, with its own folder
-const AUMID = TEST_APP ? 'app.koru.reader.test' : 'app.koru.reader.window';
+// (run from the code, it must not use the installed app's name: Windows would give Koru Electron's icon)
+const AUMID = TEST_APP ? 'app.koru.reader.test' : app.isPackaged ? 'app.koru.reader.window' : 'app.koru.reader.dev';
 if (process.platform === 'win32') app.setAppUserModelId(AUMID);
 
 // Graphics options (Settings → Graphics). Chromium only reads these at launch, so changes need a restart.
