@@ -234,7 +234,7 @@ html.android .selbar { position: fixed; left: 8px; right: 8px; bottom: 8px; z-in
 html.android .selbar::-webkit-scrollbar { display: none; }
 html.android .selbar > * { flex: none; }
 html.android :is(.shell, .lx-sheet, .an-sheet) .list.selecting { padding-bottom: 72px; }
-html.android:has(.selbar) .an-nav { transform: translateY(110%); }
+html.android body.an-selbar .an-nav { transform: translateY(110%); }
 
 /* ---------- Settings: a list of sections, each opening as its own page ---------- */
 html.android .set-layout { display: block; }

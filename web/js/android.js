@@ -397,7 +397,8 @@
   function tidyBars() {
     for (const b of document.querySelectorAll('.reader .rbar > button:not(.an-rx-off), .reader .rbar > a:not(.an-rx-off)')) if (!KEEP(b)) b.classList.add('an-rx-off');
   }
-  new MutationObserver(() => { if (html.classList.contains('reading')) tidyBars(); }).observe(document.body, { childList: true, subtree: true });
+  // only when buttons arrive: pages come and go all the time while you read
+  new MutationObserver(list => { if (html.classList.contains('reading') && list.some(m => m.target.closest?.('.rbar') || [...m.addedNodes].some(n => n.nodeType === 1 && (n.matches('.reader, .rbar, .rbar *') || n.querySelector('.rbar'))))) tidyBars(); }).observe(document.body, { childList: true, subtree: true });
   const label = b => String(b.getAttribute('title') || b.getAttribute('aria-label') || b.textContent || '').replace(/\s*\([^)]*\)\s*$/, '').replace(/:.*$/, '').trim();
   function readerSheet() {
     const btns = [...document.querySelectorAll('.reader .rbar .an-rx-off')].filter(b => !b.disabled && label(b));
@@ -409,18 +410,33 @@
         b.querySelector('svg')?.cloneNode(true) || icon('dot'), el('span', { text: label(b) }), b.classList.contains('on') ? el('i.an-dot') : null))
     ]);
   }
-  // long-press on the pages (not on the bars, the chapter list or the settings) opens it: the WebView's own
-  // long-press (contextmenu), so it comes at the phone's usual long-press time and a pinch never sets it off
-  document.addEventListener('contextmenu', e => {
-    if (!html.classList.contains('reading') || !e.target.closest?.('.reader') || e.target.closest?.('.rbar, .drawer, .rset, .an-sheet, input, textarea')) return;
-    e.preventDefault(); e.stopImmediatePropagation();
-    readerSheet();
-  }, true);
+  // Holding a finger still on the pages for about three seconds opens it. Moving, scrolling, a second finger or letting
+  // go cancels it, so a little hold while you scroll does nothing (and doesn't buzz).
+  const HOLD_MS = 3200;
+  const onPages = t => html.classList.contains('reading') && t.closest?.('.reader') && !t.closest('.rbar, .drawer, .rset, .an-sheet, .endcard, .autopop, input, textarea, button, a');
+  let hold = null;
+  const endHold = () => { if (hold) { clearTimeout(hold.t); hold = null; } };
+  document.addEventListener('touchstart', e => {
+    endHold();
+    if (e.touches.length !== 1 || !onPages(e.target)) return;
+    const h = hold = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: 0 };
+    h.t = setTimeout(() => {
+      if (hold !== h || !html.classList.contains('reading')) return;
+      hold = null; suppressUntil = performance.now() + 1500;   // letting go doesn't also tap what's under the finger
+      readerSheet();
+    }, HOLD_MS);
+  }, { passive: true, capture: true });
+  document.addEventListener('touchmove', e => { if (hold && (e.touches.length !== 1 || Math.hypot(e.touches[0].clientX - hold.x, e.touches[0].clientY - hold.y) > 12)) endHold(); }, { passive: true, capture: true });
+  for (const ev of ['touchend', 'touchcancel']) document.addEventListener(ev, endHold, { passive: true, capture: true });
+  document.addEventListener('scroll', endHold, { passive: true, capture: true });
+  // the WebView's own long-press (half a second) does nothing on the pages
+  document.addEventListener('contextmenu', e => { if (onPages(e.target)) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
 
   // ---------- the top bar follows the page ----------
   let barView = null, io = null, ioTarget = null, setPage = false;
   function refreshBar() {
     refreshT = 0;
+    document.body.classList.toggle('an-selbar', !!main.querySelector('.selbar'));   // (a class instead of html:has(): that one restyled the whole app on every change)
     const v = curView(), r = routeName();
     const deep = !isTop(r) || setPage;
     html.classList.toggle('an-nonav', r !== 'read' && !isTop(r));

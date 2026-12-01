@@ -94,32 +94,11 @@ public class MainActivity extends Activity implements KoruBackend.Opener {
         backend.setOpener(this);
 
         if (BuildConfig.DEBUG || BuildConfig.INSPECT) WebView.setWebContentsDebuggingEnabled(true);
-        web = new WebView(this);
-        web.setBackgroundColor(Color.parseColor("#07081a"));
-        WebSettings s = web.getSettings();
-        s.setJavaScriptEnabled(true);
-        s.setDomStorageEnabled(true);
-        s.setDatabaseEnabled(true);
-        s.setAllowFileAccess(false);
-        s.setAllowContentAccess(false);
-        s.setMediaPlaybackRequiresUserGesture(true);
-        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        s.setTextZoom(100);
-        s.setSupportZoom(false);
-        s.setBuiltInZoomControls(false);
-        s.setUseWideViewPort(true);
-        s.setLoadWithOverviewMode(false);
-        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        web.addJavascriptInterface(new Bridge(), "KoruNative");
-        web.setWebViewClient(new Client());
-        web.setWebChromeClient(new Chrome());
-        web.setDownloadListener((url, ua, disposition, mime, length) -> saveUrl(url, disposition, mime));
-
         // Edge to edge: the page fills the screen, and the system bars' space is kept free with padding
         // (dropped in full-screen reading).
         frame = new FrameLayout(this);
         frame.setBackground(bars);
-        frame.addView(web, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+        makeWeb();
         frame.setOnApplyWindowInsetsListener((v, insets) -> {
             if (immersive) v.setPadding(0, 0, 0, 0);
             else {
@@ -140,10 +119,81 @@ public class MainActivity extends Activity implements KoruBackend.Opener {
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
         if (Build.VERSION.SDK_INT >= 29) { getWindow().setNavigationBarContrastEnforced(false); getWindow().setStatusBarContrastEnforced(false); }
         setContentView(frame);
+        fastScreen();
         if (state == null) showSplash();
 
         if (state != null) web.restoreState(state);
         else web.loadUrl(ORIGIN + "/index.html");
+    }
+
+    // The page's WebView. Made again (at the same spot) if Android ends it to free memory, instead of Koru closing.
+    @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
+    private void makeWeb() {
+        web = new WebView(this);
+        web.setBackgroundColor(Color.parseColor("#07081a"));
+        WebSettings s = web.getSettings();
+        s.setJavaScriptEnabled(true);
+        s.setDomStorageEnabled(true);
+        s.setDatabaseEnabled(true);
+        s.setAllowFileAccess(false);
+        s.setAllowContentAccess(false);
+        s.setMediaPlaybackRequiresUserGesture(true);
+        s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        s.setTextZoom(100);
+        s.setSupportZoom(false);
+        s.setBuiltInZoomControls(false);
+        s.setUseWideViewPort(true);
+        s.setLoadWithOverviewMode(false);
+        web.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        // the page decides when to buzz (Bridge.haptic, on the frame): the WebView's own long-press buzz would come on every little hold
+        web.setHapticFeedbackEnabled(false);
+        // keep the page's process alive while Koru is on screen; let it go first when Koru is in the background
+        web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true);
+        web.addJavascriptInterface(new Bridge(), "KoruNative");
+        web.setWebViewClient(new Client());
+        web.setWebChromeClient(new Chrome());
+        web.setDownloadListener((url, ua, disposition, mime, length) -> saveUrl(url, disposition, mime));
+        frame.addView(web, 0, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT));
+    }
+
+    private long goneAt = 0;
+    /** The page's process ended (usually Android freeing memory): put a new one at the same spot. */
+    private void reviveWeb(WebView dead) {
+        if (dead != web) { try { dead.destroy(); } catch (Exception ignored) {} return; }
+        String url = dead.getUrl();
+        frame.removeView(dead);
+        try { dead.destroy(); } catch (Exception ignored) {}
+        bodies.clear();
+        if (fileWait != null) { try { fileWait.onReceiveValue(null); } catch (Exception ignored) {} fileWait = null; }
+        // from now on the reader keeps less in memory on this phone (reader.js reads this)
+        getSharedPreferences("koru", MODE_PRIVATE).edit().putBoolean("lowMem", true).apply();
+        long now = SystemClock.uptimeMillis();
+        boolean again = goneAt != 0 && now - goneAt < 20000;   // twice in a row: start from the Library instead
+        goneAt = now;
+        if (immersive) setFullscreen(false);
+        makeWeb();
+        web.loadUrl(again || url == null || !url.startsWith(ORIGIN + "/") ? ORIGIN + "/index.html" : url);
+    }
+
+    // Phones with a fast screen (90 or 120 Hz) often run apps at 60 unless they ask: ask for the fastest mode at this size.
+    private void fastScreen() {
+        try {
+            android.view.Display d = getDisplay();
+            if (d == null) return;
+            android.view.Display.Mode now = d.getMode(), best = now;
+            for (android.view.Display.Mode m : d.getSupportedModes())
+                if (m.getPhysicalWidth() == now.getPhysicalWidth() && m.getPhysicalHeight() == now.getPhysicalHeight() && m.getRefreshRate() > best.getRefreshRate() + 0.5f) best = m;
+            if (best.getModeId() == now.getModeId()) return;
+            android.view.WindowManager.LayoutParams p = getWindow().getAttributes();
+            p.preferredDisplayModeId = best.getModeId();
+            getWindow().setAttributes(p);
+        } catch (Exception ignored) {}
+    }
+
+    // Android is short of memory: the reader lets go of everything that isn't on screen
+    @Override public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (web != null && level >= TRIM_MEMORY_RUNNING_LOW) web.evaluateJavascript("window.KoruTrim&&window.KoruTrim(" + level + ")", null);
     }
 
     @Override protected void onSaveInstanceState(Bundle out) { super.onSaveInstanceState(out); web.saveState(out); }
@@ -237,6 +287,12 @@ public class MainActivity extends Activity implements KoruBackend.Opener {
         }
 
         @Override
+        public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+            reviveWeb(view);
+            return true;
+        }
+
+        @Override
         public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest req) {
             Uri u = req.getUrl();
             if (HOST.equals(u.getHost())) return false;
@@ -323,7 +379,7 @@ public class MainActivity extends Activity implements KoruBackend.Opener {
                 else if ("confirm".equals(kind)) c = Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM : HapticFeedbackConstants.CONTEXT_CLICK;
                 else if ("reject".equals(kind)) c = Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.REJECT : HapticFeedbackConstants.LONG_PRESS;
                 else c = HapticFeedbackConstants.CLOCK_TICK;
-                web.performHapticFeedback(c);
+                frame.performHapticFeedback(c);
             });
         }
         // Android's share sheet, for a link or some text
@@ -349,6 +405,8 @@ public class MainActivity extends Activity implements KoruBackend.Opener {
                 } catch (Exception e) { toast("Couldn't share it: " + e.getMessage(), "error"); }
             }).start();
         }
+        // Android has ended Koru's page for memory on this phone before
+        @JavascriptInterface public boolean lowMemory() { return getSharedPreferences("koru", MODE_PRIVATE).getBoolean("lowMem", false); }
         @JavascriptInterface public int cores() { return Runtime.getRuntime().availableProcessors(); }
         @JavascriptInterface public long memoryMb() {
             android.app.ActivityManager am = (android.app.ActivityManager) getSystemService(ACTIVITY_SERVICE);
