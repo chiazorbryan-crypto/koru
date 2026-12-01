@@ -1,4 +1,4 @@
-// Your Koru account (Settings → Library & sync): sign in with GitHub once, pick your name, and your library,
+// Your Koru account (Settings → Library & sync): sign in with GitHub or Google once, pick your name, and your library,
 // history, read marks, ratings, notes, shelves and stats are saved to your account and come back on any PC or
 // phone you sign in on. It's the same sign-in as Koru Together, so Chat works straight away too.
 // Saving and merging is sync.js (each device keeps one file in your account); the server is together-server/.
@@ -11,16 +11,21 @@
   const wait = ms => new Promise(r => setTimeout(r, ms));
   const openLink = url => (K.native?.() ? K.api.post('/k/open-external', { url }).catch(() => window.open(url, '_blank')) : window.open(url, '_blank'));
 
-  // GitHub's device sign-in (Koru shows a code, you type it on github.com/login/device)
-  async function signIn(status) {
-    const s = await T().api('/auth/start', { method: 'POST' });
+  // Device sign-in: Koru shows a code, you type it on github.com/login/device or google.com/device.
+  // Google is offered only where the server has it.
+  const WHO = { github: ['GitHub', 'press Authorize'], google: ['Google', 'pick your account'] };
+  async function offersGoogle() { try { return !!(await T().api('/health')).google; } catch { return false; } }
+  async function signIn(status, by = 'github') {
+    const [site, then] = WHO[by];
+    const s = await T().api('/auth/start', { method: 'POST', body: by === 'google' ? { provider: 'google' } : undefined });
+    if (by === 'google' && s.provider !== 'google') throw new Error('This server doesn\'t have Google sign-in yet.');
     navigator.clipboard?.writeText(s.code).catch(() => {});
     status.replaceChildren(
-      el('p', { text: 'On GitHub, enter this code and press Authorize:' }),
+      el('p', { text: `On ${site}, enter this code and ${then}. Only enter a code you asked for here yourself.` }),
       el('div.tg-bigcode', { text: s.code }),
-      el('div.row', el('button.btn.primary', { type: 'button', onclick: () => openLink(s.url) }, icon('external'), 'Open GitHub'),
+      el('div.row', el('button.btn.primary', { type: 'button', onclick: () => openLink(s.url) }, icon('external'), 'Open ' + site),
         el('button.btn', { type: 'button', onclick: () => navigator.clipboard?.writeText(s.code).then(() => K.toast('Code copied', 'ok')) }, icon('copy'), 'Copy code')),
-      el('small.muted', { text: 'The code is copied already. Waiting for GitHub…' }));
+      el('small.muted', { text: `The code is copied already. Waiting for ${site}…` }));
     openLink(s.url);
     let every = (s.interval || 5) * 1000;
     const until = Date.now() + (s.expires || 900) * 1000;
@@ -28,7 +33,7 @@
       await wait(every);
       const p = await T().api('/auth/poll', { method: 'POST', body: { device: s.device } });
       if (p.wait) { if (p.interval) every = p.interval * 1000; continue; }
-      T().setCfg({ token: p.token, user: p.user, crew: null, named: false });
+      T().setCfg({ token: p.token, user: p.user, crew: null, named: false, by, suggest: p.suggest || null });
       K.data.settings.acctSync = true; K.save('settings');   // this card says that signing in here saves to your account
       await T().refresh().catch(() => {});
       return p.user;
@@ -45,34 +50,37 @@
     };
     function paintOut() {
       const status = el('div.tg-signin');
-      const go = el('button.btn.primary', { type: 'button', onclick: async () => {
-        go.disabled = true;
-        try { const u = await signIn(status); K.toast('Signed in as ' + u.login, 'ok'); paint(); }
-        catch (e) { K.toast(e.message, 'error'); status.replaceChildren(); go.disabled = false; }
-      } }, icon('users'), 'Sign in with GitHub');
+      const using = by => async () => {
+        go.disabled = goog.disabled = true;
+        try { await signIn(status, by); K.toast('Signed in', 'ok'); paint(); }
+        catch (e) { K.toast(e.message, 'error'); status.replaceChildren(); go.disabled = goog.disabled = false; }
+      };
+      const go = el('button.btn.primary', { type: 'button', onclick: using('github') }, icon('users'), 'Sign in with GitHub');
+      const goog = el('button.btn.primary', { type: 'button', style: { display: 'none' }, onclick: using('google') }, icon('users'), 'Sign in with Google');
+      const note = el('small.muted', { text: 'GitHub is free. Koru never sees your password.' });
+      offersGoogle().then(on => { if (on) { goog.style.display = ''; note.textContent = 'Both are free, and Koru never sees your password or email. Use the same one every time: GitHub and Google make separate Koru accounts.'; } });
       body.replaceChildren(
         el('p.muted', { text: 'Sign in once and your favourites, history, read marks, ratings, notes, shelves and stats are saved to your account. Sign in on another PC or your phone and it all comes back. Chat signs in with it too.' }),
-        el('div.row', go, el('button.btn', { type: 'button', onclick: () => openLink('https://github.com/signup') }, icon('plus'), 'Make a GitHub account')),
-        status,
-        el('small.muted', { text: 'GitHub is free. Koru never sees your password.' }));
+        el('div.row', go, goog, el('button.btn', { type: 'button', onclick: () => openLink('https://github.com/signup') }, icon('plus'), 'Make a GitHub account')),
+        status, note);
     }
     // the name people see in Chat, picked once (changeable any time in your profile)
     function paintName() {
       const me = T().me();
-      const input = el('input.txt', { type: 'text', value: me?.name || me?.login || '', maxLength: 32, placeholder: 'Your name' });
+      const input = el('input.txt', { type: 'text', value: T().cfg().suggest || me?.name || me?.login || '', maxLength: 32, placeholder: 'Your name' });
       const save = el('button.btn.primary', { type: 'button', onclick: async () => {
         const n = input.value.trim(); if (!n) { input.focus(); return; }
         save.disabled = true;
         try {
           const j = await T().api('/me/name', { method: 'POST', body: { name: n } });
-          T().setCfg({ user: j.user, named: true });
+          T().setCfg({ user: j.user, named: true, suggest: null });
           K.toast('Hi, ' + n + '! Saving your library to your account…', 'ok');
           K.sync?.start(); await K.sync?.now(true).catch(() => {});
           paint();
         } catch (e) { K.toast(e.message, 'error'); save.disabled = false; }
       } }, icon('check'), 'Save');
       input.addEventListener('keydown', e => { if (e.key === 'Enter') save.click(); });
-      body.replaceChildren(el('p', { text: `Signed in as @${me?.login}. Pick your name: it's what friends see in Chat.` }), el('div.lookbar', input, save));
+      body.replaceChildren(el('p', { text: `Signed in${T().cfg().by === 'google' ? ' with Google' : ' as @' + me?.login}. Pick your name: it's what friends see in Chat.` }), el('div.lookbar', input, save));
       setTimeout(() => input.focus(), 50);
     }
     function paintIn() {
@@ -92,7 +100,7 @@
         T().signOut(); K.toast('Signed out. Your library stays on this device.', 'ok'); paint();
       } }, icon('logout'), el('span', { text: 'Sign out' }));
       body.replaceChildren(
-        el('div.acct-me', me.avatar ? el('img.acct-ava', { src: me.avatar, alt: '' }) : el('span.acct-ava'), el('div', el('b', { text: me.name || me.login || '' }), el('small.muted', { text: '@' + (me.login || '') + ' · GitHub' }))),
+        el('div.acct-me', me.avatar ? el('img.acct-ava', { src: me.avatar, alt: '' }) : el('span.acct-ava'), el('div', el('b', { text: me.name || me.login || '' }), el('small.muted', { text: /^google\./.test(me.login || '') ? 'Signed in with Google' : '@' + (me.login || '') + ' · GitHub' }))),
         state,
         el('label.acct-tgl', el('input', { type: 'checkbox', checked: on, onchange: e => { K.data.settings.acctSync = e.target.checked; K.save('settings'); if (e.target.checked) { K.sync?.start(); K.sync?.now(true).catch(() => {}); } paint(); } }),
           el('span', { text: 'Save my library and history to my account' })),
@@ -104,5 +112,5 @@
     return mk('users', 'Your Koru account', '', body);
   }
 
-  K.account = { panel, signedIn };
+  K.account = { panel, signedIn, signIn, offersGoogle };
 })();

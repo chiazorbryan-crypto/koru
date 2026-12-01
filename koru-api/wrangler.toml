@@ -49,6 +49,8 @@ name = "koru-api-dev"
 workers_dev = true
 
 [env.dev.vars]
+# Google sign-in (device flow). The id is public; GOOGLE_CLIENT_SECRET is a secret (`npx wrangler secret put`), never written here.
+GOOGLE_CLIENT_ID = "834105562369-koklcksvrvoftse4fjdctc2lt85jrmt8.apps.googleusercontent.com"
 GITHUB_CLIENT_ID = "Ov23liE7CuT5gdnzsMwr"
 MAX_MEMBERS = "600"
 # turns on the test-only sign-in (/v1/test/login), together with the TEST_LOGIN_KEY secret. Never set on the live server.
