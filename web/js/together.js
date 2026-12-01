@@ -2,7 +2,8 @@
 // The crew lives on the Koru Together server (together-server/, a Cloudflare Worker).
 //  - Sign in with GitHub (device sign-in: Koru shows a code, you enter it on github.com/login/device), then
 //    type the name your crew sees. Your PC and phone are the same person.
-//  - The person who makes a crew adds friends by their GitHub username; they show up once those friends sign in.
+//  - Friends (friends.js): search a username, send a request, and once it's accepted the two of you have a direct chat.
+//    Servers without friends (the old one) still show crews instead, where the owner adds people by GitHub username.
 //  - Reader: "Read together" shares where you are; friends tap "Read with them" and their Koru follows your page
 //    as you scroll, into the next chapter too. Touching the pages yourself pauses following; "Catch up" jumps back.
 //  - Chat: replies, emoji reactions, edit/delete, pins, bookmarks, reminders, forward, search, emoji picker,
@@ -22,21 +23,27 @@
   const setCfg = patch => { K.data.settings.together = { ...cfg(), ...patch }; K.save('settings'); };
   const ls = { get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 
-  const T = K.together = { ws: null, state: 'off', crews: null, crew: null, members: [], msgs: ls.get(CACHE, []), rt: {}, typing: {}, hosting: false, follow: null, paused: false, hasOlder: true, view: null, replyTo: null, editing: null, detached: false, profile: null };
+  const T = K.together = { ws: null, state: 'off', crews: null, crew: null, members: [], msgs: ls.get(CACHE, []), rt: {}, typing: {}, hosting: false, follow: null, paused: false, hasOlder: true, view: null, replyTo: null, editing: null, detached: false, profile: null,
+    friends: [], incoming: [], outgoing: [], live: new Map(), kept: new Map(), links: new Map() };   // live: what's known of each chat that isn't open; kept: messages of chats opened before; links: friends you're reading together with
   const server = () => String(cfg().server || (cfg().team ? TEAM_SERVER : DEFAULT_SERVER)).trim().replace(/\/+$/, '');
   const device = () => { let d = cfg().device; if (!d) { d = 'd' + (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : String(Math.random()).slice(2) + Date.now()).slice(0, 22); setCfg({ device: d }); } return d; };
   const me = () => cfg().user || null;
   const meId = () => cfg().user?.id;
   const signedIn = () => !!(cfg().token && cfg().user);
   const inCrew = () => signedIn() && !!cfg().crew;
+  const dms = () => signedIn() && !!cfg().dms;            // the server has friends and direct chats
+  const tickets = () => !!(cfg().team || cfg().api2);     // the new server: one-minute tickets for live connections
+  const isDm = () => T.crew?.kind === 'dm';
   const member = id => T.members.find(m => m.id === Number(id)) || (Number(id) === meId() ? { ...me(), presence: 'online' } : null);
   const nameOf = id => member(id)?.name || T.rt[id]?.name || 'Someone';
   const lastId = () => T.msgs.reduce((a, m) => Math.max(a, m.id || 0), 0);
-  const seen = () => ls.get(SEEN, 0);
+  const seenKey = () => dms() ? SEEN + ':' + cfg().crew : SEEN;   // each direct chat has its own
+  const seen = () => ls.get(seenKey(), 0);
   const unread = () => T.msgs.filter(m => m.id > seen() && m.user !== meId() && !m.deleted).length;
   const chatOpen = () => !!T.view?.list?.isConnected && !document.hidden;
   const send = o => { if (T.ws?.readyState === 1) { T.ws.send(JSON.stringify(o)); return true; } return false; };
   const wait = ms => new Promise(r => setTimeout(r, ms));
+  const phone = () => document.documentElement.classList.contains('android');
   const openLink = url => (K.native?.() ? K.api.post('/k/open-external', { url }).catch(() => window.open(url, '_blank')) : window.open(url, '_blank'));
   const nonce = () => 'n' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
   const copy = (t, msg = 'Copied') => navigator.clipboard?.writeText(t).then(() => K.toast(msg, 'ok'), () => K.toast('Couldn\'t copy', 'error'));
@@ -58,33 +65,70 @@
   Object.assign(T, { cfg, setCfg, device, signedIn, me, refresh: () => refresh(), signOut: () => signOutLocal() });
   async function refresh() {
     if (!signedIn()) return null;
-    const j = await api('/me'); T.koruId = j.koruId || null; T.team = Array.isArray(j.team) ? j.team : null;   // only the new server knows teams
+    const j = await api('/me'); if (!signedIn()) return null;
+    setCfg({ api2: 'koruId' in j || Array.isArray(j.friends), dms: Array.isArray(j.friends) });
+    if (dms()) takeFriends(j);
+    T.koruId = j.koruId || null; T.team = Array.isArray(j.team) ? j.team : null;   // only the new server knows teams
     setCfg({ user: j.user });
     // a crew you weren't in before: someone added you
     const had = T.crews ? new Set(T.crews.map(x => x.id)) : null;
     const fresh = had ? j.crews.filter(x => !had.has(x.id)) : [];
     T.crews = j.crews; T.profile = j.profile;
-    for (const c of fresh) if (c.owner !== meId()) {
+    for (const c of fresh) if (c.owner !== meId() && c.kind !== 'dm') {
       const by = c.members.find(x => x.id === c.owner)?.name || 'Someone';
       K.toast(by + ' added you to ' + c.name + '. Open it in Chat.', 'ok');
       K.setNavBadge?.('chat', true);
       try { if ((document.hidden || !document.hasFocus()) && typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification('Koru', { body: by + ' added you to ' + c.name }).onclick = () => { window.focus?.(); setCfg({ crew: c.id }); K.go('/chat'); }; } catch {}
     }
     // added to a crew while you had none open: open it
-    if (fresh.length && !cfg().crew) setCfg({ crew: fresh[0].id });
-    const c = j.crews.find(x => x.id === cfg().crew) || j.crews[0] || null;
+    if (fresh.length && !cfg().crew && !dms()) setCfg({ crew: fresh[0].id });
+    const c = j.crews.find(x => x.id === cfg().crew) || (dms() ? null : j.crews[0]) || null;
     if ((c?.id || null) !== (cfg().crew || null)) { setCfg({ crew: c?.id || null }); T.msgs = []; ls.set(CACHE, []); ls.set(SEEN, 0); }
     T.crew = c;
     if (c && T.state === 'off') connect();
     if (!c) disconnect();
     syncLite();
     pushStats();
+    badge();
     return j;
   }
   T.refresh = refresh;
+  // your friends and requests, from /me or from anything you did to one of them
+  let known = null;
+  function takeFriends(j) {
+    if (!Array.isArray(j.friends)) return;
+    const was = known; known = { f: new Set(j.friends.map(x => x.id)), i: new Set(j.incoming.map(x => x.id)), o: new Set(j.outgoing.map(x => x.id)) };
+    T.friends = j.friends; T.incoming = j.incoming; T.outgoing = j.outgoing;
+    if (was) {
+      for (const x of j.incoming) if (!was.i.has(x.id)) tellMe(x.name + ' wants to be your friend.', 'Friend request', '/chat');
+      for (const x of j.friends) if (was.o.has(x.id)) tellMe(x.name + ' accepted your friend request.', 'Friend request', x.conv ? '/chat/' + x.conv : '/chat');
+    }
+    K.friends?.paint(); badge();
+  }
+  function tellMe(text, title, to) {
+    K.toast(text, 'ok');
+    if (T.profile?.status === 'dnd') return;
+    try { if ((document.hidden || !document.hasFocus()) && typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification(title, { body: text }).onclick = () => { window.focus?.(); K.go(to); }; } catch {}
+  }
+  // open another chat. What was on screen is kept, and everything of the old one is let go first
+  function open(id) {
+    id = id || null;
+    if (id === (cfg().crew || null)) return;
+    if (T.follow) stopFollow(true);
+    stopVoice(true);
+    if (cfg().crew && !T.detached) { T.kept.set(cfg().crew, T.msgs.slice(-200)); if (T.kept.size > 30) T.kept.delete(T.kept.keys().next().value); }
+    const old = cfg().crew, lm = [...T.msgs].reverse().find(x => x.id && !x.deleted), was = { members: T.members, last: lm || null, reading: null, unread: false, lastId: lastId() };
+    disconnect(); asking++;
+    setCfg({ crew: id });
+    T.msgs = T.kept.get(id) || []; T.members = []; T.rt = {}; T.typing = {}; T.replyTo = null; T.editing = null; T.detached = false; T.hasOlder = true; lastIdKnown = 0; tries = 0;
+    T.crew = (T.crews || []).find(x => x.id === id) || null;
+    cache(); syncLite(); if (old && (T.crews || []).some(c => c.id === old && !c.closed)) T.live.set(old, was);
+    badge(); if (id) connect();
+  }
+  T.open = open;
   function signOutLocal() {
     disconnect();
-    const s = { ...cfg() }; delete s.token; delete s.user; delete s.crew; delete s.team; delete s.by; delete s.suggest; T.koruId = null; T.team = null; K.data.settings.together = s; K.save('settings');
+    const s = { ...cfg() }; delete s.token; delete s.user; delete s.crew; delete s.team; delete s.by; delete s.suggest; delete s.dms; delete s.api2; for (const x of Object.keys(localStorage).filter(x => x.startsWith(SEEN + ':'))) localStorage.removeItem(x); queue = []; known = null; T.friends = []; T.incoming = []; T.outgoing = []; T.live.clear(); T.kept.clear(); stopHosting(); T.koruId = null; T.team = null; K.data.settings.together = s; K.save('settings');
     T.crews = null; T.crew = null; T.msgs = []; ls.set(CACHE, []); K.setNavBadge?.('chat', false); syncLite();
   }
 
@@ -101,7 +145,7 @@
   function connect(ticket) {
     clearTimeout(retryT);
     if (!inCrew()) return;
-    if (cfg().team && typeof ticket !== 'string') {
+    if (tickets() && typeof ticket !== 'string') {
       const mine = ++asking; T.state = 'connecting'; paint();
       getTicket().then(t => { if (mine === asking) connect(t); }, () => { if (mine !== asking) return; T.state = 'off'; paint(); if (inCrew()) retryT = setTimeout(connect, Math.min(15000, 1000 * 2 ** ++tries)); });
       return;
@@ -145,8 +189,8 @@
   window.addEventListener('online', () => { if (inCrew() && T.state !== 'on') { tries = 0; connect(); } });
   // messages typed while the connection is re-opening go out the moment it's back
   let queue = [];
-  function sendOrQueue(o) { if (!send(o)) { queue.push(o); if (T.state === 'off') { tries = 0; connect(); } } }
-  function flushQueue() { const q = queue; queue = []; for (const o of q) send(o); }
+  function sendOrQueue(o) { if (!send(o)) { queue.push({ o, to: cfg().crew }); if (T.state === 'off') { tries = 0; connect(); } } }
+  function flushQueue() { const q = queue; queue = []; for (const x of q) if (x.to === cfg().crew) send(x.o); else queue.push(x); }   // only ever into the chat they were typed in
   function removed(deleted) {
     if (T.leaving) { T.leaving = false; return; }
     K.toast(deleted ? (T.crew?.name || 'The crew') + ' was deleted by its owner.' : 'You were removed from ' + (T.crew?.name || 'the crew') + '.', 'error');
@@ -162,13 +206,14 @@
   // the crews you aren't looking at get a light connection too, so you're online in all of them and hear about new messages
   const lite = new Map();
   function syncLite() {
-    const want = new Set(signedIn() ? (T.crews || []).map(c => c.id).filter(id => id !== cfg().crew) : []);
+    const want = new Set(signedIn() ? (T.crews || []).filter(c => !c.closed).map(c => c.id).filter(id => id !== cfg().crew).slice(-80) : []);
     for (const [id, l] of lite) if (!want.has(id)) { l.stop = true; clearTimeout(l.retry); clearInterval(l.ping); try { l.ws?.close(); } catch {} lite.delete(id); }
+    for (const id of [...T.live.keys()]) if (!want.has(id)) T.live.delete(id);
     for (const id of want) if (!lite.has(id)) openLite(id, { tries: 0 });
   }
   function openLite(id, l) {
     lite.set(id, l);
-    if (cfg().team && !l.ticket) { getTicket().then(t => { if (l.stop || lite.get(id) !== l) return; l.ticket = t; openLite(id, l); }, () => { if (!l.stop && lite.get(id) === l) l.retry = setTimeout(() => openLite(id, l), Math.min(30000, 1000 * 2 ** ++l.tries)); }); return; }
+    if (tickets() && !l.ticket) { getTicket().then(t => { if (l.stop || lite.get(id) !== l) return; l.ticket = t; openLite(id, l); }, () => { if (!l.stop && lite.get(id) === l) l.retry = setTimeout(() => openLite(id, l), Math.min(30000, 1000 * 2 ** ++l.tries)); }); return; }
     let ws; try { ws = socket(id, l.ticket, { lite: '1' }); } catch { return; }
     l.ticket = null;
     l.ws = ws;
@@ -176,9 +221,24 @@
     ws.onmessage = e => {
       if (e.data === 'pong') return;
       let m; try { m = JSON.parse(e.data); } catch { return; }
-      if (m.t === 'lite') { l.last = Math.max(l.last || 0, m.lastId || 0); return; }
+      if (m.t === 'lite') {
+        l.last = Math.max(l.last || 0, m.lastId || 0);
+        if (dms() && m.members) { const r = Object.entries(m.reading || {}).find(([u]) => Number(u) !== meId()); setLive(id, { members: m.members, reading: r ? r[1] : null, lastId: m.lastId, read: m.read, last: m.last, unread: !!m.last && m.last.user !== meId() && m.last.id > Math.max(m.read || 0, ls.get(SEEN + ':' + id, 0)) }); }
+        return;
+      }
+      if (m.t === 'presence') { if (dms()) setLive(id, { members: m.members }); return; }
+      if (m.t === 'closed') { refresh().catch(() => {}); return; }
+      if (m.t === 'read') { if (dms() && m.id >= (T.live.get(id)?.lastId || 0)) setLive(id, { unread: false }); return; }
+      if (m.t === 'reading') {
+        if (!dms() || m.user === meId()) return;
+        const was = T.live.get(id)?.reading; setLive(id, { reading: m.reading });
+        if (m.reading && !was) inviteFrom(id, m.user, m.reading);
+        return;
+      }
       const x = m.t === 'msg' ? m.m : null;
       if (x?.id && x.id > (l.last || 0)) l.last = x.id; else return;   // only brand-new messages, not edits or reactions
+      if (dms()) setLive(id, { lastId: x.id, last: { id: x.id, at: x.at, user: x.user, kind: x.kind, text: String(x.text || '').slice(0, 120) }, unread: x.user !== meId() });
+      if (dms() && T.profile?.status === 'dnd') { badge(); return; }
       if (x.user !== meId() && !x.deleted) {
         const c = T.crews?.find(y => y.id === id);
         K.setNavBadge?.('chat', true);
@@ -188,6 +248,7 @@
     ws.onclose = e => { clearInterval(l.ping); if (l.stop || lite.get(id) !== l) return; if (e.code === 4003) { lite.delete(id); refresh().catch(() => {}); return; } l.retry = setTimeout(() => openLite(id, l), Math.min(30000, 1000 * 2 ** ++l.tries)); };
   }
   T.syncLite = syncLite;
+  function setLive(id, patch) { T.live.set(id, { ...(T.live.get(id) || {}), ...patch }); K.friends?.paint(); badge(); }
 
   // ---------- what the server sends ----------
   function upsert(x) {
@@ -197,7 +258,7 @@
   }
   function on(m) {
     if (m.t === 'init') {
-      T.members = m.members || []; T.rt = m.rt || {};
+      T.members = m.members || []; T.rt = m.rt || {}; if (isDm()) K.friends?.paint();
       if (m.crew) T.crew = { ...T.crew, ...m.crew };
       if (m.me) setCfg({ user: { ...me(), ...m.me } });
       const have = T.detached ? 0 : lastId();
@@ -215,7 +276,7 @@
       if (T.detached) { if (x.user === meId()) jumpPresent(); return; }
       const isNew = upsert(x);
       delete T.typing[x.user];
-      cache(); paintList(); badge();
+      cache(); paintList(); badge(); if (dms()) K.friends?.paint();
       if (isNew && x.user !== meId()) notify(x);
     } else if (m.t === 'since') {
       for (const x of m.msgs) upsert(x);
@@ -224,6 +285,10 @@
       const i = T.msgs.findIndex(y => y.id === m.m.id);
       if (i >= 0) { T.msgs[i] = m.m; cache(); paintOne(m.m); }
       for (const p of [T.view?.panelList]) if (p) p.dispatchEvent(new CustomEvent('upd', { detail: m.m }));
+    } else if (m.t === 'closed') {
+      if (T.crew) T.crew.closed = !!m.closed;
+      if (m.closed) { T.rt = {}; if (T.follow) stopFollow(true); }
+      refresh().catch(() => {}).finally(route);
     } else if (m.t === 'fail') {
       T.msgs = T.msgs.filter(y => y.nonce !== m.nonce || y.id); paintList(); K.toast(m.error, 'error');
     } else if (m.t === 'pinned') {
@@ -240,7 +305,7 @@
     } else if (m.t === 'pins' || m.t === 'search') {
       showPanel(m.t === 'pins' ? 'Pinned messages' : 'Search: ' + m.q, m.msgs.slice().reverse(), m.t === 'pins' ? 'Nothing pinned yet. Pin a message from its menu.' : 'Nothing found.');
     } else if (m.t === 'presence') {
-      T.members = m.members || []; if (T.crew) T.crew.members = T.members; paintHead(); paintPill();
+      T.members = m.members || []; if (T.crew) T.crew.members = T.members; paintHead(); paintPill(); if (isDm()) K.friends?.paint();
     } else if (m.t === 'pos') {
       const key = String(m.user);
       if (m.user === meId()) return;   // your other device
@@ -248,7 +313,7 @@
       if (m.pos) T.rt[key] = { name: m.name, pos: m.pos, at: m.at }; else delete T.rt[key];
       if (T.follow === key) { if (m.pos) { if (!T.paused) K.readerGoto?.(m.pos); } else { K.toast(m.name + ' stopped reading together'); stopFollow(true); } }
       else if (m.pos && !was) invite(key);
-      paintReading(); paintPill();
+      paintReading(); paintPill(); if (isDm()) K.friends?.paint();
     } else if (m.t === 'typing') {
       T.typing[m.user] = Date.now(); paintTyping(); setTimeout(paintTyping, 4200);
     } else if (m.t === 'removed') removed(m.deleted);
@@ -263,8 +328,8 @@
   }
   let lastIdKnown = 0;
   function cache() { if (!T.detached) { lastIdKnown = Math.max(lastIdKnown, lastId()); ls.set(CACHE, T.msgs.filter(x => x.id).slice(-200)); } }
-  function markSeen() { if (chatOpen() && !T.detached && lastId() > seen()) { ls.set(SEEN, lastId()); K.setNavBadge?.('chat', false); } }
-  function badge() { markSeen(); K.setNavBadge?.('chat', unread() > 0); }
+  function markSeen() { if (chatOpen() && !T.detached && lastId() > seen()) { ls.set(seenKey(), lastId()); if (dms()) send({ t: 'read', id: lastId() }); else K.setNavBadge?.('chat', false); } }
+  function badge() { markSeen(); K.setNavBadge?.('chat', unread() > 0 || (dms() && (T.incoming.length > 0 || [...T.live.values()].some(x => x.unread)))); }
 
   // a message while you're elsewhere: a toast in Koru, a Windows notification when Koru is in the background
   const preview = x => x.deleted ? 'deleted a message' : x.kind === 'share' ? 'shared ' + (x.data?.title || 'a series') : x.kind === 'together' ? 'is reading ' + (x.data?.title || '') + ' together'
@@ -297,6 +362,25 @@
     setTimeout(() => card.remove(), 20000);
   }
 
+  // the same, from a friend whose chat isn't open
+  function inviteFrom(conv, user, r) {
+    if (T.follow || T.profile?.status === 'dnd') return;
+    const f = T.friends.find(x => x.id === user); if (!f) return;
+    document.querySelector('.tg-invite')?.remove();
+    const card = el('div.tg-invite.glass', r.cover ? el('img', { src: r.cover, alt: '', loading: 'lazy' }) : null,
+      el('div.tg-it', el('b', { text: f.name + ' is reading' }), el('span', { text: r.title + ' · ' + r.chapterName })),
+      el('button.btn.small.primary', { onclick: () => { card.remove(); joinFriend(conv, user); } }, 'Read with them'),
+      el('button.btn.small.icon', { title: 'Not now', onclick: () => card.remove() }, icon('x')));
+    document.body.append(card); setTimeout(() => card.remove(), 20000);
+  }
+  // open their chat's connection, then follow them
+  async function joinFriend(conv, user) {
+    if (conv !== cfg().crew) open(conv);
+    for (let i = 0; i < 40 && cfg().crew === conv; i++) { if (T.rt[String(user)]?.pos) { follow(user); return; } await wait(200); }
+    if (cfg().crew === conv) K.toast('They aren\'t reading right now.');
+  }
+  T.joinFriend = joinFriend;
+
   // ---------- reading together ----------
   let posT = 0, lastSent = '';
   function sharePos(force) {
@@ -305,9 +389,49 @@
     if (!p) return;   // a chapter is loading: keep sharing the last spot (stopping is only ever on purpose)
     const s = JSON.stringify(p);
     if (!force && s === lastSent) return;
+    if (dms()) { lastSent = s; for (const l of T.links.values()) if (l.ws?.readyState === 1) l.ws.send(JSON.stringify({ t: 'pos', pos: p })); return; }
     if (send({ t: 'pos', pos: p })) lastSent = s;
   }
+  // Direct chats: your spot goes to the friends you picked, each over a connection of its own, so opening another
+  // chat meanwhile doesn't end it
+  function linkUp(conv, name) {
+    const l = { name, tries: 0, hello: true, ws: null, stop: false }; T.links.set(conv, l);
+    const go = async () => {
+      let ws; try { ws = socket(conv, await getTicket()); } catch { if (!l.stop) l.retry = setTimeout(go, Math.min(15000, 1000 * 2 ** ++l.tries)); return; }
+      if (l.stop) { try { ws.close(); } catch {} return; }
+      l.ws = ws;
+      ws.onopen = () => {
+        l.tries = 0; clearInterval(l.ping); l.ping = setInterval(() => { if (ws.readyState === 1) ws.send('ping'); }, 20000);
+        const p = K.readerPos?.(); if (!p) return;
+        if (l.hello) { l.hello = false; ws.send(JSON.stringify({ t: 'send', kind: 'together', text: 'started reading together', data: p, nonce: nonce() })); }
+        ws.send(JSON.stringify({ t: 'pos', pos: p }));
+      };
+      ws.onmessage = e => { if (e.data !== 'pong' && /^\{"t":"closed","closed":true/.test(e.data)) unlink(conv); };
+      ws.onclose = () => { clearInterval(l.ping); if (l.stop) return; l.retry = setTimeout(go, Math.min(15000, 500 * 2 ** ++l.tries)); };
+    };
+    go();
+  }
+  function unlink(conv) {
+    const l = T.links.get(conv); if (!l) return;
+    l.stop = true; clearTimeout(l.retry); clearInterval(l.ping); T.links.delete(conv);
+    try { if (l.ws?.readyState === 1) l.ws.send(JSON.stringify({ t: 'pos', pos: null })); l.ws?.close(); } catch {}
+    if (T.hosting && !T.links.size) { stopHosting(); paintReaderBtn(); K.toast('Stopped reading together'); } else paintPill();
+  }
+  function stopHosting() { for (const c of [...T.links.keys()]) { const l = T.links.get(c); l.stop = true; clearTimeout(l.retry); clearInterval(l.ping); try { if (l.ws?.readyState === 1) l.ws.send(JSON.stringify({ t: 'pos', pos: null })); l.ws?.close(); } catch {} } T.links.clear(); if (T.hosting) { T.hosting = false; clearInterval(posT); lastSent = ''; paintPill(); } }
+  async function hostFriends() {
+    if (T.hosting) { stopHosting(); K.toast('Stopped reading together'); paintReaderBtn(); pushStats(true); return; }
+    const list = T.friends.filter(f => f.conv);
+    if (!list.length) { K.toast('Add a friend in the Chat tab first.'); return; }
+    const pick = list.length === 1 ? list : await K.friends.pick('Read together with', { many: true, last: 'koru-tg-readwith', go: 'Start' });
+    if (!pick?.length || T.hosting || !dms()) return;
+    T.hosting = true; stopFollow(true); lastSent = '';
+    for (const f of pick) linkUp(f.conv, f.name);
+    posT = setInterval(() => sharePos(), 150);
+    K.toast(pick.map(f => f.name).join(', ') + ' can follow along now', 'ok');
+    paintPill(); paintReaderBtn(); pushStats(true);
+  }
   T.toggleHost = () => {
+    if (dms()) { hostFriends(); return; }
     if (!inCrew()) { K.toast('Sign in and make or join a crew in the Chat tab first.'); return; }
     T.hosting = !T.hosting;
     if (T.hosting) {
@@ -343,13 +467,14 @@
     if (!T.hosting && !T.follow) { pill?.remove(); return; }
     if (!pill) { pill = el('div.tg-pill.glass'); document.body.append(pill); }
     const others = T.members.filter(m => m.online && m.id !== meId()).map(m => m.name);
-    if (T.hosting) pill.replaceChildren(el('i.tg-live'), el('span', { text: 'Reading together' + (others.length ? ' · ' + others.join(', ') + ' online' : '') }),
+    if (T.hosting && dms()) pill.replaceChildren(el('i.tg-live'), el('span', { text: 'Reading together with ' + [...T.links.values()].map(l => l.name).join(', ') }), el('button.btn.small', { onclick: () => T.toggleHost() }, 'Stop'));
+    else if (T.hosting) pill.replaceChildren(el('i.tg-live'), el('span', { text: 'Reading together' + (others.length ? ' · ' + others.join(', ') + ' online' : '') }),
       el('button.btn.small', { onclick: () => T.toggleHost() }, 'Stop'));
     else pill.replaceChildren(...[el('i.tg-live' + (T.paused ? '.off' : '')), el('span', { text: (T.paused ? 'Paused · ' : 'Following ') + nameOf(T.follow) }),
       T.paused ? el('button.btn.small.primary', { onclick: () => { T.paused = false; const r = T.rt[T.follow]; if (r?.pos) K.readerGoto?.(r.pos); paintPill(); } }, 'Catch up') : null,
       el('button.btn.small', { onclick: () => stopFollow() }, 'Stop')].filter(Boolean));
   }
-  T.readerButton = () => inCrew() ? el('button.btn.icon.tg-rbtn' + (T.hosting ? '.on' : ''), { title: 'Read together: your crew can follow your page', onclick: () => T.toggleHost() }, icon('users')) : null;
+  T.readerButton = () => inCrew() || dms() ? el('button.btn.icon.tg-rbtn' + (T.hosting ? '.on' : ''), { title: 'Read together: ' + (dms() ? 'friends you pick' : 'your crew') + ' can follow your page', onclick: () => T.toggleHost() }, icon('users')) : null;
   function paintReaderBtn() { document.querySelectorAll('.tg-rbtn').forEach(b => b.classList.toggle('on', T.hosting)); }
 
   // ---------- your Koru info on your profile (streak, badges, chapters, top series) ----------
@@ -465,7 +590,7 @@
     const L = v.list, nearBottom = L.scrollHeight - L.scrollTop - L.clientHeight < 160, prevH = L.scrollHeight, prevTop = L.scrollTop;
     const out = []; let day = '', prev = null;
     if (T.hasOlder && T.msgs.length) out.push(el('button.btn.small.tg-older', { onclick: () => send({ t: 'older', before: T.msgs[0].id }) }, 'Load earlier messages'));
-    if (!T.msgs.length) out.push(el('div.tg-empty', T.state === 'on' ? [el('div.tg-wave-hi', { text: '👋' }), el('b', { text: 'Welcome to ' + (T.crew?.name || 'your crew') }), el('span', { text: 'Say hi, send a meme, or start reading together from any chapter.' })] : 'Connecting…'));
+    if (!T.msgs.length) out.push(el('div.tg-empty', T.state === 'on' ? [el('div.tg-wave-hi', { text: '👋' }), el('b', { text: isDm() ? T.crew.name : 'Welcome to ' + (T.crew?.name || 'your crew') }), el('span', { text: isDm() && T.crew.closed ? 'You aren\'t friends any more.' : 'Say hi, send a meme, or start reading together from any chapter.' })] : 'Connecting…'));
     for (const m of T.msgs) { const d = dayOf(m.at || Date.now()); if (d !== day) { day = d; prev = null; out.push(el('div.tg-day', el('span', { text: d }))); } out.push(msgEl(m, prev)); prev = m; }
     L.replaceChildren(...out);
     if (keepTop) L.scrollTop = prevTop + (L.scrollHeight - prevH);
@@ -506,7 +631,7 @@
     const now = Date.now(), due = list.filter(r => r.at <= now), rest = list.filter(r => r.at > now);
     for (const r of due) {
       K.toast('Reminder: ' + r.msg.name + ': ' + String(r.msg.text).slice(0, 60));
-      try { if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification('Reminder', { body: r.msg.name + ': ' + String(r.msg.text).slice(0, 120) }).onclick = () => { window.focus?.(); K.go('/chat'); setTimeout(() => jumpTo(r.msg.id), 600); }; } catch {}
+      try { if (typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification('Reminder', { body: r.msg.name + ': ' + String(r.msg.text).slice(0, 120) }).onclick = () => { window.focus?.(); if (dms()) { K.go('/chat/' + r.crew); } else K.go('/chat'); setTimeout(() => { if (cfg().crew === r.crew) jumpTo(r.msg.id); }, dms() ? 1800 : 600); }; } catch {}
     }
     if (due.length) ls.set(REM, rest);
     if (rest.length) remT = setTimeout(scheduleReminders, Math.min(...rest.map(r => r.at)) - now + 200);
@@ -514,7 +639,7 @@
   function msgMenu(m, anchor, ev) {
     const mine = m.user === meId(), owner = T.crew?.owner === meId();
     const marked = bookmarks().some(x => x.id === m.id && x.crew === cfg().crew);
-    const others = (T.crews || []).filter(c => c.id !== cfg().crew);
+    const others = (T.crews || []).filter(c => c.id !== cfg().crew && !c.closed), shut = !!T.crew?.closed;
     const item = (ic, label, fn, cls = '') => el('button.tg-mi' + cls, { onclick: () => { close(); fn(); } }, icon(ic), el('span', { text: label }));
     const sub = (ic, label, build) => el('button.tg-mi.sub', { onclick: e => { const r = e.currentTarget.getBoundingClientRect(); build(r); } }, icon(ic), el('span', { text: label }), icon('next', 'tg-chev'));
     const text = m.kind === 'text' ? m.text : m.data?.url || preview(m);
@@ -522,10 +647,10 @@
       el('div.tg-qr', ...recent().slice(0, 4).map(e => el('button', { title: e, onclick: () => { close(); react(m, e); } }, el('span', { text: e })))),
       sub('smile', 'Add Reaction', r => { close(); emojiPicker({ getBoundingClientRect: () => r }, e => react(m, e)); }),
       el('hr'),
-      mine && m.kind === 'text' ? item('pencil', 'Edit Message', () => startEdit(m)) : null,
-      item('reply', 'Reply', () => startReply(m)),
+      mine && m.kind === 'text' && !shut ? item('pencil', 'Edit Message', () => startEdit(m)) : null,
+      shut ? null : item('reply', 'Reply', () => startReply(m)),
       others.length ? sub('forward', 'Forward', r => {
-        const fm = el('div.menu.glass.tg-ctx', el('small.muted', { text: 'Forward to' }), ...others.map(c => el('button.tg-mi', { onclick: async () => { fm.remove(); try { await api(`/crews/${c.id}/messages`, { method: 'POST', body: { kind: m.kind, text: m.text, data: m.data, fwd: T.crew?.name || 'a crew' } }); K.toast('Forwarded to ' + c.name, 'ok'); } catch (er) { K.toast(er.message, 'error'); } } }, icon('users'), el('span', { text: c.name }))));
+        const fm = el('div.menu.glass.tg-ctx', el('small.muted', { text: 'Forward to' }), ...others.map(c => el('button.tg-mi', { onclick: async () => { fm.remove(); try { await api(`/crews/${c.id}/messages`, { method: 'POST', body: { kind: m.kind, text: m.text, data: m.data, fwd: isDm() ? 'a direct chat' : T.crew?.name || 'a crew' } }); K.toast('Forwarded to ' + c.name, 'ok'); } catch (er) { K.toast(er.message, 'error'); } } }, icon('users'), el('span', { text: c.name }))));
         placeMenu(fm, r.right + 4, r.top); close(true);
       }) : null,
       el('hr'),
@@ -537,7 +662,7 @@
         const rm = el('div.menu.glass.tg-ctx', ...opts.map(([l, ms]) => el('button.tg-mi', { onclick: () => { rm.remove(); remind(m, ms, l.toLowerCase()); } }, icon('clock'), el('span', { text: l }))));
         placeMenu(rm, r.right + 4, r.top); close(true);
       }),
-      item('unread', 'Mark Unread', () => { ls.set(SEEN, Math.max(0, m.id - 1)); K.setNavBadge?.('chat', true); K.toast('Marked unread'); }),
+      item('unread', 'Mark Unread', () => { ls.set(seenKey(), Math.max(0, m.id - 1)); K.setNavBadge?.('chat', true); K.toast('Marked unread'); }),
       mine || owner ? el('hr') : null,
       mine || owner ? item('trash', 'Delete Message', () => { if (confirm('Delete this message? It can\'t be undone.')) sendOrQueue({ t: 'del', id: m.id }); }, '.danger') : null);
     let gone = false;
@@ -555,8 +680,10 @@
     menu.style.top = Math.max(8, Math.min(y, innerHeight - h - 8)) + 'px';
     if (!menu._auto) {
       menu._auto = true;
-      const out = e => { if (!menu.contains(e.target)) { menu.remove(); document.removeEventListener('pointerdown', out, true); } };
-      setTimeout(() => document.addEventListener('pointerdown', out, true), 0);
+      const off = () => { menu.remove(); document.removeEventListener('pointerdown', out, true); document.removeEventListener('keydown', esc, true); };
+      const out = e => { if (!menu.contains(e.target)) off(); };
+      const esc = e => { if (!menu.isConnected) off(); else if (e.key === 'Escape') { e.stopPropagation(); off(); } };   // (the phone's back button sends this too)
+      setTimeout(() => { document.addEventListener('pointerdown', out, true); document.addEventListener('keydown', esc, true); }, 0);
     }
   }
 
@@ -631,8 +758,10 @@
   }
 
   // ---------- sending ----------
-  function sendMsg(o) {
+  // `to`: the chat it was meant for, when sending took a while (an upload) and you may have opened another one since
+  function sendMsg(o, to) {
     const n = nonce();
+    if (to && to !== cfg().crew) { api(`/crews/${to}/messages`, { method: 'POST', body: { ...o, fwd: null, nonce: n } }).catch(e => K.toast(e.message, 'error')); return; }
     const msg = { t: 'send', ...o, nonce: n, reply: T.replyTo?.id || undefined };
     // shown at once, greyed until the server confirms it (usually a few hundred ms)
     T.msgs.push({ nonce: n, at: Date.now(), user: meId(), name: me()?.name, kind: o.kind || 'text', text: o.text || '', data: o.data || null, reply: T.replyTo ? { id: T.replyTo.id, user: T.replyTo.user, name: T.replyTo.name, kind: T.replyTo.kind, text: T.replyTo.text } : null });
@@ -658,23 +787,29 @@
   }
   T.upload = upload;
   // the reader's page right-click menu: "Send to <crew>" posts that page into your crew's chat
-  (K.pageMenuItems ||= []).push(info => (inCrew() && T.crew) ? [['send', 'Send to ' + T.crew.name, async () => {
-    const tag = K.toast('Sending the page to ' + T.crew.name + '…');
+  (K.pageMenuItems ||= []).push(info => dms() ? (T.friends.length ? [['send', 'Send to a friend', async () => {
+    const pick = T.friends.filter(f => f.conv).length === 1 ? T.friends.filter(f => f.conv) : await K.friends.pick('Send this page to', { many: true, go: 'Send' });
+    if (pick?.length) sendPage(info, pick.map(f => [f.conv, f.name]));
+  }]] : []) : (inCrew() && T.crew) ? [['send', 'Send to ' + T.crew.name, () => sendPage(info, [[cfg().crew, T.crew.name]])]] : []);
+  async function sendPage(info, to) {
+    const names = to.map(x => x[1]).join(', ');
+    K.toast('Sending the page to ' + names + '…');
     try {
       let blob = await info.file();
       if (!/^image\/(png|jpeg|gif|webp)$/.test(blob.type)) blob = new Blob([blob], { type: 'image/jpeg' });
       const s = await shrink(new File([blob], 'page.' + (blob.type.split('/')[1] || 'jpg'), { type: blob.type }));
       const u = await upload(s.blob, s.blob.type || blob.type);
-      sendMsg({ kind: 'image', data: { url: u.url, w: s.w, h: s.h, name: `${info.title} · ${String(info.chapterName || '').replace(/ — .*/, '')} · page ${info.page + 1}`.slice(0, 80) } });
-      K.toast('Sent to ' + T.crew.name, 'ok');
+      for (const [id] of to) sendMsg({ kind: 'image', data: { url: u.url, w: s.w, h: s.h, name: `${info.title} · ${String(info.chapterName || '').replace(/ — .*/, '')} · page ${info.page + 1}`.slice(0, 80) } }, id);
+      K.toast('Sent to ' + names, 'ok');
     } catch (e) { K.toast(e.message || "Couldn't send that page", 'error'); }
-  }]] : []);
+  }
   async function sendPictures(files) {
+    const to = cfg().crew; if (T.crew?.closed) return;
     for (const f of files) {
       if (!/^image\/(png|jpeg|gif|webp)$/.test(f.type)) { K.toast('Only pictures and GIFs can be sent.', 'error'); continue; }
       const tag = el('div.tg-uploading', icon('image'), 'Sending ' + (f.name || 'picture') + '…');
       T.view?.compose?.before(tag);
-      try { const s = await shrink(f); const u = await upload(s.blob, s.blob.type || f.type); sendMsg({ kind: 'image', data: { url: u.url, w: s.w, h: s.h, name: String(f.name || '').slice(0, 80) } }); }
+      try { const s = await shrink(f); const u = await upload(s.blob, s.blob.type || f.type); sendMsg({ kind: 'image', data: { url: u.url, w: s.w, h: s.h, name: String(f.name || '').slice(0, 80) } }, to); }
       catch (e) { K.toast(e.message, 'error'); }
       finally { tag.remove(); }
     }
@@ -693,7 +828,7 @@
     const ac = new (window.AudioContext || window.webkitAudioContext)(), an = ac.createAnalyser(); an.fftSize = 256;
     ac.createMediaStreamSource(stream).connect(an);
     const buf = new Uint8Array(an.fftSize);
-    const t0 = Date.now();
+    const t0 = Date.now(), to = cfg().crew;
     rec = { mr, stream, ac, cancel: false };
     mr.ondataavailable = e => e.data.size && chunks.push(e.data);
     const timeEl = el('b', { text: '0:00' }), meter = el('i.tg-rmeter');
@@ -717,7 +852,7 @@
       // 48 bars for the wave
       const wave = []; const step = Math.max(1, levels.length / 48); for (let i = 0; i < levels.length && wave.length < 48; i += step) wave.push(Math.round(Math.max(...levels.slice(Math.floor(i), Math.floor(i + step)))));
       const tag = el('div.tg-uploading', icon('mic'), 'Sending voice message…'); T.view?.compose?.before(tag);
-      try { const u = await upload(blob, blob.type); sendMsg({ kind: 'voice', data: { url: u.url, dur: Math.round(dur * 10) / 10, wave } }); }
+      try { const u = await upload(blob, blob.type); sendMsg({ kind: 'voice', data: { url: u.url, dur: Math.round(dur * 10) / 10, wave } }, to); }
       catch (e) { K.toast(e.message, 'error'); }
       finally { tag.remove(); }
     };
@@ -744,6 +879,11 @@
           try { await api(`/crews/${T.crew.id}/members/${m.id}`, { method: 'DELETE' }); K.toast(m.name + ' removed'); } catch (er) { K.toast(er.message, 'error'); }
         } }, icon('x')) : null);
     }));
+    if (isDm()) {
+      const f = T.members.find(m => m.id !== meId());
+      v.who?.replaceChildren(...(f ? [face(f, '', true)] : []));
+      if (v.sub) v.sub.textContent = T.crew.closed ? 'Not friends any more' : !f ? '' : T.rt[String(f.id)]?.pos ? '📖 Reading ' + T.rt[String(f.id)].pos.title : f.custom || (f.online ? PRESENCE[f.presence] : f.last ? 'Last seen ' + K.ago(f.last) : 'Offline');
+    }
     v.status.textContent = T.state === 'on' ? '' : T.state === 'connecting' ? 'Connecting…' : 'Offline, reconnecting…';
   }
   function paintReading() {
@@ -764,6 +904,7 @@
       : e ? [el('span', { text: 'Editing message · Enter to save, Esc to cancel' }), el('button.tg-x', { title: 'Cancel edit', onclick: cancelEdit }, icon('x'))] : []));
     v.bar.classList.toggle('show', !!(r || e));
     v.compose.classList.toggle('rec', !!rec);
+    T.typedNow?.();
   }
   function cancelEdit() { T.editing = null; if (T.view?.input) { T.view.input.value = ''; T.view.input.style.height = ''; } paintCompose(); }
   function paint() { paintHead(); if (T.view?.list?.isConnected && !T.msgs.length) paintList(); }
@@ -803,11 +944,11 @@
     const save = el('button.btn.primary', { onclick: async () => {
       const n = input.value.trim(); if (!n) { input.focus(); return; }
       save.disabled = true;
-      try { const j = await api('/me/name', { method: 'POST', body: { name: n } }); setCfg({ user: j.user, named: true, suggest: null }); T.crews = j.crews; K.toast('Hi, ' + n, 'ok'); after(); }
+      try { const j = await api('/me/name', { method: 'POST', body: { name: n } }); setCfg({ user: j.user, named: true, suggest: null }); T.crews = j.crews; K.toast('Hi, ' + n, 'ok'); await refresh().catch(() => {}); after(); }
       catch (e) { K.toast(e.message, 'error'); save.disabled = false; }
     } }, icon('check'), 'Save');
     input.addEventListener('keydown', e => { if (e.key === 'Enter') save.click(); });
-    root.append(el('div.tg-setup.glass', el('h3', { text: 'What should your crew call you?' }),
+    root.append(el('div.tg-setup.glass', el('h3', { text: 'What should your friends call you?' }),
       el('p.muted', { text: 'Signed in' + (cfg().team ? ' with your Team ID' : cfg().by === 'google' ? ' with Google' : ' with GitHub as ' + me()?.login) + '. Pick the name your friends see; you can change it any time, along with your picture, banner and the rest of your profile.' }),
       el('div.lookbar', input, save)));
     setTimeout(() => input.focus(), 50);
@@ -829,34 +970,60 @@
   }
 
   K.views.chat = async function (root, r, alive) {
+    T.view = null;
     if (signedIn() && !T.crews) { root.append(el('div.spinner', { style: { margin: '20vh auto' } })); try { await refresh(); } catch (e) { root.replaceChildren(K.errorBox(e)); return; } if (!alive()) return; root.replaceChildren(); }
-    else if (signedIn() && Date.now() - lastRefresh > 5000) { lastRefresh = Date.now(); refresh().then(j => { if (j && alive() && (j.crews.length !== (T.crewsShown ?? j.crews.length))) route(); }).catch(() => {}); }
+    else if (signedIn() && Date.now() - lastRefresh > 5000) { lastRefresh = Date.now(); refresh().then(j => { if (j && alive() && !dms() && (j.crews.length !== (T.crewsShown ?? j.crews.length))) route(); }).catch(() => {}); }
     T.crewsShown = T.crews?.length;
     if (!signedIn()) { root.append(el('div.head', el('div', el('h1', { text: 'Read together' }), el('div.sub', { text: 'Koru Together' })))); signInBox(root); return; }
     if (cfg().named === false) { nameBox(root, route); return; }
-    if (!inCrew() || !T.crew || T.makeNew) { T.makeNew = false; root.append(el('div.head', el('div', el('h1', { text: 'Read together' })), el('div.sp'), el('button.btn.icon', { title: 'You', onclick: e => youMenu(e) }, icon('settings')))); crewBox(root); return; }
+    if (dms()) {
+      const want = r.parts?.[0], wide = innerWidth > 760;
+      if (want && (T.crews || []).some(c => c.id === want)) open(want);
+      else if (want) { await refresh().catch(() => {}); if (!alive()) return; if ((T.crews || []).some(c => c.id === want)) open(want); else { K.go('/chat', true); return; } }
+      const show = want || (wide && cfg().crew && T.crew) ? T.crew : null;
+      const pane = el('section.tg-pane');
+      const top = el('div.tg-fhead', phone() ? el('button.btn.icon', { title: 'Library', onclick: () => K.go('/library') }, icon('back')) : null, el('h1', { text: 'Chat' }), el('div.sp'), el('button.tg-me', { title: 'Your profile and status', onclick: e => youMenu(e) }, face({ ...me(), presence: T.profile?.status === 'invisible' ? 'offline' : T.profile?.status || 'online' }, '', true)));
+      const side = el('aside.tg-friends', top); K.friends.list(side);
+      root.append(el('div.tg-dm' + (show ? '.open' : ''), side, pane));
+      if (!show) { pane.append(el('div.tg-empty', el('div.tg-wave-hi', { text: '💬' }), el('b', { text: T.friends.length ? 'Pick a friend to chat with' : 'Find your friends' }), el('span', { text: T.friends.length ? 'Your chats are on the left.' : 'Search their username and send a friend request. Once they accept, you can chat.' }))); return; }
+      root = pane;
+    }
+    else if (!inCrew() || !T.crew || T.makeNew) { T.makeNew = false; root.append(el('div.head', el('div', el('h1', { text: 'Read together' })), el('div.sp'), el('button.btn.icon', { title: 'You', onclick: e => youMenu(e) }, icon('settings')))); crewBox(root); return; }
 
-    const owner = T.crew.owner === meId();
-    const status = el('small.tg-status');
+    const showPins = () => send({ t: 'pins' }) || K.toast('Not connected', 'error');
+    const showMarks = () => showPanel('Bookmarks', bookmarks().filter(x => x.crew === cfg().crew), 'No bookmarks yet. Bookmark a message from its menu.');
+    const mi = (ic, label, fn, done) => el('button.tg-mi', { onclick: () => { done(); fn(); } }, icon(ic), el('span', { text: label }));
+    // on a phone the header's other buttons are in here
+    const chatMenu = (anchor, p) => {
+      const extra = !phone() ? [] : [['pin', 'Pinned Messages', showPins], ['bookmark', 'Bookmarks', showMarks], ['search', 'Search', () => { box.classList.add('searching'); box.querySelector('.tg-search input').focus(); }]];
+      if (p) { K.friends.menu(p, anchor, extra); return; }
+      const r = anchor.getBoundingClientRect(), m = el('div.menu.glass.tg-ctx', ...extra.map(x => mi(...x, () => m.remove())), owner && !dm ? mi('plus', 'Add Person', () => addPerson(top), () => m.remove()) : null);
+      placeMenu(m, r.right - 220, r.bottom + 6);
+    };
+    const owner = T.crew.owner === meId(), dm = isDm(), shut = dm && !!T.crew.closed;
+    const status = el('small.tg-status'), who = el('span'), sub = el('small.muted');
+    const other = () => T.members.find(m => m.id !== meId()) || (T.crew.members || []).find(m => m.id !== meId());
     const top = el('div.tg-top',
-      el('button.tg-title', { title: 'Crew settings: rename, leave, delete', onclick: e => crewMenu(e) }, el('b', { text: '# ' + T.crew.name }), icon('chevdown'), status),
+      dms() ? el('button.btn.icon.tg-back', { title: 'All chats', onclick: () => K.go('/chat', true) }, icon('back')) : phone() ? el('button.btn.icon.tg-back', { title: 'Library', onclick: () => K.go('/library') }, icon('back')) : null,
+      dm ? el('button.tg-title', { title: 'Profile', onclick: e => { const o = other(); if (o) showProfile(o.id, e.currentTarget); } }, who, el('span.tg-dmname', el('b', { text: T.crew.name }), sub), status) : el('button.tg-title', { title: 'Crew settings: rename, leave, delete', onclick: e => crewMenu(e) }, el('b', { text: '# ' + T.crew.name }), icon('chevdown'), status),
       el('div.sp'),
-      T.crews?.length > 1 ? el('select.tg-pick', { title: 'Switch crew', onchange: e => { setCfg({ crew: e.target.value }); disconnect(); T.msgs = []; ls.set(CACHE, []); ls.set(SEEN, 0); refresh().then(route); } },
+      !dms() && T.crews?.length > 1 ? el('select.tg-pick', { title: 'Switch crew', onchange: e => { setCfg({ crew: e.target.value }); disconnect(); T.msgs = []; ls.set(CACHE, []); ls.set(SEEN, 0); refresh().then(route); } },
         ...T.crews.map(c => el('option', { value: c.id, selected: c.id === cfg().crew, text: c.name }))) : null,
-      el('button.btn.icon', { title: 'Pinned messages', onclick: () => send({ t: 'pins' }) || K.toast('Not connected', 'error') }, icon('pin')),
-      el('button.btn.icon', { title: 'Bookmarks', onclick: () => showPanel('Bookmarks', bookmarks().filter(x => x.crew === cfg().crew), 'No bookmarks yet. Bookmark a message from its menu.') }, icon('bookmark')),
-      el('div.tg-search', icon('search'), el('input', { type: 'text', placeholder: 'Search', onkeydown: e => { if (e.key === 'Enter' && e.target.value.trim().length >= 2) send({ t: 'search', q: e.target.value.trim() }); } })),
-      owner ? el('button.btn.small', { onclick: () => addPerson(top) }, icon('plus'), 'Add person') : null,
-      el('button.tg-me', { title: 'Your profile and status', onclick: e => youMenu(e) }, face({ ...me(), presence: T.profile?.status === 'invisible' ? 'offline' : T.profile?.status || 'online' }, '', true)));
+      phone() ? null : el('button.btn.icon', { title: 'Pinned messages', onclick: showPins }, icon('pin')),
+      phone() ? null : el('button.btn.icon', { title: 'Bookmarks', onclick: showMarks }, icon('bookmark')),
+      el('div.tg-search', icon('search'), el('input', { type: 'text', placeholder: 'Search', onkeydown: e => { if (e.key === 'Enter' && e.target.value.trim().length >= 2) { send({ t: 'search', q: e.target.value.trim() }); box.classList.remove('searching'); if (phone()) e.target.blur(); } else if (e.key === 'Escape') box.classList.remove('searching'); } })),
+      owner && !phone() ? el('button.btn.small', { onclick: () => addPerson(top) }, icon('plus'), 'Add person') : null,
+      dm || phone() ? el('button.btn.icon', { title: 'More', onclick: e => chatMenu(e.currentTarget, dm ? other() : null) }, icon('dots')) : null,
+      dms() ? null : el('button.tg-me', { title: 'Your profile and status', onclick: e => youMenu(e) }, face({ ...me(), presence: T.profile?.status === 'invisible' ? 'offline' : T.profile?.status || 'online' }, '', true)));
     const head = el('div.tg-members'), reading = el('div.tg-reading'), list = el('div.tg-list'), typing = el('div.tg-typing'), side = el('div.tg-side.glass');
     const present = el('button.btn.small.primary.tg-present', { onclick: jumpPresent }, 'Jump to present');
-    const input = el('textarea.tg-in', { rows: 1, placeholder: 'Message #' + T.crew.name, maxLength: 4000 });
+    const input = el('textarea.tg-in', { rows: 1, placeholder: dm ? 'Message ' + T.crew.name : 'Message #' + T.crew.name, maxLength: 4000 });
     let typT = 0;
     const doSend = () => {
       const text = input.value.trim();
       if (T.editing) { if (text && text !== T.editing.text) sendOrQueue({ t: 'edit', id: T.editing.id, text }); cancelEdit(); return; }
       if (!text) return;
-      input.value = ''; input.style.height = '';
+      input.value = ''; input.style.height = ''; typed();
       sendMsg({ kind: 'text', text });
       input.focus();
     };
@@ -877,27 +1044,34 @@
       sendMsg({ kind: 'share', text: '', data: { provider: h.provider, slug: h.slug, title: h.title, cover: h.cover || null, chapterSlug: h.chapterSlug, chapterName: h.chapterName || '' } });
     };
     const bar = el('div.tg-cbar');
+    const attach = e => { const r = e.currentTarget.getBoundingClientRect(), m = el('div.menu.glass.tg-ctx', mi('image', 'Picture or GIF', () => fileIn.click(), () => m.remove()), mi('sticker', 'Meme sticker', () => stickerPicker({ getBoundingClientRect: () => r }), () => m.remove()), mi('book', 'Share what you\'re reading', shareLast, () => m.remove())); placeMenu(m, r.left, r.top - 170); };
     const compose = el('div.tg-compose.glass',
-      el('button.btn.icon', { title: 'Send pictures or GIFs', onclick: () => fileIn.click() }, icon('image')), fileIn,
-      el('button.btn.icon', { title: 'Share what you\'re reading', onclick: shareLast }, icon('book')),
+      phone() ? el('button.btn.icon', { title: 'Add', onclick: attach }, icon('plus')) : el('button.btn.icon', { title: 'Send pictures or GIFs', onclick: () => fileIn.click() }, icon('image')), fileIn,
+      phone() ? null : el('button.btn.icon', { title: 'Share what you\'re reading', onclick: shareLast }, icon('book')),
       input,
-      el('button.btn.icon', { title: 'Emoji', onclick: e => emojiPicker(e.currentTarget, em => { const s = input.selectionStart ?? input.value.length; input.value = input.value.slice(0, s) + em + input.value.slice(input.selectionEnd ?? s); input.focus(); input.selectionStart = input.selectionEnd = s + em.length; }) }, icon('smile')),
-      el('button.btn.icon', { title: 'Meme stickers', onclick: e => stickerPicker(e.currentTarget) }, icon('sticker')),
+      el('button.btn.icon', { title: 'Emoji', onclick: e => emojiPicker(e.currentTarget, em => { const s = input.selectionStart ?? input.value.length; input.value = input.value.slice(0, s) + em + input.value.slice(input.selectionEnd ?? s); input.focus(); input.selectionStart = input.selectionEnd = s + em.length; typed(); }) }, icon('smile')),
+      phone() ? null : el('button.btn.icon', { title: 'Meme stickers', onclick: e => stickerPicker(e.currentTarget) }, icon('sticker')),
       el('button.btn.icon.tg-mic', { title: 'Record a voice message', onclick: startVoice }, icon('mic')),
-      el('button.btn.primary.icon', { title: 'Send', onclick: doSend }, icon('send')));
-    const main = el('div.tg-main', reading, el('div.tg-listwrap', list, present), typing, bar, compose);
-    const box = el('div.tg-chat', top, el('div.tg-cols', main, head, side));
+      el('button.btn.primary.icon.tg-send', { title: 'Send', onclick: doSend }, icon('send')));
+    const typed = () => compose.classList.toggle('typed', !!input.value.trim() || !!T.editing);
+    input.addEventListener('input', typed); T.typedNow = typed;
+    if (shut) compose.style.display = 'none';
+    const main = el('div.tg-main', reading, el('div.tg-listwrap', list, present), typing, bar, compose, shut ? el('div.tg-shut', el('span', { text: 'You and ' + T.crew.name + ' aren\'t friends any more, so you can only read this chat.' })) : null);
+    if (dm) head.style.display = 'none';
+    const box = el('div.tg-chat' + (dm ? '.dm' : ''), top, el('div.tg-cols', main, head, side));
     // drag pictures onto the chat to send them
     box.addEventListener('dragover', e => { if ([...(e.dataTransfer?.items || [])].some(i => i.type.startsWith('image/'))) { e.preventDefault(); box.classList.add('drop'); } });
     box.addEventListener('dragleave', e => { if (e.target === box) box.classList.remove('drop'); });
     box.addEventListener('drop', e => { box.classList.remove('drop'); const files = [...(e.dataTransfer?.files || [])].filter(f => f.type.startsWith('image/')); if (files.length) { e.preventDefault(); sendPictures(files); } });
     root.append(box);
-    T.view = { head, reading, list, typing, input, bar, compose, side, status, present, scrolled: false };
+    T.view = { head, reading, list, typing, input, bar, compose, side, status, present, who, sub, scrolled: false };
     T.members = T.members.length ? T.members : (T.crew.members || []);
     list.addEventListener('scroll', () => { if (list.scrollTop < 60 && T.hasOlder && T.msgs[0]?.id && !list._asked) { list._asked = true; send({ t: 'older', before: T.msgs[0].id }); setTimeout(() => { list._asked = false; }, 1200); } }, { passive: true });
+    // the keyboard opening doesn't hide the newest message
+    let wasH = 0; new ResizeObserver(() => { const h = list.clientHeight; if (wasH && h < wasH && list.scrollHeight - list.scrollTop - wasH < 160) list.scrollTop = list.scrollHeight; wasH = h; }).observe(list);
     if (T.state === 'off') connect();
-    paintAll();
-    setTimeout(() => input.focus(), 50);
+    paintAll(); K.friends?.paint();
+    if (!phone() && (!dms() || innerWidth > 760)) setTimeout(() => input.focus(), 50);   // (on a phone the keyboard would cover the chat)
   };
   function addPerson(top) {
     const v = T.view; const old = document.querySelector('.tg-add'); if (old) { old.remove(); return; }
@@ -954,7 +1128,7 @@
       el('hr'),
       owner ? item('plus', 'Add Person', () => addPerson(document.querySelector('.tg-top'))) : null,
       ...crewItems(ev, item),
-      item('plus', 'Add New Crew', () => { T.makeNew = true; route(); }));
+      dms() ? null : item('plus', 'Add New Crew', () => { T.makeNew = true; route(); }));
     const r = ev.currentTarget.getBoundingClientRect();
     placeMenu(m, r.left, r.bottom + 6);
   }
@@ -972,8 +1146,8 @@
       el('hr'),
       item('pencil', 'Edit Profile', editProfile),
       item('users', 'View Profile', () => showProfile(meId(), ev.currentTarget || document.body)),
-      ...crewItems(ev, item),
-      T.crew ? item('plus', 'Add New Crew', () => { T.makeNew = true; route(); }) : null,
+      ...(dms() ? [item('lock', 'Blocked People', () => K.friends.blocked())] : crewItems(ev, item)),
+      T.crew && !dms() ? item('plus', 'Add New Crew', () => { T.makeNew = true; route(); }) : null,
       el('hr'),
       item('back', 'Sign Out', async () => { try { await api('/auth/signout', { method: 'POST' }); } catch {} signOutLocal(); route(); }, '.danger'));
     const r = ev.currentTarget.getBoundingClientRect();
@@ -986,7 +1160,8 @@
   async function showProfile(id, anchor) {
     document.querySelector('.tg-prof')?.remove();
     id = Number(id);
-    const base = member(id) || { id, name: nameOf(id) };
+    const f0 = dms() ? T.friends.find(x => x.id === id) : null, live0 = f0 ? (T.live.get(f0.conv)?.members || []).find(x => x.id === id) : null;
+    const base = member(id) || live0 || { id, name: nameOf(id) };
     const box = el('div.tg-prof.glass', el('div.spinner', { style: { margin: '60px auto' } }));
     const r = anchor?.getBoundingClientRect ? anchor.getBoundingClientRect() : { left: innerWidth / 2 - 170, right: innerWidth / 2 + 170, top: 100, bottom: 100 };
     placeMenu(box, r.right + 10 + 340 > innerWidth ? r.left - 350 : r.right + 10, r.top - 40);
@@ -1000,22 +1175,24 @@
   T.showProfile = showProfile;
   function profileCard(p, id, preview) {
     const s = p.stats || {};
-    const reading = T.rt[String(id)]?.pos || (id === meId() && T.hosting ? K.readerPos?.() : null);
+    const fconv = dms() ? T.friends.find(f => f.id === id)?.conv : null;
+    const reading = T.rt[String(id)]?.pos || (fconv && T.live.get(fconv)?.reading) || (id === meId() && T.hosting ? K.readerPos?.() : null);
     const banner = el('div.tg-banner', { style: { background: p.color || `hsl(${hue(id)} 45% 35%)` } }, p.banner ? el('img', { src: p.banner, alt: '' }) : null);
     const th = Array.isArray(p.theme) ? p.theme : null;
     return [el('div.tg-pwrap' + (th ? '.themed' : ''), { style: th ? { background: `linear-gradient(180deg, ${th[0]}, ${th[1]})`, '--ring': th[0] } : {} },
       banner,
-      el('div.tg-pav', face({ ...p, id }, '.huge', true)),
+      el('div.tg-pav', face({ ...p, id }, '.huge', !dms() || id === meId() || !!member(id) || T.friends.some(f => f.id === id))),   // (not known for people who aren't friends)
       el('div.tg-pbody',
         el('div.tg-pname', el('b', { text: p.name }), id === meId() && !preview ? el('button.btn.small', { onclick: () => { document.querySelector('.tg-prof')?.remove(); editProfile(); } }, icon('pencil'), 'Edit Profile') : null),
         el('div.tg-plogin', el('span', { text: p.login || '' }), p.pronouns ? el('span', { text: ' • ' + p.pronouns }) : null),
         p.custom ? el('div.tg-pcustom', { text: p.custom }) : null,
+        id !== meId() && !preview && dms() ? K.friends.actions({ ...p, id }) : null,
         s.badges?.length ? el('div.tg-pbadges', ...s.badges.slice(0, 12).map(b => el('span', { title: b.name, text: b.e })), s.badges.length > 12 ? el('small', { text: '+' + (s.badges.length - 12) }) : null) : null,
         el('div.tg-pstats',
           el('div', el('b', { text: '🔥 ' + (s.streak || 0) }), el('small', { text: 'day streak' })),
           el('div', el('b', { text: String(s.chapters || 0) }), el('small', { text: 'chapters' })),
           el('div', el('b', { text: (s.hours || 0) + 'h' }), el('small', { text: 'reading' }))),
-        reading ? el('div.tg-psec', el('small', { text: 'READING NOW' }), card(reading, 'Open'), id !== meId() && T.rt[String(id)] ? el('button.btn.small.primary', { onclick: () => { document.querySelector('.tg-prof')?.remove(); follow(id); } }, icon('users'), 'Read with them') : null)
+        reading ? el('div.tg-psec', el('small', { text: 'READING NOW' }), card(reading, 'Open'), id !== meId() && (T.rt[String(id)] || fconv) ? el('button.btn.small.primary', { onclick: () => { document.querySelector('.tg-prof')?.remove(); if (fconv && !T.rt[String(id)]) joinFriend(fconv, id); else follow(id); } }, icon('users'), 'Read with them') : null)
           : s.reading ? el('div.tg-psec', el('small', { text: 'LAST READ TOGETHER' }), el('span', { text: s.reading.title + ' · ' + s.reading.chapterName })) : null,
         p.bio ? el('div.tg-psec', el('small', { text: 'ABOUT ME' }), el('p', { text: p.bio })) : null,
         s.top?.length ? el('div.tg-psec', el('small', { text: 'TOP SERIES' }), el('div.tg-ptop', ...s.top.map(t => el('button', { title: t.title, onclick: () => { if (K.providers[t.provider]) { document.querySelector('.tg-prof')?.remove(); K.go(`/series/${t.provider}/${encodeURIComponent(t.slug)}`); } } },
@@ -1099,6 +1276,18 @@
     if (!signedIn() || document.hidden) return;
     const before = T.crews?.length;
     lastRefresh = Date.now();
-    refresh().then(j => { if (j && j.crews.length !== before && (location.hash.slice(1) || '').startsWith('/chat')) route(); }).catch(() => {});
+    refresh().then(j => { if (j && !dms() && j.crews.length !== before && (location.hash.slice(1) || '').startsWith('/chat')) route(); }).catch(() => {});
   }, 60000);
+  // friend requests show up sooner while you're looking at Chat
+  setInterval(() => { if (dms() && !document.hidden && Date.now() - lastRefresh > 18000 && (location.hash.slice(1) || '').startsWith('/chat')) { lastRefresh = Date.now(); refresh().catch(() => {}); } }, 20000);
+
+  // the phone's back button: what's open on top of the chat goes first
+  T.closeTop = () => {
+    const s = document.querySelector('.tg-chat.searching'); if (s) { s.classList.remove('searching'); return true; }
+    const p = document.querySelector('.tg-side.show'); if (p?.offsetParent) { p.replaceChildren(); p.classList.remove('show'); return true; }
+    if (T.editing) { cancelEdit(); return true; }
+    if (T.replyTo) { T.replyTo = null; paintCompose(); return true; }
+    return false;
+  };
+  Object.assign(T, { dms, unread, chatOpen, face, card, placeMenu, showProfile, route, takeFriends, meId, PRESENCE, preview, profileChanged: id => profCache.delete(id) });
 })();
