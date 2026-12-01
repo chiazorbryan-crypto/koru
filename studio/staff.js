@@ -28,7 +28,7 @@
   };
   // what's new for the team; what's about their own comics is in their Creator Workspace
   async function notices() {
-    const { items = [] } = await ST.api('/notifications'), list = items.map(x => ({ at: x.created, ...ST.notice(x) })).filter(x => x.ws === 'team');
+    const { items = [] } = await ST.api('/notifications'), list = items.map(x => ({ at: x.at, ...ST.notice(x) })).filter(x => x.ws === 'team');
     return el('div.panel.glass', list.length ? el('ul.list', list.map(x => el('li', el('span.grow', { text: x.text }), el('span.muted.fine', { text: when(x.at) })))) : el('p.muted', { text: 'Nothing new. When someone uses a Team ID you made, or yours changes, it\'s here.' }));
   }
   ST.notice = x => {

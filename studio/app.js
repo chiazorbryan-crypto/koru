@@ -3,7 +3,7 @@
 (function () {
   const { el, icon, $, $$ } = K;
   // the Creator Workspace's sections; the Team Workspace's come from the roles the server says they have (staff.js)
-  const NAV = [['overview', 'Overview', 'library'], ['dashboard', 'Dashboard', 'chart'], ['works', 'My works', 'book'], ['create', 'Forge', 'pencil'], ['submissions', 'Submit', 'send'], ['rights', 'Rights', 'lock'], ['originals', 'Originals', 'sparkle', 1], ['market', 'Market', 'folder', 1], ['events', 'Events', 'calendar', 1], ['earnings', 'Earnings', 'coin'], ['profile', 'Profile', 'smile'], ['settings', 'Settings', 'settings']];
+  const NAV = [['overview', 'Overview', 'library'], ['dashboard', 'Dashboard', 'chart'], ['works', 'My works', 'book'], ['create', 'Forge', 'pencil'], ['submissions', 'Submit', 'send'], ['rights', 'Rights', 'lock'], ['originals', 'Originals', 'sparkle', 1], ['market', 'Market', 'folder', 1], ['events', 'Events', 'calendar', 1], ['earnings', 'Earnings', 'coin', 1], ['profile', 'Profile', 'smile'], ['settings', 'Settings', 'settings']];
   let turn = 0, last = '', view = null, ws = null;
 
   // ---------- the two workspaces (koru-api/src/workspace.js decides what's there; every page is checked again on the server) ----------
@@ -48,7 +48,7 @@
     $$('.nav-btn').forEach(b => b.remove()); switcher(); $('.side-logo').href = '#/' + home(ws);
     for (const [id, label, ic, soon] of list) {
       if (soon && K.data.settings.studioHideSoon) continue;
-      nav.append(el('a.nav-btn' + (soon ? '.soon' : '') + (id === here ? '.on' : ''), { href: '#/' + id, dataset: { nav: id }, title: label + (soon ? ' (planned, not built yet)' : ''), ...(id === here ? { 'aria-current': 'page' } : {}) }, icon(ic), el('span', { text: label })));
+      nav.append(el('a.nav-btn' + (soon ? '.soon' : '') + (id === here ? '.on' : ''), { href: '#/' + id, dataset: { nav: id }, title: label + (soon ? ' (locked)' : ''), ...(id === here ? { 'aria-current': 'page' } : {}) }, icon(ic), el('span', { text: label }), soon ? el('i.nav-lock', icon('lock')) : null));
     }
     movePill();
   };
@@ -80,8 +80,8 @@
     if (a === 'works' && b) return P.work(b, c);
     if (a === 'contracts' && b) return P.contract(b);
     if (a === 'create') return P.forge(b);
-    if (['originals', 'market', 'events'].includes(a)) return P.planned(a);
-    return (P[['dashboard', 'works', 'submissions', 'rights', 'earnings', 'profile', 'settings'].includes(a) ? a : 'overview'])();
+    if (ST.LOCKED.includes(a)) return P.locked(a);
+    return (P[['dashboard', 'works', 'submissions', 'rights', 'profile', 'settings'].includes(a) ? a : 'overview'])();
   }
   // a new view slides in and the old one leaves, like the Reader
   function show(...kids) {

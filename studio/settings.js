@@ -30,7 +30,7 @@
       panel('pencil', 'Working in Studio', '',
         !creator || ST.me.workspaces?.team ? null : select('Open Studio on', [['overview', 'Overview'], ['dashboard', 'Dashboard'], ['works', 'My works'], ['submissions', 'Submissions']], s().studioStart || 'overview', v => keep('studioStart', v)),
         toggle('Warn before leaving unsaved changes', s().studioWarn !== false, v => keep('studioWarn', v)),
-        !creator ? null : toggle('Hide sections that aren\'t built yet', !!s().studioHideSoon, v => { keep('studioHideSoon', v); ST.paintNav(); })),
+        !creator ? null : toggle('Hide locked sections', !!s().studioHideSoon, v => { keep('studioHideSoon', v); ST.paintNav(); })),
       !creator ? null : panel('upload', 'Uploads', '', toggle('Sort pages by file name', s().studioSort !== false, v => keep('studioSort', v), 'Off: in the order you picked them')),
       panel('chat', 'Notifications', '', prefs ? [['studio', 'Submissions, publishing and contract drafts'], ['report', 'Reports']].map(([k, t]) => toggle(t, prefs.prefs?.[k] !== false, async v => { const q = { ...(prefs.prefs || {}), [k]: v }; try { const r = await ST.api('/me/notification-prefs', { method: 'PUT', body: q }); prefs.prefs = r.prefs || q; } catch (e) { K.toast('Not saved: ' + e.message, 'error'); draw(); } })) : el('p.muted', { text: 'Couldn\'t load these just now.' })),
       creator ? ST.discordPanel() : null,
