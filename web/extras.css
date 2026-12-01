@@ -157,10 +157,11 @@ html.reading .imp-hand { display: none; }
 @media (prefers-reduced-motion: reduce) { .us-hatch path { stroke-dashoffset: 0; } .us-nose { opacity: 1; } .us-mark.draw * { animation: none !important; } }
 
 /* Settings → Your Koru account (account.js) */
-.acct { display: grid; gap: 10px; }
+.acct { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; } .acct-team .lookbar { flex-wrap: wrap; } .acct-team .lookbar input { flex: 1 1 200px; min-width: 0; }
 .acct p { margin: 0; }
 .acct-me { display: flex; align-items: center; gap: 12px; }
 .acct-me small { display: block; }
+.acct-id { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 10px; } .acct-id b { font-family: ui-monospace, Consolas, monospace; user-select: text; } .acct-team { margin-top: 10px; } .acct-team summary { cursor: pointer; padding: 8px 0; }
 .acct-ava { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; background: rgba(127,127,127,.2); flex: none; }
 .acct-tgl { display: flex; align-items: center; gap: 8px; cursor: pointer; }
 .acct .btn.sure { color: #ef476f; }

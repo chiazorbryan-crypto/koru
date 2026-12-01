@@ -32,8 +32,8 @@ if (first) app.whenReady().then(async () => {
   const dc = createDiscord(HIDDEN ? process.env.KORU_DISCORD_TEST_ID || '' : DISCORD_ID.studio, HIDDEN ? { pipes: [process.env.KORU_DISCORD_TEST_PIPE || 'none'], gap: 300 } : {}), discord = discordRoute(dc);   // tests never reach the real Discord
   app.on('before-quit', () => dc.stop());
   Menu.setApplicationMenu(null);
-  session.defaultSession.setPermissionRequestHandler((_w, _p, cb) => cb(false));   // Studio needs no camera, microphone, location or notifications
-  session.defaultSession.setPermissionCheckHandler(() => false);
+  session.defaultSession.setPermissionRequestHandler((_w, p, cb) => cb(p === 'clipboard-sanitized-write'));   // copying a code, nothing else: no camera, microphone, location or notifications
+  session.defaultSession.setPermissionCheckHandler((_w, p) => p === 'clipboard-sanitized-write');
 
   protocol.handle('korustudio', request => {
     const url = new URL(request.url), no = () => new Response('Not found', { status: 404 });

@@ -6,7 +6,7 @@
   let turn = 0, last = '', view = null;
 
   // ---------- sidebar (the Reader's) ----------
-  const isStaff = () => { const s = ST.me?.staff; return !!s && (s.reviewer || s.rights || s.legal || s.publisher); };
+  const isStaff = () => { const s = ST.me?.staff; return !!s && (s.reviewer || s.rights || s.legal || s.publisher || s.lead); };
   ST.paintNav = () => {
     const nav = $('.nav'), here = section();
     $$('.nav-btn').forEach(b => b.remove());
@@ -99,20 +99,35 @@
       start.disabled = true;
       try {
         const s = await ST.api('/auth/start', { method: 'POST' });
-        const copied = await navigator.clipboard?.writeText(s.code).then(() => true, () => false);
-        box.replaceChildren(el('p', { text: 'On GitHub, enter this code and press Authorize:' }), el('div.code', { text: s.code }), copied ? el('p.muted.fine', { text: 'The code is copied already.' }) : null, el('a.btn', { href: s.url, target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Open GitHub'), el('p.muted', { role: 'status', text: 'Waiting for GitHub…' }));
-        let every = (s.interval || 5) * 1000; const until = Date.now() + (s.expires || 900) * 1000;
+        const copy = () => Promise.resolve(navigator.clipboard?.writeText(s.code)).then(() => K.toast('Code copied', 'ok'), () => {});
+        const status = el('p.muted', { role: 'status', text: 'Waiting for GitHub…' });
+        box.replaceChildren(el('p', { text: 'On GitHub, enter this code and press Authorize:' }), el('div.code', { text: s.code }),
+          el('div.row.mid', el('a.btn.primary', { href: s.url, target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Open GitHub'), el('button.btn', { type: 'button', onclick: copy }, icon('copy'), 'Copy code')), status);
+        copy();
+        let every = (s.interval || 5) * 1000, lost = 0; const until = Date.now() + (s.expires || 900) * 1000;
         while (Date.now() < until && box.isConnected) {
           await new Promise(r => setTimeout(r, every));
-          const p = await ST.api('/auth/poll', { method: 'POST', body: { device: s.device, label: ST.inApp ? 'Koru Studio for Windows' : 'Koru Studio' } });
+          let p;
+          try { p = await ST.api('/auth/poll', { method: 'POST', body: { device: s.device, label: ST.inApp ? 'Koru Studio for Windows' : 'Koru Studio' } }); lost = 0; status.textContent = 'Waiting for GitHub…'; }
+          catch (e) { if ((e.status && e.status < 500) || ++lost > 20) throw e; status.textContent = 'The connection dropped. Still trying…'; continue; }   // a hiccup doesn't end the sign-in
           if (p.wait) { if (p.interval) every = p.interval * 1000; continue; }
           ST.setToken(p.token); return ST.render();
         }
         if (box.isConnected) throw new Error('The code ran out. Try again.');
       } catch (e) { box.replaceChildren(el('p.err', { role: 'alert', text: e.message })); start.disabled = false; }
     };
-    show(el('div.login', el('div.panel.glass', el('div.side-logo', K.fox()), el('h1', { text: 'Koru Studio' }), el('p', { text: 'Make your comics, keep your rights on record and send work for review. Use the same account as Koru Reader.' }), el('p.muted.fine', { text: 'This is a test version. Nothing here is live, signed or paid.' }), start, box)));
+    show(el('div.login', el('div.panel.glass', el('div.side-logo', K.fox()), el('h1', { text: 'Koru Studio' }), el('p', { text: 'Make your comics, keep your rights on record and send work for review. Use the same account as Koru Reader.' }), el('p.muted.fine', { text: 'This is a test version. Nothing here is live, signed or paid.' }), start, box, teamIn())));
     document.title = 'Koru Studio'; last = '';
+  }
+
+  // the Koru team's own sign-in: no GitHub, just the Team ID
+  function teamIn() {
+    const i = el('input.txt.mono', { type: 'password', placeholder: 'TEAM-XXXX-XXXX-XXXX-XXXX', maxLength: 60, spellcheck: false, autocomplete: 'off', 'aria-label': 'Team ID' });
+    return el('div.team-in', el('div.tg-or', { text: 'or, for the Koru team' }), ST.form([ST.field('Team ID', i)], async () => {
+      if (!i.value.trim()) throw new Error('paste your Team ID.');
+      const p = await ST.api('/auth/team', { method: 'POST', body: { id: i.value, label: ST.inApp ? 'Koru Studio for Windows' : 'Koru Studio' } });
+      ST.dirty = false; ST.me = null; ST.setToken(p.token); ST.render(); return 'Signed in';
+    }, 'Sign in with Team ID'));
   }
 
   // ---------- the light that follows the pointer on glass (the Reader's) ----------

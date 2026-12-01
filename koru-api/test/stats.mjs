@@ -13,7 +13,7 @@ const run = 100000 + Date.now() % 700000; let n = 0;
 const signIn = roles => api(null, '/v1/test/login', { method: 'POST', body: { login: 'tester' + (run + ++n), ...(roles ? { roles } : {}) }, headers: { 'X-Test-Key': KEY } });
 const post = (u, p, body = {}) => api(u.token, '/v1/studio' + p, { method: 'POST', body });
 const dash = (u, days = 28) => api(u?.token, '/v1/studio/dashboard?days=' + days);
-const see = (series, chapter, reader, done) => api(null, '/v1/catalogue/count', { method: 'POST', body: { series, chapter, ...(done ? { done: true } : {}) }, headers: reader ? { 'X-Test-Key': KEY, 'X-Test-Reader': run + reader } : {} });
+const see = (series, chapter, reader, done, code) => api(null, '/v1/catalogue/count', { method: 'POST', body: { series, chapter, ...(code ? { reader: code } : {}), ...(done ? { done: true } : {}) }, headers: reader ? { 'X-Test-Key': KEY, 'X-Test-Reader': run + reader } : {} });
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
 
 async function tests() {
@@ -49,12 +49,38 @@ async function tests() {
   ok('counting is write only: reading it isn\'t possible', (await api(null, '/v1/catalogue/count')).status === 404);
   const was = (await total()).views; await api(null, '/v1/catalogue/count', { method: 'POST', body: { series: id, chapter: ch[0] }, headers: { 'X-Test-Reader': 'fake1' } }); await api(null, '/v1/catalogue/count', { method: 'POST', body: { series: id, chapter: ch[0] }, headers: { 'X-Test-Reader': 'fake2', 'X-Test-Key': 'wrong' } });
   ok('without the test key, a made-up reader name is ignored', (await total()).views === was + 1, [was, (await total()).views]);
+  // every reader, by a code that changes daily
+  const codes = Array.from({ length: 60 }, (_, k) => (run * 1000 + k).toString(16).padStart(16, '0')), T0 = await total();
+  await see(id, ch[0], 'home', false, codes[0]); await see(id, ch[0], 'home', false, codes[1]); await see(id, ch[0], 'home', false, codes[1]); let t2 = await total();
+  ok('two readers on one Wi-Fi count as two, each once', t2.views === T0.views + 2 && t2.readers === T0.readers + 2, [T0, t2]);
+  await see(id, ch[0], 'mobile', false, codes[0]); await see(id, ch[1], 'mobile', false, codes[0]); t2 = await total();
+  ok('the same reader on another network is still one reader', t2.views === T0.views + 3 && t2.readers === T0.readers + 2, t2);
+  await see(id, ch[0], 'elsewhere', true, codes[1]); await see(id, ch[0], 'elsewhere', true, codes[50]); t2 = await total();
+  ok('finishing goes with the reader, and needs a view', t2.done === T0.done + 1, t2);
+  for (let k = 2; k < 48; k++) await see(id, ch[0], 'home', false, codes[k]); t2 = await total();
+  ok('one network brings at most 40 readers, then counts as one more', t2.readers === T0.readers + 41, [T0.readers, t2.readers]);
+  await see(id, ch[0], 'odd', false, 'DROP TABLE x'); await see(id, ch[0], 'odd', false, codes[0] + 'ff'); t2 = await total(); ok('a strange code counts as its network', t2.readers === T0.readers + 42, t2);
+  const pop = (await api(null, '/v1/catalogue?sort=popular&x=' + Math.random())).items; ok('popular lists the most read first', pop?.[0]?.id === id, pop?.map(x => x.title));
+  const now2 = (await total()).views;
   const o = await dash(b); ok('another creator sees none of it', !JSON.stringify(o).includes(id), o);
   const all = JSON.stringify(await dash(a)); ok('nothing about readers is in the answer', !/who|salt|r1|crowd|burst|\d+\.\d+\.\d+\.\d+/.test(all.replace(/"title":"[^"]*"/g, '')), all.slice(0, 400));
   for (const x of [7, 90, 365]) ok(`range of ${x} days`, (await dash(a, x)).days === x && (await dash(a, x)).daily.length === 1);
   ok('a made-up range falls back to 28', (await dash(a, '9;DROP')).days === 28);
+  // the team
+  const lead = await signIn(['lead']), tg = (u, p) => api(u.token, '/v1/studio/staff' + p);
+  ok('team pages are closed to creators', (await tg(b, '/overview')).status === 403 && (await tg(b, '/creators')).status === 403 && (await tg(b, '/dashboard')).status === 403 && (await tg(b, '/team')).status === 403 && (await post(b, '/staff/team', { login: 'x', roles: ['reviewer'] })).status === 403 && (await tg(b, '/creators/' + (await api(a.token, '/v1/studio/me')).user.id)).status === 403, await Promise.all(['/overview', '/creators', '/dashboard', '/team', '/creators/1'].map(async p => (await tg(b, p)).status)));
+  const ov = await tg(st, '/overview'); ok('overview counts', ov.creators?.n >= 2 && ov.publications.some(x => x.status === 'published' && x.n >= 1) && ov.recent.length > 0, ov);
+  const aid = (await api(a.token, '/v1/studio/me')).user.id, cl = (await tg(st, '/creators?sort=views&q=Stats%20Creator')).creators; ok('creators with works and views', cl?.some(c => c.id === aid && c.works === 1 && c.live === 1 && c.views === now2), cl);
+  ok('search treats % as a letter', (await tg(st, '/creators?q=%25')).creators.length === 0);
+  const cr = await tg(st, '/creators/' + aid); ok('one creator: progress and submissions, nothing private of theirs as a reader', cr.works?.[0].documented === 5 && cr.works[0].publication === 'published' && cr.submissions.length === 1 && !/email|token|roles|library|history|crews/.test(JSON.stringify(cr)), cr);
+  const cd = await tg(st, `/creators/${aid}/dashboard?days=7`); ok('their dashboard is the same numbers they see', cd.daily.reduce((t, x) => t + x.views, 0) === now2 && cd.works.length === 1);
+  const td = await tg(st, '/dashboard'); ok('the catalogue\'s numbers include it, and no drafts', td.works.some(x => x.id === id) && td.works.every(x => x.status) && td.daily.filter(x => x.series_id === id).reduce((t, x) => t + x.views, 0) === now2);
+  ok('only a lead changes the team', (await post(st, '/staff/team', { login: b.user.login, roles: ['reviewer'] })).status === 403);
+  ok('a lead adds someone', (await post(lead, '/staff/team', { login: '@' + b.user.login, roles: ['reviewer'] })).ok && (await api(b.token, '/v1/studio/me')).staff.reviewer === true);
+  ok('lead and admin can\'t be handed out, nor own roles changed', (await post(lead, '/staff/team', { login: b.user.login, roles: ['admin'] })).status === 400 && (await post(lead, '/staff/team', { login: b.user.login, roles: ['lead'] })).status === 400 && (await post(lead, '/staff/team', { login: lead.user.login, roles: ['reviewer'] })).status === 403 && (await post(lead, '/staff/team', { login: 'nobody-here-1', roles: [] })).status === 404);
+  ok('and removes them', (await post(lead, '/staff/team', { login: b.user.login, roles: [] })).ok && (await tg(b, '/overview')).status === 403);
   await post(st, `/staff/publications/${id}/status`, { status: 'paused', reason: 'x' });
-  ok('a paused work isn\'t counted, and keeps its numbers', (await see(id, ch[0], 'late')).status === 404 && (await total()).views === was + 1);
+  ok('a paused work isn\'t counted, and keeps its numbers', (await see(id, ch[0], 'late')).status === 404 && (await total()).views === now2);
   await post(st, `/staff/publications/${id}/status`, { status: 'removed', reason: 'test finished' });
 }
 let dev = null, log = '';

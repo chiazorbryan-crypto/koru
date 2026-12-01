@@ -4,11 +4,11 @@
   const { el, get, post, act, field, form, tag, when, toast } = ST, { head, link, val, area, select } = ST.ui;
   const cap = s => s[0].toUpperCase() + s.slice(1);
 
-  ST.pages.staff = async (tab, status = 'submitted') => {
-    const s = ST.me.staff, tabs = [s.reviewer && ['review', 'Submissions'], s.publisher && ['publish', 'Publishing'], s.rights && ['rights', 'Rights'], s.legal && ['contracts', 'Contract drafts']].filter(Boolean);
+  ST.pages.staff = async (tab, status) => {
+    const s = ST.me.staff, team = s.reviewer || s.rights || s.legal || s.publisher || s.lead, tabs = [team && ['home', 'Overview'], s.reviewer && ['review', 'Submissions'], team && ['creators', 'Creators'], s.publisher && ['publish', 'Publishing'], s.rights && ['rights', 'Rights'], s.legal && ['contracts', 'Contract drafts'], team && ['members', 'Team members']].filter(Boolean);
     if (!tabs.length) return [head('Not allowed', 'This part is for Koru\'s team.')];
     if (!tabs.some(t => t[0] === tab)) tab = tabs[0][0];
-    const body = await { review, publish, rights, contracts }[tab](status);
+    const body = await { home: ST.teamHome, creators: ST.teamCreators, members: ST.teamMembers, review: x => review(x || 'submitted'), publish, rights, contracts }[tab](status);
     return [head('Koru team', 'Every decision here is kept in the audit log.'),
       el('div.tabs', { role: 'tablist' }, tabs.map(([k, t]) => el('button.chip' + (k === tab ? '.on' : ''), { type: 'button', role: 'tab', 'aria-selected': String(k === tab), onclick: () => { location.hash = '#/staff/' + k; } }, t))), body];
   };

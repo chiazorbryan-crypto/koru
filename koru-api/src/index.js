@@ -13,6 +13,7 @@
 import { Conversation } from './conversation.js';
 import { Vault } from './vault.js';
 import { studio } from './studio.js';
+import { koruId, teamOf, teamLogin } from './ids.js';
 import { catalogue } from './catalogue.js';
 import {
   CORS, json, err, HttpError, fail, rand, sha256, clean, person, card, prof, okPicture, makeTicket, readTicket, WS_PROTOCOL,
@@ -113,6 +114,7 @@ async function tellAll(env, userId) { for (const c of await convsFor(env, userId
 async function blocked(env, a, b) { return !!(await one(env, 'SELECT 1 AS x FROM blocks WHERE (user_id = ? AND blocked_id = ?) OR (user_id = ? AND blocked_id = ?)', a, b, b, a)); }
 async function ghUser(env, login) {
   login = clean(login, 40).trim().replace(/^@/, '');
+  if (/^koru_[a-z0-9]{8}$/i.test(login)) return (await one(env, 'SELECT * FROM users WHERE login = ? COLLATE NOCASE', login)) || fail(404, 'Nobody in Koru has that username.');   // a Team ID account
   if (!LOGIN_RE.test(login)) fail(400, 'That isn\'t a GitHub username.');
   const known = await one(env, 'SELECT * FROM users WHERE login = ? COLLATE NOCASE', login);
   if (known) return known;
@@ -176,7 +178,7 @@ async function route(req, env, ctx) {
   const path = url.pathname.replace(/^\/v1(?=\/)/, '');
   let m;
 
-  if (path === '/' || path === '/health') return json({ ok: true, app: 'koru-api', version: 1, signIn: !!env.GITHUB_CLIENT_ID });
+  if (path === '/' || path === '/health') return json({ ok: true, app: 'koru-api', version: 1, signIn: !!env.GITHUB_CLIENT_ID, teamSignIn: true });
 
   // ---- uploaded files: public by their long random id, cached at the edge ----
   if ((m = path.match(/^\/media\/([a-z2-9]{20})$/)) && M === 'GET') {
@@ -216,6 +218,15 @@ async function route(req, env, ctx) {
     return json({ token, user: person(u) });
   }
 
+  // ---- signing in with a Team ID (the Koru team; no GitHub needed) ----
+  if (path === '/auth/team' && M === 'POST') {
+    const r = await teamLogin({ env, req, ctx, h: { one, run, audit, notify, body } });
+    if (r.error) return r.error;
+    const token = rand(40), t = Date.now();
+    await run(env, 'INSERT INTO sessions (hash, user_id, label, created, last, expires, via) VALUES (?, ?, ?, ?, ?, ?, \'team\')', await sha256(token), r.user.id, r.label || null, t, t, nextExpiry(t, t));
+    return json({ token, user: person(r.user), named: !!r.user.nick, koruId: await koruId(env, r.user), team: teamOf(r.user) }, 200, { 'Cache-Control': 'no-store' });
+  }
+
   // ---- test sign-in: ONLY on the test server (ENVIRONMENT=dev plus the TEST_LOGIN_KEY secret). Makes fake people
   // "testerN" with ids from 9,000,000,000 up. The live server has neither setting, so this answers 404 there. ----
   if (path === '/test/login' && M === 'POST') {
@@ -225,7 +236,7 @@ async function route(req, env, ctx) {
     if (!mm) return err(400, 'Bad test login');
     const u = await saveUser(env, { id: 9e9 + Number(mm[1]), login: b.login, name: 'Tester ' + mm[1], avatar: null });
     // staff roles for test people, only here on the test server
-    if ('roles' in b) await run(env, 'UPDATE users SET roles = ? WHERE id = ?', ['reviewer', 'rights', 'legal', 'publisher'].filter(x => (Array.isArray(b.roles) ? b.roles : []).includes(x)).join(' '), u.id);
+    if ('roles' in b) await run(env, 'UPDATE users SET roles = ? WHERE id = ?', ['reviewer', 'rights', 'legal', 'publisher', 'lead'].filter(x => (Array.isArray(b.roles) ? b.roles : []).includes(x)).join(' '), u.id);
     const token = rand(40), t = Date.now();
     await run(env, 'INSERT INTO sessions (hash, user_id, label, created, last, expires) VALUES (?, ?, ?, ?, ?, ?)', await sha256(token), u.id, 'test', t, t, nextExpiry(t, t));
     return json({ token, user: person(u) });
@@ -237,10 +248,10 @@ async function route(req, env, ctx) {
     // The ticket comes as a subprotocol: new WebSocket(url, ['koru.v1', 'ticket.' + ticket]). Tokens in URLs aren't accepted.
     const protos = (req.headers.get('Sec-WebSocket-Protocol') || '').split(',').map(s => s.trim());
     const ticket = protos.find(p => p.startsWith('ticket.'))?.slice(7);
-    if (!protos.includes(WS_PROTOCOL) || !ticket || !env.TICKET_SECRET) return err(401, 'Sign in with GitHub again.');
+    if (!protos.includes(WS_PROTOCOL) || !ticket || !env.TICKET_SECRET) return err(401, 'Sign in again.');
     const tk = await readTicket(env.TICKET_SECRET, ticket);
     const me = tk ? await one(env, 'SELECT * FROM users WHERE id = ?', tk.user) : null;
-    if (!me) return err(401, 'Sign in with GitHub again.');
+    if (!me) return err(401, 'Sign in again.');
     const device = tk.device;
     const c = await convFull(env, m[1]);
     if (!c || !c.members.some(x => x.id === me.id)) return err(403, 'You\'re not in this crew.');
@@ -257,7 +268,7 @@ async function route(req, env, ctx) {
   // ---- everything else needs a session in the Authorization header ----
   const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
   const me = await session(env, token);
-  if (!me) return err(401, 'Sign in with GitHub again.');
+  if (!me) return err(401, 'Sign in again.');
 
   // Koru Studio: only under /v1 (the unversioned aliases are for Koru 1.x)
   if (url.pathname.startsWith('/v1/studio/')) {
@@ -275,14 +286,14 @@ async function route(req, env, ctx) {
   if (path === '/auth/rotate' && M === 'POST') {
     const fresh = rand(40), t = Date.now();
     await env.DB.batch([
-      env.DB.prepare('INSERT INTO sessions (hash, user_id, label, created, last, expires) SELECT ?, user_id, label, created, ?, ? FROM sessions WHERE hash = ?').bind(await sha256(fresh), t, nextExpiry(me.s_created, t), me.s_hash),
+      env.DB.prepare('INSERT INTO sessions (hash, user_id, label, created, last, expires, via) SELECT ?, user_id, label, created, ?, ?, via FROM sessions WHERE hash = ?').bind(await sha256(fresh), t, nextExpiry(me.s_created, t), me.s_hash),
       env.DB.prepare('DELETE FROM sessions WHERE hash = ?').bind(me.s_hash)
     ]);
     return json({ token: fresh });
   }
 
   // ---- you ----
-  if (path === '/me' && M === 'GET') return json({ user: person(me), profile: card(me), crews: await convsFor(env, me.id), admin: isAdmin(env, me) || undefined });
+  if (path === '/me' && M === 'GET') return json({ user: person(me), profile: card(me), crews: await convsFor(env, me.id), admin: isAdmin(env, me) || undefined, koruId: await koruId(env, me), team: teamOf(me) });
   if (path === '/me/sessions' && M === 'GET') {
     const rows = await all(env, 'SELECT hash, label, created, last FROM sessions WHERE user_id = ? ORDER BY last DESC', me.id);
     return json({ sessions: rows.map(r => ({ id: r.hash.slice(0, 12), label: r.label, created: r.created, last: r.last, current: r.hash === me.s_hash })) });
@@ -544,7 +555,7 @@ async function route(req, env, ctx) {
     if ((m = path.match(/^\/admin\/export\/vault\/(\d{1,12})$/)) && M === 'GET') return json({ files: await vault(env, Number(m[1])).list() });
     if (path === '/admin/export/studio' && M === 'GET') {
       const out = { at: Date.now() };
-      for (const t of ['creator_profiles', 'series', 'chapters', 'studio_files', 'submissions', 'submission_events', 'rights_records', 'contracts', 'contract_versions', 'publications', 'publication_files', 'stats_daily']) out[t] = await all(env, 'SELECT * FROM ' + t);
+      for (const t of ['creator_profiles', 'series', 'chapters', 'studio_files', 'submissions', 'submission_events', 'rights_records', 'contracts', 'contract_versions', 'publications', 'publication_files', 'stats_daily', 'team_ids']) out[t] = await all(env, 'SELECT * FROM ' + t);
       return json(out);
     }
     if ((m = path.match(/^\/admin\/export\/studio-file\/([a-z2-9]{20})$/)) && M === 'GET') { const o = await env.MEDIA.get('studio/' + m[1]); return o ? new Response(o.body, { headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' } }) : err(404, 'Not found'); }
