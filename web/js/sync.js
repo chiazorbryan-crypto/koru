@@ -4,7 +4,8 @@
 // up, and something removed on one PC goes on the other.
 // With GitHub sync, reading stats travel too: each PC sends the stats it counted itself, and Stats, streaks,
 // badges and Wrapped show both PCs added together (K.statsAll()).
-// Settings (look, graphics) stay per PC on purpose: your two PCs may want different ones.
+// Your look, saved looks and the sources you added or removed travel too (sync-prefs.js, can be turned off per device).
+// Other settings (layout, graphics) stay per device on purpose: your two PCs may want different ones.
 'use strict';
 (function () {
   const TYPES = ['library', 'liked', 'bookmarks', 'history', 'read', 'flags', 'notes', 'shelves', 'chars', 'mliked', 'mlists'];   // chars: character tags per series (characters.js); mliked/mlists: Music likes and playlists
@@ -14,7 +15,7 @@
   const clone = v => JSON.parse(JSON.stringify(v));
   let info = null, busy = null, merging = false, timer = 0, lastRun = 0;
   // your Koru account (Sign in with GitHub, Settings → Your Koru account): saved there too, on every device
-  const acct = () => { const c = K.data.settings.together || {}; return !!(c.token && c.user && K.together?.api) && K.data.settings.acctSync !== false; };
+  const acct = () => { const c = K.data.settings.together || {}; return !!(c.token && c.user && K.together?.api) && K.data.settings.acctSync === true; };   // only once you said yes (the sign-in card, or askAccount below)
   const myDev = () => info?.device || K.together?.device?.() || 'web';
   let acctErr = '', acctAt = 0;
 
@@ -41,6 +42,21 @@
     }
     return out;
   }
+  // streak restores and pauses (lively.js): yours and the other devices' together
+  function mergeKeep(list) {
+    const out = { restored: {}, pauses: [], used: {} };
+    list = list.filter(k => k && typeof k === 'object');
+    for (const k of list) {
+      for (const d of Object.keys(k.restored || {})) if (k.restored[d]) out.restored[d] = true;
+      for (const [m, n] of Object.entries(k.used || {})) out.used[m] = (out.used[m] || 0) + (Number(n) || 0);
+    }
+    const newest = Math.max(0, ...list.map(k => Number(k.pausesAt) || 0));
+    const from = newest ? list.filter(k => (Number(k.pausesAt) || 0) === newest).slice(0, 1) : list;   // never timed: all of them count
+    const seen = new Set();
+    for (const k of from) for (const p of Array.isArray(k.pauses) ? k.pauses : []) { if (!Array.isArray(p) || !p[0]) continue; const id = p[0] + '|' + (p[1] || ''); if (!seen.has(id)) { seen.add(id); out.pauses.push([p[0], p[1] || null]); } }
+    return out;
+  }
+  K.streakKeep = mine => mergeKeep([mine, ...Object.values(others).map(o => o?.keep)]);
   // everything you read, on this PC and the others (only differs from K.data.stats with GitHub sync)
   K.statsAll = () => { const list = Object.values(others); return list.length ? mergeStats([K.data.stats, ...list]) : K.data.stats; };
 
@@ -92,14 +108,16 @@
       catch (e) { acctErr = e.message; if (!info?.mode) throw e; }
     }
     const changed = new Set();
-    let statsIn = false;
+    let statsIn = false, prefsIn = false;
     const statsToo = info?.mode === 'github' || useAcct;
     for (const o of j.files || []) {
       if (!o || o.v !== 1) continue;
       mergeFrom(o, removed, changed);
+      if (o.device !== myDev() && o.prefs && K.syncPrefs) { try { if (K.syncPrefs.merge(o.prefs)) prefsIn = true; } catch (e) { console.error('sync prefs', e); } }
       if (statsToo && o.device && o.stats && o.device !== myDev()) { others[o.device] = o.stats; statsIn = true; }
     }
     if (statsIn) { K.api.save('stats-others', others).catch(() => {}); changed.add('stats'); }
+    if (prefsIn) { merging = true; try { K.save('settings'); } finally { merging = false; } }
     if (changed.size) {
       merging = true;
       try { for (const t of changed) if (t !== 'stats') K.save(t); } finally { merging = false; }
@@ -107,7 +125,7 @@
     }
     const data = {}; for (const t of TYPES) data[t] = K.data[t] || {};
     const devName = info?.name || (K.info?.platform === 'android' ? 'Phone' : 'PC');
-    const payload = { v: 1, device: myDev(), name: devName, at: Date.now(), data, removed, ...(statsToo ? { stats: K.data.stats } : {}) };
+    const payload = { v: 1, device: myDev(), name: devName, at: Date.now(), data, removed, prefs: K.syncPrefs?.collect(), ...(statsToo ? { stats: K.data.stats } : {}) };
     if (info?.mode) {
       const w = await fetch('/k/sync/write', { method: 'PUT', body: JSON.stringify(payload) });
       if (!w.ok) throw new Error((await w.json().catch(() => ({}))).error || 'Couldn\'t write the sync file');
@@ -119,6 +137,7 @@
     const snap = {}; for (const t of TYPES) snap[t] = Object.keys(K.data[t] || {});
     ls.set(SNAP, snap); ls.set(GONE, removed); ls.set(LAST, Date.now());
     lastRun = Date.now();
+    if (prefsIn) changed.add('look or sources');
     return { changed: [...changed], others: (j.files || []).length };
   }
   // one sync at a time, in an idle moment, never while you're reading
@@ -138,11 +157,26 @@
   const soon = () => { if (!info?.mode && !acct()) return; clearTimeout(timer); timer = setTimeout(() => now(), info?.mode === 'folder' ? 20000 : 30000); };
   async function refreshInfo(withOthers) { try { info = await K.api.get('/k/sync/info' + (withOthers ? '?others=1' : '')); } catch { info = null; } return info; }
 
+  // settings are saved often (which page you're on, chat): only a changed look or source list is worth sending
+  let prefsSent = null;
+  const prefsChanged = () => { const j = JSON.stringify(K.syncPrefs?.collect() || null); if (j === prefsSent) return false; prefsSent = j; return true; };
   // anything you change in a synced list is sent along a little later
   const save0 = K.save;
-  K.save = function (key) { const r = save0.apply(this, arguments); if (!merging && (TYPES.includes(key) || (key === 'stats' && (info?.mode === 'github' || acct())))) soon(); return r; };
+  K.save = function (key) { const r = save0.apply(this, arguments); if (!merging && (TYPES.includes(key) || (key === 'settings' && prefsChanged()) || (key === 'stats' && (info?.mode === 'github' || acct())))) soon(); return r; };
 
   let started = false;
+  // People who were already signed in to Chat never chose this, so Koru asks once. Nothing is saved until they say yes.
+  function askAccount() {
+    const c = K.data.settings.together || {};
+    if (!c.token || !c.user || K.data.settings.acctSync !== undefined || document.querySelector('.acct-ask')) return;
+    const answer = yes => { K.data.settings.acctSync = yes; K.save('settings'); card.remove(); if (yes) { K.sync.start(); now(true).then(() => K.toast('Saved to your account', 'ok')).catch(e => K.toast(e.message, 'error')); } };
+    const card = K.el('div.upd-ready.glass.acct-ask.on', { role: 'dialog', 'aria-label': 'Save to your account?' },
+      K.el('div.upd-ready-t', K.el('b', { text: 'Save your library to your Koru account?' }),
+        K.el('small.muted', { text: 'Your library, history, stats, look and sources would be kept on the Koru server, so they come back on your other devices. You can change this any time in Settings, Your Koru account.' })),
+      K.el('div.row', K.el('button.btn.small', { type: 'button', onclick: () => answer(false) }, 'Not now'),
+        K.el('button.btn.small.primary', { type: 'button', onclick: () => answer(true) }, 'Yes, save it')));
+    document.body.append(card);
+  }
   K.sync = {
     info: refreshInfo, now, last: () => ls.get(LAST, 0),
     pick: async () => { const r = await K.api.post('/k/sync/pick'); await refreshInfo(); if (r.dir) { ls.set(SNAP, null); await now(true); K.sync.start(); } return r; },
@@ -151,6 +185,7 @@
     account: { on: acct, error: () => acctErr, at: () => acctAt || (acct() ? ls.get(LAST, 0) : 0) },
     start: async () => {
       if (K.native()) await refreshInfo();
+      askAccount();
       if ((!info?.mode && !acct()) || started) return;
       started = true;
       setTimeout(() => now(), 6000);

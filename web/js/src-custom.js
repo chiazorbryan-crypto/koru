@@ -1,7 +1,7 @@
 // Sources you add yourself: Settings → Performance → Add a source. Paste a site's address, Koru works out which
 // kind of site it is (the WordPress manga themes "MangaThemesia" or "Madara", which most scan sites run on), checks
 // that its list, a series, its chapters and a chapter's pictures all open, and then adds it like any built-in source.
-// Saved in settings (so it syncs to your other PCs); the backend only fetches from sites you've added (/k/sources/hosts).
+// Saved in settings, and synced to your other devices by sync-prefs.js; the backend only fetches from sites you've added (/k/sources/hosts).
 'use strict';
 (function () {
   const { el, icon } = K;
@@ -9,7 +9,7 @@
   const host = u => { try { return new URL(u).hostname.toLowerCase(); } catch { return ''; } };
   // "img.cdn.site.com" -> "site.com" (keeps "site.co.uk")
   const domainOf = h => { const p = h.split('.'); return p.length > 2 && !/^(co|com|net|org|ac|gov)$/.test(p[p.length - 2]) ? p.slice(-2).join('.') : p.length > 3 ? p.slice(-3).join('.') : h; };
-  const pushHosts = (extra = []) => K.api.post('/k/sources/hosts', { hosts: [...new Set([...list().flatMap(c => c.hosts || []), ...extra])] }).catch(() => {});
+  const pushHosts = (extra = []) => K.api.post('/k/sources/hosts', { hosts: [...new Set([...list().flatMap(c => c.hosts || []), ...(K.koruSource?.hosts() || []), ...extra])] }).catch(() => {});
   const KIND = { themesia: 'MangaThemesia', madara: 'Madara' };
   const HUES = ['#8b5cf6', '#ef476f', '#06d6a0', '#ffd166', '#118ab2', '#f78c6b', '#c77dff', '#4cc9f0'];
 
@@ -31,8 +31,8 @@
     for (const id of hiddenIds()) hideBuiltIn(id);
     await pushHosts(); for (const c of list()) { try { register(c); } catch {} }
   }
-  function removeBuiltIn(id) { if (!hiddenIds().includes(id)) hiddenIds().push(id); K.save('settings'); hideBuiltIn(id); }
-  function restoreBuiltIn(id) { K.data.settings.hiddenSources = hiddenIds().filter(x => x !== id); K.save('settings'); const p = builtIns.get(id); if (p && !K.providerList.includes(p)) K.providerList.push(p); }
+  function removeBuiltIn(id) { (K.data.settings.hiddenAt ||= {})[id] = Date.now(); if (!hiddenIds().includes(id)) hiddenIds().push(id); K.save('settings'); hideBuiltIn(id); }
+  function restoreBuiltIn(id) { (K.data.settings.hiddenAt ||= {})[id] = Date.now(); K.data.settings.hiddenSources = hiddenIds().filter(x => x !== id); K.save('settings'); const p = builtIns.get(id); if (p && !K.providerList.includes(p)) K.providerList.push(p); }
 
   function siteOf(input) {
     let s = String(input || '').trim();
@@ -47,6 +47,9 @@
     if (!site) throw new Error('That isn\'t a website address. Paste something like https://example-scans.com');
     const h = host(site);
     if (list().some(c => host(c.site) === h)) throw new Error('You\'ve already added that site.');
+    const same = x => host(x || '').replace(/^www\./, '') === h.replace(/^www\./, '');
+    const builtIn = [...builtIns.values()].find(p => same(p.site));
+    if (builtIn) throw new Error(`${builtIn.name || 'That site'} is already built in${hiddenIds().includes(builtIn.id) ? ', and you removed it. Press Restore below to bring it back.' : '.'}`);
     step('Opening the site…');
     await pushHosts([h, domainOf(h)]);
     let html;
@@ -98,12 +101,29 @@
   }
   async function add(found) {
     if (list().some(c => c.id === found.c.id)) return;
+    found.c.at = Date.now();
+    delete (K.data.settings.srcGone ||= {})[found.c.id];
     list().push(found.c); K.save('settings');
     await pushHosts();
     register(found.c);
     K.emit?.('sources');
   }
-  function remove(id) { K.data.settings.customSources = list().filter(c => c.id !== id); K.save('settings'); unregister(id); pushHosts(); K.emit?.('sources'); }
+  // sync: the same changes coming from another device (sync-prefs.js saves the settings afterwards)
+  function cleanSource(c) {
+    if (!c || typeof c !== 'object' || !/^u-[a-z0-9-]{1,30}$/.test(c.id || '') || !KIND[c.kind] || typeof c.name !== 'string' || !c.name) return null;
+    const site = siteOf(c.site), okHost = h => typeof h === 'string' && /^(?=.{3,200}$)[a-z0-9-]+(\.[a-z0-9-]+)+$/i.test(h) && !/^\d+\.\d+\.\d+\.\d+$/.test(h);
+    if (!site || !okHost(host(site)) || !/^\/[a-z-]{1,40}\/$/i.test(c.listPath || '')) return null;
+    return { id: c.id, kind: c.kind, name: c.name.slice(0, 40), short: String(c.short || c.name).slice(0, 12), site, listPath: c.listPath, hue: /^#[0-9a-f]{3,8}$/i.test(c.hue || '') ? c.hue : HUES[0],
+      hosts: (Array.isArray(c.hosts) ? c.hosts : []).filter(okHost).slice(0, 12), at: Number(c.at) || 0 };
+  }
+  function addSynced(c) { list().push(c); pushHosts(); register(c); K.emit?.('sources'); }
+  function removeSynced(id) { K.data.settings.customSources = list().filter(c => c.id !== id); unregister(id); pushHosts(); K.emit?.('sources'); }
+  function setHiddenSynced(id, off) {
+    const ids = hiddenIds().filter(x => x !== id); if (off) ids.push(id); K.data.settings.hiddenSources = ids;
+    if (off) hideBuiltIn(id); else { const p = builtIns.get(id); if (p && !K.providerList.includes(p)) K.providerList.push(p); }
+    K.emit?.('sources');
+  }
+  function remove(id) { (K.data.settings.srcGone ||= {})[id] = Date.now(); K.data.settings.customSources = list().filter(c => c.id !== id); K.save('settings'); unregister(id); pushHosts(); K.emit?.('sources'); }
 
   // Settings → Performance: the "Add a source" card
   function panel(mk) {
@@ -147,8 +167,8 @@
     input.addEventListener('keydown', e => { if (e.key === 'Enter') run(); });
     paintMine();
     return mk('plus', 'Add or remove sources', 'Paste the address of a manga or manhwa site. Koru checks its list, a series, its chapters and a chapter\'s pictures, then adds it with all its series. Works with WordPress manga sites (Madara and MangaThemesia), which most scan sites use.',
-      el('div.row', input, go), out, mine);
+      el('div.row', input, go), out, K.koruSource?.note(), mine);
   }
 
-  K.customSources = { start, check, add, remove, list, panel, removeBuiltIn, restoreBuiltIn };
+  K.customSources = { start, check, add, remove, cleanSource, addSynced, removeSynced, setHiddenSynced, list, panel, removeBuiltIn, restoreBuiltIn };
 })();

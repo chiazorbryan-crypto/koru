@@ -116,6 +116,8 @@
   const rgba = ([h, a]) => { const [r, g, b] = hexRgb(h); return `rgba(${r},${g},${b},${(Math.max(0, Math.min(100, a)) / 100).toFixed(3)})`; };
   const luminance = h => { const [r, g, b] = hexRgb(h).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r + 0.7152 * g + 0.0722 * b; };
 
+  // layout, sizes and motion suit one screen, so sync leaves them alone
+  const DEVICE_KEYS = ['side', 'sideStyle', 'sideMin', 'sideSize', 'sideLabels', 'coverW', 'fontScale', 'anim', 'glassUi', 'name'];
   function current() {
     const t = K.data.settings.theme || {};
     return { ...BASE, ...t, colors: { ...BASE.colors, ...(t.colors || {}) } };
@@ -241,9 +243,19 @@
     const next = { ...t, ...patch, colors: { ...t.colors, ...(patch.colors || {}) } };
     delete next.name;
     K.data.settings.theme = next;
+    if (Object.keys(patch).some(k => !DEVICE_KEYS.includes(k))) K.data.settings.themeAt = Date.now();   // for sync: the newest look wins
     apply(next);
     K.save('settings');
     return next;
+  }
+  // a newer look from another device (sync-prefs.js has checked it); this device keeps its own layout and sizes
+  function setSynced(t, at) {
+    const cur = current(), mine = {};
+    for (const k of DEVICE_KEYS) if (k in cur && k !== 'name') mine[k] = cur[k];
+    const next = { ...structuredClone(BASE), ...t, ...mine, colors: { ...BASE.colors, ...(t.colors || {}) } };
+    K.data.settings.theme = next;
+    K.data.settings.themeAt = at;
+    apply(next);
   }
 
   // ---------- custom wallpaper ----------
@@ -357,9 +369,9 @@
     K.save('settings');
   }
   function useLook(l) { const th = structuredClone(l.theme); for (const k of LAYOUT_KEYS) delete th[k]; set(th); }
-  function deleteLook(name) { K.data.settings.looks = myLooks().filter(l => l.name !== name); K.save('settings'); }
+  function deleteLook(name) { (K.data.settings.looksGone ||= {})[name] = Date.now(); K.data.settings.looks = myLooks().filter(l => l.name !== name); K.save('settings'); }
 
-  K.theme = { COLORS, SLIDERS, TOGGLES, TRANSITIONS, FONTS, PRESETS, BASE, BG_TYPES, ACCENT_TYPES, FEELS, current, apply, set, rgba, hexRgb,
+  K.theme = { COLORS, SLIDERS, TOGGLES, TRANSITIONS, FONTS, PRESETS, BASE, BG_TYPES, ACCENT_TYPES, FEELS, DEVICE_KEYS, current, apply, set, setSynced, rgba, hexRgb,
     myLooks, saveLook, useLook, deleteLook, setWallpaper, hasWallpaper: () => !!wallUrl, dynLight,
     // Looks only change colours and glows; layout, sidebar, style and everything else stay as you set them.
     reset: () => { const c = current(); set({ ...structuredClone(BASE), side: c.side, sideStyle: c.sideStyle, sideMin: c.sideMin, glassUi: c.glassUi }); },

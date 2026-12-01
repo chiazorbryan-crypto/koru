@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { createBackend } from './backend.js';
 import { updateRoute } from './updater.js';
 import { syncRoute } from './sync.js';
+import { createDiscord, discordRoute, DISCORD_ID } from './discord.js';
 import { screen } from 'electron';   // the wallpaper's size and the widget's spot
 import { spawn, execFile } from 'node:child_process';
 import crypto from 'node:crypto';
@@ -21,7 +22,9 @@ const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; cha
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'koru', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 
-const AUMID = 'app.koru.reader.window';
+const TEST_APP = !!process.env.KORU_TEST_APP;   // opened by studio/test/app.mjs, with its own folder
+// (run from the code, it must not use the installed app's name: Windows would give Koru Electron's icon)
+const AUMID = TEST_APP ? 'app.koru.reader.test' : app.isPackaged ? 'app.koru.reader.window' : 'app.koru.reader.dev';
 if (process.platform === 'win32') app.setAppUserModelId(AUMID);
 
 // Graphics options (Settings → Graphics). Chromium only reads these at launch, so changes need a restart.
@@ -424,7 +427,7 @@ let tray = null, quitting = false;
 app.on('before-quit', () => { quitting = true; });
 function showWin() { if (!win) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); }
 function makeTray() {
-  if (tray || process.env.KORU_BG_TEST) return;
+  if (tray || process.env.KORU_BG_TEST || TEST_APP) return;
   try {
     tray = new Tray(nativeImage.createFromPath(path.join(here, '..', 'build', 'icon.ico')).resize({ width: 16, height: 16 }));
     tray.setToolTip('Koru');
@@ -437,6 +440,8 @@ app.whenReady().then(() => {
   // Kitsu was removed in 1.3.0: its model download (up to 1.1 GB) is cleared from Koru's data folder
   fs.promises.rm(path.join(app.getPath('userData'), 'kitsu'), { recursive: true, force: true }).catch(() => {});
   Menu.setApplicationMenu(null);
+  const dc = createDiscord(process.env.KORU_BG_TEST ? process.env.KORU_DISCORD_TEST_ID || '' : DISCORD_ID.reader, process.env.KORU_BG_TEST ? { pipes: [process.env.KORU_DISCORD_TEST_PIPE || 'none'], gap: 300 } : {}), discord = discordRoute(dc);   // tests never reach the real Discord
+  app.on('before-quit', () => dc.stop());
   const userData = app.getPath('userData');
   const handle = createBackend({
     dataDir: path.join(userData, 'data'),
@@ -492,6 +497,13 @@ app.whenReady().then(() => {
         }
       } catch (e) { return reply(500, { error: "Couldn't change the taskbar: " + (e.message || e) }); }
     }
+    if (url.pathname === '/k/discord') return discord(request);
+    if (TEST_APP && url.pathname === '/k/test-page') {   // the test app only: a published page from the test server on this computer
+      const port = url.searchParams.get('port') || '', id = url.searchParams.get('id') || '';
+      if (!/^\d{2,5}$/.test(port) || !/^[a-z2-9]{20}$/.test(id)) return reply(400, { error: 'Bad request' });
+      try { const r = await fetch(`http://127.0.0.1:${port}/v1/catalogue/files/${id}`); return r.ok ? new Response(r.body, { headers: { 'Content-Type': r.headers.get('content-type') || 'application/octet-stream' } }) : reply(r.status, { error: 'Not found' }); }
+      catch { return reply(502, { error: 'The test server isn\'t running.' }); }
+    }
     if (url.pathname === '/k/wallpaper') return wallpaperRoute(request, url);
     if (url.pathname === '/k/widget' || url.pathname.startsWith('/k/widget/')) return widget.route(request, url);
     if (url.pathname === '/k/media') {
@@ -531,7 +543,7 @@ app.whenReady().then(() => {
   win = new BrowserWindow({
     width: 1320, height: 860, minWidth: 420, minHeight: 520,
     backgroundColor: '#07081a',
-    title: 'Koru',
+    title: TEST_APP ? 'Koru (test)' : 'Koru',
     icon: path.join(here, '..', 'build', 'icon.ico'),
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#00000000', symbolColor: '#e8e9ff', height: 34 },
