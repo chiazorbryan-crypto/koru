@@ -1071,7 +1071,7 @@
     let wasH = 0; new ResizeObserver(() => { const h = list.clientHeight; if (wasH && h < wasH && list.scrollHeight - list.scrollTop - wasH < 160) list.scrollTop = list.scrollHeight; wasH = h; }).observe(list);
     if (T.state === 'off') connect();
     paintAll(); K.friends?.paint();
-    if (!dms() || innerWidth > 760) setTimeout(() => input.focus(), 50);   // (on a phone the keyboard would cover the chat)
+    if (!phone() && (!dms() || innerWidth > 760)) setTimeout(() => input.focus(), 50);   // (on a phone the keyboard would cover the chat)
   };
   function addPerson(top) {
     const v = T.view; const old = document.querySelector('.tg-add'); if (old) { old.remove(); return; }
