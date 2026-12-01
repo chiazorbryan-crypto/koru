@@ -4,9 +4,9 @@ const ST = window.ST = {};
 ST.el = K.el;   // the Reader's helpers (reader/js/core.js)
 const store = ST.store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch {} } };
 // Koru's server. A different one can be used on this computer, for tests (?api=http://127.0.0.1:..., or the app's --test-api).
-ST.LIVE = 'https://koru-api.koru-app.workers.dev';
+ST.LIVE = 'https://koru-api.koru-app.workers.dev'; ST.TEST = 'https://koru-api-dev.koru-app.workers.dev';   // Studio moves to LIVE only when the owner approves the launch
 const inApp = ST.inApp = location.protocol === 'korustudio:', dev = inApp || /^(localhost|127\.0\.0\.1)$/.test(location.hostname), ask = new URLSearchParams(location.search).get('api');
-ST.server = dev && /^http:\/\/127\.0\.0\.1:\d+$/.test(ask || '') ? ask : ST.LIVE;
+ST.server = dev && /^http:\/\/127\.0\.0\.1:\d+$/.test(ask || '') ? ask : ST.TEST;
 const TK = 'koru-studio-token:' + ST.server;
 ST.token = () => store.get(TK);
 ST.setToken = t => store.set(TK, t);
