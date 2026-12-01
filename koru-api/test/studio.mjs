@@ -114,7 +114,7 @@ async function tests() {
   ok('the history is kept', (await get(a, '/submissions/' + sub.id)).events?.length === 6, (await get(a, '/submissions/' + sub.id)).events?.map(e => e.to_status));
   const rw = (await post(rev, '/series', { title: 'Own', format: 'manga' })).series;
   await post(rev, `/series/${rw.id}/chapters`, { number: 1 }); await post(rev, `/series/${rw.id}/rights`, { right_kind: 'ownership', holder: 'me' });
-  const own = (await post(rev, `/series/${rw.id}/submit`, { track: 'originals' })).submission;
+  const own = (await post(rev, `/series/${rw.id}/submit`, { track: 'independent' })).submission;
   ok('nobody reviews their own work', (await post(rev, '/staff/submissions/' + own.id, { status: 'in_review' })).status === 403);
   const boss = await signIn(['lead', 'reviewer', 'rights', 'publisher']); await post(boss, '/profile', { pen_name: 'Boss', adult: true });
   const bw = (await post(boss, '/series', { title: 'Boss work', format: 'manga' })).series; await post(boss, `/series/${bw.id}/chapters`, { number: 1 }); await post(boss, `/series/${bw.id}/rights`, { right_kind: 'ownership', holder: 'me' });
