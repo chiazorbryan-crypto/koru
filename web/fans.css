@@ -9,3 +9,6 @@
 /* on a phone: the like button is a circle until it has a number, and the app's own back arrow is enough */
 html.android .hero .info > .row:last-child > .btn.likeb:not(.icon):not(.primary):not(.heart) { width: auto; min-width: 48px; padding: 0 15px; gap: 7px; font-size: .95em; border-radius: 24px; }
 html.android .inner:has(> .creator) > .backb, html.android .inner > .backb:has(+ .empty) { display: none; }
+/* the banner across the top of a creator's page */
+.creator.wide { flex-wrap: wrap; overflow: hidden; } .cbanner { flex: 0 0 calc(100% + 52px); margin: -26px -26px 0; height: clamp(110px, 17vw, 240px); overflow: hidden; background: var(--glass); } .cbanner img { display: block; width: 100%; height: 100%; object-fit: cover; }
+@media (max-width: 640px) { .creator.wide { flex-wrap: nowrap; } .cbanner { flex: none; width: calc(100% + 32px); margin: -20px -16px 0; height: 26vw; min-height: 96px; } }

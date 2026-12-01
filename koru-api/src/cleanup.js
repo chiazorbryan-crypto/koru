@@ -37,7 +37,7 @@ export async function cleanup({ env, p, M, me, ctx, h, staff }) {
   // accounts: a list of test people. Their works, files, profile, sign-ins and their own test chats go with them.
   async function dropPeople(ids) {
     const who = JSON.stringify(ids), works = (await all(env, `SELECT id FROM series WHERE owner ${WORKS}`, who)).map(x => x.id), list = JSON.stringify(works), keys = works.length ? await filesOf(list) : [];
-    for (const c of await all(env, `SELECT avatar, json_extract(pub, '$.avatar') AS old FROM creator_profiles WHERE user_id ${WORKS}`, who)) for (const f of new Set([c.avatar, c.old])) if (f) keys.push('studio/' + f);
+    for (const c of await all(env, `SELECT avatar, banner, json_extract(pub, '$.avatar') AS old, json_extract(pub, '$.banner') AS old2 FROM creator_profiles WHERE user_id ${WORKS}`, who)) for (const f of new Set([c.avatar, c.old, c.banner, c.old2])) if (f) keys.push('studio/' + f);
     const q = t => env.DB.prepare(t).bind(who);
     await env.DB.batch([
       ...(works.length ? workRows(env, list) : []),

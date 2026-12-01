@@ -54,8 +54,8 @@
 
     // ---------- changes ----------
     // every change ends here: one undo step, and it's saved soon
-    commit(label, merge) { this.page.rev++; this.hist.push(label, merge); this.redraw(); this.emit('layers'); this.emit('change', label); }
-    docCommit(label) { this.hist.push(label); this.redraw(); this.emit('pages'); this.emit('layers'); this.emit('change', label); }
+    commit(label, merge) { if (this.picked && !F.find(this.page, this.picked)) this.picked = null; this.page.rev++; this.hist.push(label, merge); this.redraw(); this.emit('layers'); this.emit('change', label); }
+    docCommit(label) { if (this.picked && !F.find(this.page, this.picked)) this.picked = null; this.hist.push(label); this.redraw(); this.emit('pages'); this.emit('layers'); this.emit('change', label); }
     async undo(d = -1) {
       if (this.stroke) { this.stroke.cancel(); this.stroke = null; this.redraw(); return; }
       if (this.float) { this.endFloat(false); return; }

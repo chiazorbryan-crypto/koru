@@ -54,7 +54,7 @@ export async function team({ env, req, p, M, me, url, ctx, h, staff }) {
     ]);
     let formats = []; try { formats = JSON.parse(c.formats || '[]'); } catch { formats = String(c.formats).split(' ').filter(Boolean); }
     let links = []; try { links = JSON.parse(c.links || '[]'); } catch {}
-    return json({ creator: { ...person({ ...c, id, avatar: c.face }), pen_name: c.pen_name, bio: c.bio, links, languages: c.languages, formats, status: c.status, created: c.created, updated: c.updated, picture: c.avatar || null, shown: profileShown(c), pub: JSON.parse(c.pub || 'null') }, works, submissions: subs }, 200, { 'Cache-Control': 'private, no-store' });
+    return json({ creator: { ...person({ ...c, id, avatar: c.face }), pen_name: c.pen_name, bio: c.bio, links, languages: c.languages, formats, status: c.status, created: c.created, updated: c.updated, picture: c.avatar || null, banner: c.banner || null, shown: profileShown(c), pub: JSON.parse(c.pub || 'null') }, works, submissions: subs }, 200, { 'Cache-Control': 'private, no-store' });
   }
   // ---- who's on the team ----
   if (p === '/staff/team' && M === 'GET') {

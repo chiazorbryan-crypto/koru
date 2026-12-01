@@ -80,15 +80,16 @@
   }
   const takeLock = id => new Promise(r => { if (!navigator.locks) return r(() => {}); let free; navigator.locks.request('koru-forge:' + id, { ifAvailable: true }, l => { if (!l) { r(null); return; } r(() => free()); return new Promise(f => { free = f; }); }).catch(() => r(() => {})); });
   async function flush(o, why) {
-    if (o.saving) { o.again = true; return o.saving; } clearTimeout(o.t); if (o.dirty === o.saved && !why) return; const n = o.dirty;
+    if (o.saving) return o.saving.then(() => o.dirty !== o.saved ? flush(o, why) : undefined);   // what's being written is older: wait, then write the rest too
+    clearTimeout(o.t); if (o.dirty === o.saved && !why) return; const n = o.dirty;
     o.saving = (async () => {
       try { let th; if (Date.now() - (o.thumbAt || 0) > 15000 || why) { try { th = await thumbOf(o.doc); o.thumbAt = Date.now(); } catch {} } await S.save(o.doc, th); o.saved = n; if (o.dirty === n) { ST.dirty = false; o.ed.save.set('Saved on this PC', 'ok'); } else { o.ed.save.set('Saving…'); o.t = setTimeout(() => flush(o), 800); } o.fails = 0; if (Date.now() - o.verAt > 10 * 60e3) { o.verAt = Date.now(); S.keepVersion(o.doc, 'Automatic').catch(() => {}); } }
       catch (e) { o.fails = (o.fails || 0) + 1; const full = /quota/i.test(e?.name + e?.message); o.ed.save.set(full ? 'Not saved: this computer\'s storage is full' : 'Not saved. Trying again…', 'bad'); o.error = e; if (o.fails === 1 || o.fails % 5 === 0) K.toast(full ? 'Forge can\'t save: there\'s no room left. Back up this project to a file, then free some space.' : 'Forge couldn\'t save (' + (e?.message || e) + '). It keeps trying. You can back up to a file from the File menu.', 'error'); o.t = setTimeout(() => flush(o), Math.min(30000, 2000 * o.fails)); }
-    })(); await o.saving; o.saving = null; if (o.again) { o.again = false; if (o.dirty !== o.saved && open === o) return flush(o); }
+    })(); await o.saving; o.saving = null;
   }
   async function saveNow(ed) { const o = open; if (!o) return; if (ed.float) ed.endFloat(true); await flush(o, 'asked'); if (o.saved === o.dirty) { await S.keepVersion(o.doc, 'Saved by you').catch(() => {}); o.verAt = Date.now(); K.toast('Saved on this PC', 'ok'); } }
   F.flush = () => open ? flush(open, 'asked') : Promise.resolve();
-  async function closeEditor() { const o = open; if (!o) return; open = null; F.ed = null; document.documentElement.classList.remove('forging'); o.mo?.disconnect(); try { if (o.ed.stroke) { o.ed.stroke.cancel(); o.ed.stroke = null; } o.ed.emit('endtext'); if (o.ed.float) o.ed.endFloat(true); } catch {} clearTimeout(o.t); if (o.dirty !== o.saved || o.saving) { await (o.saving || 0); if (o.dirty !== o.saved) { try { await S.save(o.doc, await thumbOf(o.doc).catch(() => null)); ST.dirty = false; } catch (e) { K.toast('The last changes couldn\'t be saved: ' + e.message, 'error'); } } } o.ed.close(); o.lock?.(); S.busyDoc = null; S.sweep().catch(() => {}); }
+  async function closeEditor() { const o = open; if (!o) return; open = null; F.ed = null; document.documentElement.classList.remove('forging'); o.mo?.disconnect(); try { if (o.ed.stroke) { o.ed.stroke.cancel(); o.ed.stroke = null; } o.ed.emit('endtext'); if (o.ed.float) o.ed.endFloat(true); } catch {} clearTimeout(o.t); if (o.dirty !== o.saved || o.saving) { await (o.saving || 0); if (o.dirty !== o.saved) { try { await S.save(o.doc, await thumbOf(o.doc).catch(() => null)); ST.dirty = false; } catch (e) { K.toast('The last changes couldn\'t be saved: ' + e.message, 'error'); } } } o.saved = o.dirty; clearTimeout(o.t); o.ed.close(); o.lock?.(); S.busyDoc = null; S.sweep().catch(() => {}); }
   F.closeEditor = closeEditor; F.openState = () => open;
   addEventListener('visibilitychange', () => { if (document.hidden && open && open.dirty !== open.saved) flush(open); });
 

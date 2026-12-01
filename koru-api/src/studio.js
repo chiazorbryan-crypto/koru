@@ -7,12 +7,12 @@
 //    publisher (the catalogue), admin (all)
 // A Reader's library, history and chats are not reachable from any of these routes.
 // Nothing here signs a contract or moves money. Publishing works on the test server only (ENVIRONMENT=dev).
-import { json, err, fail, rand, clean, person, IMAGE_TYPES } from './util.js';
+import { json, err, fail, rand, clean, person, IMAGE_TYPES, MAX_MEDIA, card } from './util.js';
 import { LABELS } from './catalogue.js';
 import { dashboard } from './stats.js';
 import { team } from './team.js';
 import { cleanup, isTest } from './cleanup.js';
-import { profileShown, setShown } from './profile.js';
+import { profileShown, setShown, unused } from './profile.js';
 import { ids, koruId, teamOf, onGitHub } from './ids.js';
 
 export const RIGHTS = ['ownership', 'publishing', 'distribution', 'hosting', 'display', 'offline', 'translation', 'commercial', 'adaptation', 'merchandise', 'promotion'];
@@ -81,38 +81,51 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
   const parse = (t, d) => { try { return JSON.parse(t); } catch { return d; } };
   const showSeries = ({ layout, ...s }) => ({ ...s, format: layout || s.format, reads: readsOf(layout || s.format, s.format), contributors: parse(s.contributors, []) });
 
-  const showProfile = ({ pub, pub_id, asked, ...c }) => ({ ...c, formats: formatsOf(c.formats), links: parse(c.links, []), shown: profileShown({ ...c, pub, asked }), page: pub_id });
+  const showProfile = ({ pub, pub_id, asked, chat, ...c }) => ({ ...c, chat: parse(chat, null), formats: formatsOf(c.formats), links: parse(c.links, []), shown: profileShown({ ...c, pub, asked }), page: pub_id });
   // ---- who am I in Studio ----
   if (p === '/me' && M === 'GET') {
     const c = await profileOf(me.id);
-    return json({ user: { ...person(me), named: !!me.nick }, profile: c ? showProfile(c) : null, staff, required: NEEDED, rights: RIGHTS, contractFields: staff.legal ? CONTRACT_FIELDS : undefined });
+    const k = card(me); return json({ user: { ...person(me), named: !!me.nick }, card: { id: k.id, login: k.login, name: k.name, bio: k.bio, avatar: k.avatar, banner: k.banner }, profile: c ? showProfile(c) : null, staff, required: NEEDED, rights: RIGHTS, contractFields: staff.legal ? CONTRACT_FIELDS : undefined });
   }
-  // the profile picture. Readers see it once the team has checked it
-  if (p === '/profile/avatar' && M === 'POST') {
-    const c = await creator(), type = (req.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase();
-    if (!IMAGE_TYPES.includes(type) || type === 'image/gif') return err(415, 'Use a PNG, JPEG or WebP picture.');
-    if (Number(req.headers.get('Content-Length')) > 2e6) return err(413, 'A profile picture can be 2 MB.');
-    const buf = await req.arrayBuffer(); if (!buf.byteLength || buf.byteLength > 2e6) return err(413, 'A profile picture can be 2 MB.');
-    if (!h.sniff(new Uint8Array(buf), type)) return err(415, 'That file isn\'t really a picture.');
-    const id = rand(20); await env.MEDIA.put('studio/' + id, buf, { httpMetadata: { contentType: type } });
-    await run(env, 'UPDATE creator_profiles SET avatar = ?, updated = ? WHERE user_id = ?', id, now, me.id);
-    if (c.avatar && c.avatar !== parse(c.pub, {})?.avatar) ctx.waitUntil(env.MEDIA.delete('studio/' + c.avatar));
-    return json({ profile: showProfile(await profileOf(me.id)) });
+  // the profile picture and the banner (GIFs and other moving pictures too). Readers see them once the team has checked them
+  if ((m = p.match(/^\/profile\/(avatar|banner)(\/remove)?$/)) && M === 'POST') {
+    const what = m[1], c = await creator(); let id = null;
+    if (!m[2]) {
+      const type = (req.headers.get('Content-Type') || '').split(';')[0].trim().toLowerCase(), big = 'That picture is too big (14 MB at most).';
+      if (!IMAGE_TYPES.includes(type)) return err(415, 'Use a PNG, JPEG, WebP or GIF picture.');
+      if (Number(req.headers.get('Content-Length')) > MAX_MEDIA) return err(413, big);
+      const buf = await req.arrayBuffer(); if (!buf.byteLength || buf.byteLength > MAX_MEDIA) return err(413, big);
+      if (!h.sniff(new Uint8Array(buf, 0, Math.min(16, buf.byteLength)), type)) return err(415, 'That file isn\'t really a picture.');
+      id = rand(20); await env.MEDIA.put('studio/' + id, buf, { httpMetadata: { contentType: type } });
+    }
+    await run(env, `UPDATE creator_profiles SET ${what} = ?, updated = ? WHERE user_id = ?`, id, now, me.id);
+    const next = await profileOf(me.id), gone = unused(c, next); if (gone.length) ctx.waitUntil(env.MEDIA.delete(gone.map(x => 'studio/' + x)));
+    return json({ profile: showProfile(next) });
   }
-  if (p === '/profile/avatar/remove' && M === 'POST') {
-    const c = await creator(); await run(env, 'UPDATE creator_profiles SET avatar = NULL, updated = ? WHERE user_id = ?', now, me.id);
-    if (c.avatar && c.avatar !== parse(c.pub, {})?.avatar) ctx.waitUntil(env.MEDIA.delete('studio/' + c.avatar));
-    return json({ profile: showProfile(await profileOf(me.id)) });
+  // the creator page follows their chat profile: the name, bio and pictures come from there, and wait for the team like any change.
+  // Studio on their computer reads the chat profile and sends it; this server never signs in to the chat for them.
+  if (p === '/profile/chat' && M === 'POST') {
+    const c = await creator(), b = await body(req);
+    if (b.on === false) { await run(env, 'UPDATE creator_profiles SET chat = NULL WHERE user_id = ?', me.id); return json({ profile: showProfile(await profileOf(me.id)) }); }
+    const f = b.from || {}, url = u => typeof u === 'string' && /^https?:\/\//.test(u) ? u.slice(0, 300) : null, pen = str(b.name, 60) || c.pen_name, bio = str(b.bio, 1500);
+    if (!/^\d{1,12}$/.test(String(f.id ?? ''))) return err(400, 'There\'s no chat profile to follow.');
+    const link = JSON.stringify({ id: Number(f.id), login: str(f.login, 60), server: str(f.server, 100), avatar: url(b.avatar), banner: url(b.banner) });
+    const moved = pen !== c.pen_name || bio !== c.bio;
+    if (moved) await run(env, 'UPDATE creator_profiles SET pen_name = ?, bio = ?, updated = ? WHERE user_id = ?', pen, bio, now, me.id);
+    if (link !== c.chat) await run(env, 'UPDATE creator_profiles SET chat = ? WHERE user_id = ?', link, me.id);
+    let next = await profileOf(me.id);   // a page readers can see already: the team is asked again by itself
+    if (next.pub && profileShown({ ...next, asked: null }) === 'changed' && !next.asked) { await run(env, 'UPDATE creator_profiles SET asked = ? WHERE user_id = ?', now, me.id); next = await profileOf(me.id); }
+    return json({ profile: showProfile(next) });
   }
   if ((m = p.match(/^\/avatars\/([a-z2-9]{20})$/)) && M === 'GET') {
-    const c = await one(env, 'SELECT user_id FROM creator_profiles WHERE avatar = ?1 OR json_extract(pub, \'$.avatar\') = ?1', m[1]);
+    const c = await one(env, 'SELECT user_id FROM creator_profiles WHERE avatar = ?1 OR banner = ?1 OR json_extract(pub, \'$.avatar\') = ?1 OR json_extract(pub, \'$.banner\') = ?1', m[1]);
     if (!c || (c.user_id !== me.id && !anyStaff)) return err(404, 'Not found');
     const o = await env.MEDIA.get('studio/' + m[1]); if (!o) return err(404, 'Not found');
     return new Response(o.body, { headers: { 'Content-Type': o.httpMetadata?.contentType || 'application/octet-stream', 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff', 'Access-Control-Allow-Origin': '*' } });
   }
   if (p === '/profile/show' && M === 'POST') {   // ask for it to be shown to readers, or take it back
     const c = await creator(), b = await body(req);
-    if (b.on === false) { await run(env, 'UPDATE creator_profiles SET asked = NULL, pub = NULL, pub_at = NULL WHERE user_id = ?', me.id); ctx.waitUntil(audit(env, me.id, 'studio.profile.hide', me.id)); const old = parse(c.pub, {})?.avatar; if (old && old !== c.avatar) ctx.waitUntil(env.MEDIA.delete('studio/' + old)); }
+    if (b.on === false) { await run(env, 'UPDATE creator_profiles SET asked = NULL, pub = NULL, pub_at = NULL WHERE user_id = ?', me.id); ctx.waitUntil(audit(env, me.id, 'studio.profile.hide', me.id)); const gone = unused(c, { ...c, pub: null }); if (gone.length) ctx.waitUntil(env.MEDIA.delete(gone.map(x => 'studio/' + x))); }
     else if (profileShown(c) !== 'shown') await run(env, 'UPDATE creator_profiles SET asked = ? WHERE user_id = ?', now, me.id);
     return json({ profile: showProfile(await profileOf(me.id)) });
   }

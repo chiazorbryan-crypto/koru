@@ -1,11 +1,12 @@
 // Koru Studio for Windows. Pages come from korustudio://app/ (no local port is opened) and have no Node access.
 // /reader/ is the Reader's web folder, so Studio always has the Reader's styles and themes.
 //   --test-api=http://127.0.0.1:<port>   use a local test server instead (only this computer is accepted), with its own separate profile
-import { app, BrowserWindow, Menu, dialog, nativeTheme, protocol, session, shell } from 'electron';
+import { app, BrowserWindow, Menu, dialog, nativeTheme, net, protocol, session, shell } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createIcon } from './icon.js';
+import { chatRoute } from './chat.js';
 
 const STUDIO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const READER = [path.join(STUDIO, 'web'), path.join(STUDIO, '..', 'web')].find(d => fs.existsSync(d));   // packed next to Studio, or in the repo
@@ -36,13 +37,15 @@ if (first) app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_w, p, cb) => cb(p === 'clipboard-sanitized-write'));   // copying a code, nothing else: no camera, microphone, location or notifications
   session.defaultSession.setPermissionCheckHandler((_w, p) => p === 'clipboard-sanitized-write');
 
-  const setIcon = createIcon({ win: () => win, aumid: 'app.koru.studio', shortcuts: process.platform === 'win32' && app.isPackaged && !HIDDEN && !api });   // only the installed app touches your shortcuts
+  const icons = createIcon({ win: () => win, aumid: 'app.koru.studio', shortcuts: process.platform === 'win32' && app.isPackaged && !HIDDEN && !api });   // only the installed app touches your shortcuts
+  const chat = chatRoute({ file: () => HIDDEN ? process.env.KORU_CHAT_CARD || 'none' : path.join(app.getPath('appData'), 'koru', 'chat-card.json'), fetchImpl: (u, o) => net.fetch(u, o), test: !!api });   // tests never read the real one
   protocol.handle('korustudio', request => {
     const url = new URL(request.url), no = () => new Response('Not found', { status: 404 });
     let p; try { p = decodeURIComponent(url.pathname); } catch { return no(); }
     if (url.host !== 'app') return no();
     if (p === '/k/discord') return discord(request);
-    if (p === '/k/window-icon' && request.method === 'POST') return request.text().then(t => { let ok = false; try { ok = t.length < 3.1e6 && setIcon(JSON.parse(t).png); } catch {} return new Response(JSON.stringify({ ok }), { status: ok ? 200 : 400, headers: { 'Content-Type': 'application/json' } }); });
+    if (p === '/k/chat-profile' || p === '/k/chat-picture') return chat(request, p);
+    if (p === '/k/window-icon' && request.method === 'POST') return request.text().then(t => { let ok = false; try { ok = t.length < 3.1e6 && icons.set(JSON.parse(t).png); } catch {} return new Response(JSON.stringify({ ok }), { status: ok ? 200 : 400, headers: { 'Content-Type': 'application/json' } }); });
     if (request.method !== 'GET') return no();
     const [root, rel] = p.startsWith('/reader/') ? [READER, p.slice(8)] : [STUDIO, p.slice(1) || 'index.html'];
     const full = path.resolve(root, rel), type = MIME[path.extname(full)], inside = path.relative(root, full);
@@ -54,11 +57,12 @@ if (first) app.whenReady().then(async () => {
 
   nativeTheme.themeSource = 'dark';
   win = new BrowserWindow({
-    width: 1320, height: 860, minWidth: 720, minHeight: 520, backgroundColor: '#07081a', title: 'Koru Studio', icon: ICON, show: false,
+    width: 1320, height: 860, minWidth: 720, minHeight: 520, backgroundColor: '#07081a', title: 'Koru Studio', icon: icons.last() || ICON, show: false,
     titleBarStyle: 'hidden', titleBarOverlay: { color: '#00000000', symbolColor: '#e8e9ff', height: 34 },
     webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true, backgroundThrottling: !HIDDEN },
     ...(HIDDEN ? { x: -5000, y: 0, skipTaskbar: true, minimizable: false, focusable: false } : {})
   });
+  icons.start();   // before the window shows
   const wc = win.webContents;
   if (HIDDEN) wc.setAudioMuted(true);
   win.once('ready-to-show', () => { if (HIDDEN) { win.setPosition(-5000, 0); win.showInactive(); } else win.show(); });
