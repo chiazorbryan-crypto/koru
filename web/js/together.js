@@ -770,46 +770,19 @@
 
   // ---------- sign in, name, crew ----------
   function signInBox(root) {
-    const status = el('div.tg-signin');
-    const using = by => async () => {
-      const site = by === 'google' ? 'Google' : 'GitHub';
-      go.disabled = goog.disabled = true;
-      try {
-        const s = await api('/auth/start', { method: 'POST', body: by === 'google' ? { provider: 'google' } : undefined });
-        if (by === 'google' && s.provider !== 'google') throw new Error('This server doesn\'t have Google sign-in yet.');
-        navigator.clipboard?.writeText(s.code).catch(() => {});
-        status.replaceChildren(
-          el('p', { text: `On ${site}, enter this code and ${by === 'google' ? 'pick your account' : 'tap Authorize'}. Only enter a code you asked for here yourself.` }),
-          el('div.tg-bigcode', { text: s.code }),
-          el('div.row', el('button.btn.primary', { onclick: () => openLink(s.url) }, icon('external'), 'Open ' + site),
-            el('button.btn', { onclick: () => copy(s.code, 'Code copied') }, icon('copy'), 'Copy code')),
-          el('small.muted', { text: `The code is copied already. Waiting for ${site}…` }));
-        openLink(s.url);
-        let every = (s.interval || 5) * 1000;
-        const until = Date.now() + (s.expires || 900) * 1000;
-        while (Date.now() < until && status.isConnected) {
-          await wait(every);
-          const p = await api('/auth/poll', { method: 'POST', body: { device: s.device } });
-          if (p.wait) { if (p.interval) every = p.interval * 1000; continue; }
-          setCfg({ token: p.token, user: p.user, crew: null, by, suggest: p.suggest || null });
-          K.toast('Signed in', 'ok');
-          K.sync?.start(); K.sync?.now(true).catch(() => {});   // asks once whether to save your library to your account (sync.js)
-          await refresh().catch(() => {});
-          setCfg({ named: false });
-          route(); return;
-        }
-        if (status.isConnected) throw new Error('The code ran out. Try again.');
-      } catch (e) { K.toast(e.message, 'error'); status.replaceChildren(); go.disabled = goog.disabled = false; }
-    };
-    const go = el('button.btn.primary', { onclick: using('github') }, icon('users'), 'Sign in with GitHub');
-    const goog = el('button.btn.primary', { style: { display: 'none' }, onclick: using('google') }, icon('users'), 'Sign in with Google');   // only where the server has it
-    K.account?.offersGoogle?.().then(on => { if (on) goog.style.display = ''; });
     root.append(el('div.tg-setup.glass',
       el('h3', { text: 'Read together with friends' }),
       el('p.muted', { text: 'A little Discord inside Koru: your friends\' Koru follows your page as you scroll, plus a chat with replies, reactions, memes, pictures and voice messages, and profiles.' }),
-      el('p.muted', { text: 'Everyone signs in with an account (free), so nobody can pretend to be someone else. Koru never sees your password.' }),
-      el('div.row', { style: { marginTop: '12px' } }, go, goog, el('button.btn', { onclick: () => openLink('https://github.com/signup') }, icon('plus'), 'Make a GitHub account')),
-      status,
+      el('p.muted', { text: 'Everyone signs in with an account (free), so nobody can pretend to be someone else.' }),
+      // the same two buttons as Settings → Your Koru account (account.js)
+      K.account.options(async (p, by) => {
+        setCfg({ token: p.token, user: p.user, crew: null, by, suggest: p.suggest || null });
+        K.toast('Signed in', 'ok');
+        K.sync?.start(); K.sync?.now(true).catch(() => {});   // asks once whether to save your library to your account (sync.js)
+        await refresh().catch(() => {});
+        setCfg({ named: false });
+        route();
+      }),
       el('details', { style: { marginTop: '14px' } }, el('summary.muted', { text: 'Server' }), el('div.ctl', el('input.txt', { type: 'text', value: server(), spellcheck: false, onchange: e => setCfg({ server: e.target.value.trim() }) })))));
   }
   function nameBox(root, after) {
