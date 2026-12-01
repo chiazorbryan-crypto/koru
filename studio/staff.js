@@ -7,13 +7,13 @@
   // the Team Workspace's sections for the roles this person has. The server checks every one of them again
   ST.teamTabs = () => {
     const s = ST.me?.staff || {}, team = s.reviewer || s.rights || s.legal || s.publisher || s.lead, any = team || s.recruiter || s.member;
-    return [any && ['home', team ? 'Overview' : 'Start', 'library'], s.reviewer && ['review', 'Submissions', 'send'], team && ['creators', 'Creators', 'smile'], s.publisher && ['publish', 'Publishing', 'book'], (s.reviewer || s.publisher || s.lead) && ['reports', 'Reports', 'chat'], s.rights && ['rights', 'Rights', 'lock'], s.legal && ['contracts', 'Contract drafts', 'folder', 'Contracts'], team && ['members', 'Team members', 'users', 'Members'], ST.canRecruit() && ['recruit', 'Recruitment', 'plus', 'Recruit'], any && ['notices', 'Notifications', 'sparkle']].filter(Boolean);
+    return [any && ['home', team ? 'Overview' : 'Start', 'library'], s.reviewer && ['review', 'Submissions', 'send'], team && ['creators', 'Creators', 'smile'], s.publisher && ['publish', 'Publishing', 'book'], (s.reviewer || s.publisher || s.lead) && ['reports', 'Reports', 'chat'], s.rights && ['rights', 'Rights', 'lock'], s.legal && ['contracts', 'Contract drafts', 'folder', 'Contracts'], team && ['members', 'Team members', 'users', 'Members'], s.lead && ['people', 'People', 'chart'], ST.canRecruit() && ['recruit', 'Recruitment', 'plus', 'Recruit'], any && ['notices', 'Notifications', 'sparkle']].filter(Boolean);
   };
   const start = async () => (await ST.teamStart()) || el('div.panel.glass.empty', el('p.muted', { text: 'You\'re on the Koru team. What you may do shows up here.' }));
   ST.pages.staff = async (tab = 'home', status) => {
     const t = ST.teamTabs().find(x => x[0] === tab);
     if (!t) return [head('Not allowed', ST.teamTabs().length ? 'Your roles on the Koru team don\'t include this.' : 'This part is for Koru\'s team.')];
-    const body = await { home: t[1] === 'Start' ? start : ST.teamHome, recruit: ST.teamRecruit, creators: ST.teamCreators, members: ST.teamMembers, review: x => review(x || 'submitted'), publish, rights, contracts, reports: ST.teamReports, notices }[tab](status);
+    const body = await { home: t[1] === 'Start' ? start : ST.teamHome, recruit: ST.teamRecruit, people: ST.teamPeople, creators: ST.teamCreators, members: ST.teamMembers, review: x => review(x || 'submitted'), publish, rights, contracts, reports: ST.teamReports, notices }[tab](status);
     return [head(tab === 'home' ? 'Koru team' : t[1], 'Every decision here is kept in the audit log.'), body];
   };
   // ---- someone on the team who hasn't switched their Creator Workspace on ----

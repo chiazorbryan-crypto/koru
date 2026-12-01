@@ -18,6 +18,7 @@ import { studio } from './studio.js';
 import { koruId, teamOf, teamLogin } from './ids.js';
 import { catalogue } from './catalogue.js';
 import { recruitPublic } from './recruit.js';
+import { countOpen } from './active.js';
 import { friends, friendsOf, ensureDm, areFriends, openCard, unfriend, crewsToFriends } from './friends.js';
 import { googleOn, googleStart, googlePoll, googleUser, isGoogleDevice, GOOGLE_LOGIN } from './google.js';
 import {
@@ -205,6 +206,7 @@ async function route(req, env, ctx) {
     return res;
   }
   if (path === '/memes' && M === 'GET') return memes(env, url, origin, ctx);
+  if (url.pathname === '/v1/count/open' && M === 'POST') return countOpen(req, env);   // how many people use Koru, nothing about them
   if (/^\/v1\/recruit(\/|$)/.test(url.pathname)) return recruitPublic({ env, req, path, M });   // joining the team: closed unless RECRUIT=1
 
   // ---- GitHub device sign-in ----

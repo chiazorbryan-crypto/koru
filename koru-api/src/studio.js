@@ -18,6 +18,7 @@ import { noRoom, used, creatorMax } from './limits.js';
 import { staffReports } from './reports.js';
 import { ids, koruId, teamOf, onGitHub, hashOf } from './ids.js';
 import { recruitStaff } from './recruit.js';
+import { activeStaff } from './active.js';
 import { workspaces, setWorkspace, teamView, SHARED } from './workspace.js';
 
 export const RIGHTS = ['ownership', 'publishing', 'distribution', 'hosting', 'display', 'offline', 'translation', 'commercial', 'adaptation', 'merchandise', 'promotion'];
@@ -399,6 +400,7 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
   }
 
   // ---- staff ----
+  if (p === '/staff/active' && M === 'GET') return activeStaff({ env, me, h, staff });
   if (p === '/team/mine' || /^\/staff\/recruit(\/|$)/.test(p)) { const r = await recruitStaff({ env, req, p, M, me, url, ctx, h, staff, hashOf }); return r || err(404, 'Not found'); }
   if (p === '/team/join' || p === '/team/change' || p.startsWith('/staff/team/ids')) { const r = await ids({ env, req, p, M, me, ctx, h, staff }); if (r) return r; }
   if (M === 'POST' && (/^\/staff\/(works|creators)\/[^/]+\/delete$/.test(p) || p === '/staff/test/clear')) { const r = await cleanup({ env, p, M, me, ctx, h, staff }); if (r) return r; }
