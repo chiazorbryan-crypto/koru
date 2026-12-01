@@ -84,7 +84,7 @@
   T.refresh = refresh;
   function signOutLocal() {
     disconnect();
-    const s = { ...cfg() }; delete s.token; delete s.user; delete s.crew; delete s.team; T.koruId = null; T.team = null; K.data.settings.together = s; K.save('settings');
+    const s = { ...cfg() }; delete s.token; delete s.user; delete s.crew; delete s.team; delete s.by; delete s.suggest; T.koruId = null; T.team = null; K.data.settings.together = s; K.save('settings');
     T.crews = null; T.crew = null; T.msgs = []; ls.set(CACHE, []); K.setNavBadge?.('chat', false); syncLite();
   }
 
@@ -783,54 +783,32 @@
 
   // ---------- sign in, name, crew ----------
   function signInBox(root) {
-    const status = el('div.tg-signin');
-    const go = el('button.btn.primary', { onclick: async () => {
-      go.disabled = true;
-      try {
-        const s = await api('/auth/start', { method: 'POST' });
-        navigator.clipboard?.writeText(s.code).catch(() => {});
-        status.replaceChildren(
-          el('p', { text: 'On GitHub, enter this code and tap Authorize:' }),
-          el('div.tg-bigcode', { text: s.code }),
-          el('div.row', el('button.btn.primary', { onclick: () => openLink(s.url) }, icon('external'), 'Open GitHub'),
-            el('button.btn', { onclick: () => copy(s.code, 'Code copied') }, icon('copy'), 'Copy code')),
-          el('small.muted', { text: 'The code is copied already. Waiting for GitHub…' }));
-        openLink(s.url);
-        let every = (s.interval || 5) * 1000;
-        const until = Date.now() + (s.expires || 900) * 1000;
-        while (Date.now() < until && status.isConnected) {
-          await wait(every);
-          const p = await api('/auth/poll', { method: 'POST', body: { device: s.device } });
-          if (p.wait) { if (p.interval) every = p.interval * 1000; continue; }
-          setCfg({ token: p.token, user: p.user, crew: null });
-          K.toast('Signed in as ' + p.user.login, 'ok');
-          K.sync?.start(); K.sync?.now(true).catch(() => {});   // asks once whether to save your library to your account (sync.js)
-          await refresh().catch(() => {});
-          setCfg({ named: false });
-          route(); return;
-        }
-        if (status.isConnected) throw new Error('The code ran out. Try again.');
-      } catch (e) { K.toast(e.message, 'error'); status.replaceChildren(); go.disabled = false; }
-    } }, icon('users'), 'Sign in with GitHub');
     root.append(el('div.tg-setup.glass',
       el('h3', { text: 'Read together with friends' }),
       el('p.muted', { text: 'A little Discord inside Koru: your friends\' Koru follows your page as you scroll, plus a chat with replies, reactions, memes, pictures and voice messages, and profiles.' }),
-      el('p.muted', { text: 'Everyone signs in with GitHub (free), so nobody can pretend to be someone else. Koru never sees your password.' }),
-      el('div.row', { style: { marginTop: '12px' } }, go, el('button.btn', { onclick: () => openLink('https://github.com/signup') }, icon('plus'), 'Make a GitHub account')),
-      status,
+      el('p.muted', { text: 'Everyone signs in with an account (free), so nobody can pretend to be someone else.' }),
+      // the same two buttons as Settings → Your Koru account (account.js)
+      K.account.options(async (p, by) => {
+        setCfg({ token: p.token, user: p.user, crew: null, by, suggest: p.suggest || null });
+        K.toast('Signed in', 'ok');
+        K.sync?.start(); K.sync?.now(true).catch(() => {});   // asks once whether to save your library to your account (sync.js)
+        await refresh().catch(() => {});
+        setCfg({ named: false });
+        route();
+      }, () => route()),
       el('details', { style: { marginTop: '14px' } }, el('summary.muted', { text: 'Server' }), el('div.ctl', el('input.txt', { type: 'text', value: server(), spellcheck: false, onchange: e => setCfg({ server: e.target.value.trim() }) })))));
   }
   function nameBox(root, after) {
-    const input = el('input.txt', { type: 'text', value: me()?.name || '', maxLength: 32, placeholder: 'Your name' });
+    const input = el('input.txt', { type: 'text', value: cfg().suggest || me()?.name || '', maxLength: 32, placeholder: 'Your name' });
     const save = el('button.btn.primary', { onclick: async () => {
       const n = input.value.trim(); if (!n) { input.focus(); return; }
       save.disabled = true;
-      try { const j = await api('/me/name', { method: 'POST', body: { name: n } }); setCfg({ user: j.user, named: true }); T.crews = j.crews; K.toast('Hi, ' + n, 'ok'); after(); }
+      try { const j = await api('/me/name', { method: 'POST', body: { name: n } }); setCfg({ user: j.user, named: true, suggest: null }); T.crews = j.crews; K.toast('Hi, ' + n, 'ok'); after(); }
       catch (e) { K.toast(e.message, 'error'); save.disabled = false; }
     } }, icon('check'), 'Save');
     input.addEventListener('keydown', e => { if (e.key === 'Enter') save.click(); });
     root.append(el('div.tg-setup.glass', el('h3', { text: 'What should your crew call you?' }),
-      el('p.muted', { text: 'Signed in with GitHub as ' + me()?.login + '. Pick the name your friends see; you can change it any time, along with your picture, banner and the rest of your profile.' }),
+      el('p.muted', { text: 'Signed in' + (cfg().team ? ' with your Team ID' : cfg().by === 'google' ? ' with Google' : ' with GitHub as ' + me()?.login) + '. Pick the name your friends see; you can change it any time, along with your picture, banner and the rest of your profile.' }),
       el('div.lookbar', input, save)));
     setTimeout(() => input.focus(), 50);
   }
@@ -844,7 +822,7 @@
     root.append(el('div.tg-setup.glass',
       el('h3', { text: 'Make a crew, or get added to one' }),
       el('div.lookbar', name, make),
-      el('div.tg-or', { text: 'or ask a friend to add you. Your GitHub username is:' }),
+      el('div.tg-or', { text: cfg().by === 'google' || cfg().team ? 'or ask a friend to add you. Your Koru name to give them is:' : 'or ask a friend to add you. Your GitHub username is:' }),
       el('div.row', { style: { alignItems: 'center' } }, el('code.tg-login', { text: me()?.login || '' }),
         el('button.btn.small', { onclick: () => copy(me()?.login || '') }, icon('copy'), 'Copy'),
         el('button.btn.small', { onclick: async () => { try { await refresh(); route(); if (!T.crew) K.toast('Not added to a crew yet.'); } catch (e) { K.toast(e.message, 'error'); } } }, icon('refresh'), 'Check again'))));
@@ -923,7 +901,7 @@
   };
   function addPerson(top) {
     const v = T.view; const old = document.querySelector('.tg-add'); if (old) { old.remove(); return; }
-    const login = el('input.txt', { type: 'text', placeholder: 'Their GitHub username', spellcheck: false, autocomplete: 'off' });
+    const login = el('input.txt', { type: 'text', placeholder: 'Their GitHub username or Koru name', spellcheck: false, autocomplete: 'off' });
     const add = el('button.btn.primary', { onclick: async () => {
       const l = login.value.trim(); if (!l) { login.focus(); return; }
       add.disabled = true;

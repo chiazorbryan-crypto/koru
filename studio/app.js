@@ -94,29 +94,34 @@
   }
 
   function signIn() {
-    const box = el('div'), start = el('button.btn.primary', { type: 'button' }, icon('users'), 'Sign in with GitHub');
-    start.onclick = async () => {
-      start.disabled = true;
+    const box = el('div'), start = el('button.btn.primary', { type: 'button' }, icon('users'), 'Sign in with GitHub'), google = el('button.btn', { type: 'button', hidden: true }, icon('users'), 'Sign in with Google');
+    ST.api('/health').then(h => { google.hidden = !h.google; }, () => {});
+    let turn = 0;
+    const go = async by => {
+      const site = by === 'google' ? 'Google' : 'GitHub', mine = ++turn;
+      start.disabled = google.disabled = true;
       try {
-        const s = await ST.api('/auth/start', { method: 'POST' });
+        const s = await ST.api('/auth/start', { method: 'POST', ...(by === 'google' ? { body: { provider: 'google' } } : {}) });
+        if (by === 'google' && s.provider !== 'google') throw new Error('This server doesn\'t have Google sign-in.');
         const copy = () => Promise.resolve(navigator.clipboard?.writeText(s.code)).then(() => K.toast('Code copied', 'ok'), () => {});
-        const status = el('p.muted', { role: 'status', text: 'Waiting for GitHub…' });
-        box.replaceChildren(el('p', { text: 'On GitHub, enter this code and press Authorize:' }), el('div.code', { text: s.code }),
-          el('div.row.mid', el('a.btn.primary', { href: s.url, target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Open GitHub'), el('button.btn', { type: 'button', onclick: copy }, icon('copy'), 'Copy code')), status);
+        const status = el('p.muted', { role: 'status', text: `Waiting for ${site}…` });
+        box.replaceChildren(el('p', { text: by === 'google' ? 'On Google, enter this code and pick your account:' : 'On GitHub, enter this code and press Authorize:' }), el('div.code', { text: s.code }),
+          el('div.row.mid', el('a.btn.primary', { href: s.url, target: '_blank', rel: 'noopener noreferrer' }, icon('external'), 'Open ' + site), el('button.btn', { type: 'button', onclick: copy }, icon('copy'), 'Copy code')), status);
         copy();
         let every = (s.interval || 5) * 1000, lost = 0; const until = Date.now() + (s.expires || 900) * 1000;
         while (Date.now() < until && box.isConnected) {
           await new Promise(r => setTimeout(r, every));
           let p;
-          try { p = await ST.api('/auth/poll', { method: 'POST', body: { device: s.device, label: ST.inApp ? 'Koru Studio for Windows' : 'Koru Studio' } }); lost = 0; status.textContent = 'Waiting for GitHub…'; }
+          try { p = await ST.api('/auth/poll', { method: 'POST', body: { device: s.device, label: ST.inApp ? 'Koru Studio for Windows' : 'Koru Studio' } }); lost = 0; status.textContent = `Waiting for ${site}…`; }
           catch (e) { if ((e.status && e.status < 500) || ++lost > 20) throw e; status.textContent = 'The connection dropped. Still trying…'; continue; }   // a hiccup doesn't end the sign-in
           if (p.wait) { if (p.interval) every = p.interval * 1000; continue; }
           ST.setToken(p.token); return ST.render();
         }
         if (box.isConnected) throw new Error('The code ran out. Try again.');
-      } catch (e) { box.replaceChildren(el('p.err', { role: 'alert', text: e.message })); start.disabled = false; }
+      } catch (e) { if (mine !== turn) return; box.replaceChildren(el('p.err', { role: 'alert', text: e.message })); start.disabled = google.disabled = false; }
     };
-    show(el('div.login', el('div.panel.glass', el('div.side-logo', K.fox()), el('h1', { text: 'Koru Studio' }), el('p', { text: 'Make your comics, keep your rights on record and send work for review. Use the same account as Koru Reader.' }), el('p.muted.fine', { text: 'This is a test version. Nothing here is live, signed or paid.' }), start, box, teamIn())));
+    start.onclick = () => go('github'); google.onclick = () => go('google');
+    show(el('div.login', el('div.panel.glass', el('div.side-logo', K.fox()), el('h1', { text: 'Koru Studio' }), el('p', { text: 'Make your comics, keep your rights on record and send work for review. Use the same account as Koru Reader.' }), el('p.muted.fine', { text: 'This is a test version. Nothing here is live, signed or paid.' }), el('div.row.mid', start, google), box, teamIn())));
     document.title = 'Koru Studio'; last = '';
   }
 

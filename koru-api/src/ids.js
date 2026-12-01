@@ -25,7 +25,8 @@ export async function koruId(env, me) {
   }
   return null;
 }
-export const TEAM_ID_BASE = 900000000000;   // accounts without GitHub have numbers from here up, far above GitHub's
+export const TEAM_ID_BASE = 900000000000;   // Team ID accounts have numbers from here up; GitHub's are far below, Google's are 100 to 900 billion (google.js)
+// has a sign-in of its own (GitHub or Google)
 export const onGitHub = u => u.id < TEAM_ID_BASE;
 const PER_HOUR = 20;   // wrong Team IDs from one network
 
@@ -128,7 +129,7 @@ export async function ids({ env, req, p, M, me, ctx, h, staff }) {
     const t = await one(env, 'SELECT * FROM team_ids WHERE key = ?', m[1]), u = t?.user_id && await one(env, 'SELECT * FROM users WHERE id = ?', t.user_id);
     if (!u) return err(404, 'Not found');
     if (u.id === me.id) return err(403, 'Change your own in Settings.');
-    if (onGitHub(u)) return err(403, 'They can sign in with GitHub. Make them a new Team ID instead.');
+    if (onGitHub(u)) return err(403, 'They have their own sign-in. Make them a new Team ID instead.');
     if (/\b(admin|lead)\b/.test(u.roles || '')) return err(403, 'A lead\'s or admin\'s Team ID can\'t be replaced here.');
     if (t.revoked_at && await one(env, 'SELECT 1 AS x FROM team_ids WHERE user_id = ? AND revoked_at IS NULL', u.id)) return err(409, 'They already have a Team ID.');
     const s = code(16), want = t.revoked_at ? t.roles : u.roles;

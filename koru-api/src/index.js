@@ -15,6 +15,7 @@ import { Vault } from './vault.js';
 import { studio } from './studio.js';
 import { koruId, teamOf, teamLogin } from './ids.js';
 import { catalogue } from './catalogue.js';
+import { googleOn, googleStart, googlePoll, googleUser, isGoogleDevice, GOOGLE_LOGIN } from './google.js';
 import {
   CORS, json, err, HttpError, fail, rand, sha256, clean, person, card, prof, okPicture, makeTicket, readTicket, WS_PROTOCOL,
   CONV_RE, DEV_RE, LOGIN_RE, MEDIA_RE, STATUSES, IMAGE_TYPES, AUDIO_TYPES, MAX_MEDIA
@@ -115,6 +116,7 @@ async function blocked(env, a, b) { return !!(await one(env, 'SELECT 1 AS x FROM
 async function ghUser(env, login) {
   login = clean(login, 40).trim().replace(/^@/, '');
   if (/^koru_[a-z0-9]{8}$/i.test(login)) return (await one(env, 'SELECT * FROM users WHERE login = ? COLLATE NOCASE', login)) || fail(404, 'Nobody in Koru has that username.');   // a Team ID account
+  if (GOOGLE_LOGIN.test(login.toLowerCase())) return (await one(env, 'SELECT * FROM users WHERE login = ?', login.toLowerCase())) || fail(404, 'There\'s nobody called ' + login + '.');
   if (!LOGIN_RE.test(login)) fail(400, 'That isn\'t a GitHub username.');
   const known = await one(env, 'SELECT * FROM users WHERE login = ? COLLATE NOCASE', login);
   if (known) return known;
@@ -178,7 +180,7 @@ async function route(req, env, ctx) {
   const path = url.pathname.replace(/^\/v1(?=\/)/, '');
   let m;
 
-  if (path === '/' || path === '/health') return json({ ok: true, app: 'koru-api', version: 1, signIn: !!env.GITHUB_CLIENT_ID, teamSignIn: true });
+  if (path === '/' || path === '/health') return json({ ok: true, app: 'koru-api', version: 1, signIn: !!env.GITHUB_CLIENT_ID, teamSignIn: true, google: googleOn(env) });
 
   // ---- uploaded files: public by their long random id, cached at the edge ----
   if ((m = path.match(/^\/media\/([a-z2-9]{20})$/)) && M === 'GET') {
@@ -196,6 +198,7 @@ async function route(req, env, ctx) {
   // ---- GitHub device sign-in ----
   if (url.pathname.startsWith('/v1/catalogue')) return catalogue({ req, env, path, M, url, origin });   // published works, for Koru Reader
   if (path === '/auth/start' && M === 'POST') {
+    if ((await body(req)).provider === 'google') return googleStart(env);
     if (!env.GITHUB_CLIENT_ID) return err(503, 'Sign-in isn\'t set up on the server yet.');
     const { status, j } = await ghForm(env, '/login/device/code', { client_id: env.GITHUB_CLIENT_ID, scope: '' });
     if (status !== 200 || !j.device_code) return err(502, j.error_description || 'GitHub didn\'t answer. Try again in a moment.');
@@ -204,6 +207,16 @@ async function route(req, env, ctx) {
   if (path === '/auth/poll' && M === 'POST') {
     const b = await body(req);
     if (typeof b.device !== 'string' || b.device.length > 200) return err(400, 'Bad request');
+    if (isGoogleDevice(b.device)) {
+      const g = await googlePoll(env, b.device);
+      if (g.error) return err(g.status, g.error);
+      if (g.wait) return json({ wait: true, ...g.wait });
+      const gu = await googleUser(env, g.sub);
+      if (!gu) return err(500, 'Couldn\'t make your account. Try again.');
+      const token = rand(40), t = Date.now();
+      await run(env, 'INSERT INTO sessions (hash, user_id, label, created, last, expires) VALUES (?, ?, ?, ?, ?, ?)', await sha256(token), gu.id, clean(b.label || '', 60) || null, t, t, nextExpiry(t, t));
+      return json({ token, user: person(gu), provider: 'google', suggest: gu.nick ? undefined : clean(g.name, 32) || undefined });
+    }
     const { j } = await ghForm(env, '/login/oauth/access_token', { client_id: env.GITHUB_CLIENT_ID, device_code: b.device, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' });
     if (j.error === 'authorization_pending') return json({ wait: true });
     if (j.error === 'slow_down') return json({ wait: true, interval: j.interval || 10 });

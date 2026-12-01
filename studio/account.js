@@ -7,6 +7,7 @@
   ST.face = face;
   const KINDS = [['look', 'palette', 'Themes and looks', 'Between Studio and Reader, both ways.'], ['library', 'book', 'Library and history', 'Saved by Koru Reader. Studio can\'t open it.'], ['streaks', 'chart', 'Streaks and stats', 'Saved by Koru Reader.'], ['sources', 'folder', 'Your sources', 'Saved by Koru Reader.']];
   const signOut = async () => { await ST.api('/auth/signout', { method: 'POST' }).catch(() => {}); ST.setToken(null); ST.me = null; ST.render(); };
+  const kind = a => /^google\./.test(a.user.login) ? 'Google account' : a.github === false ? 'Team ID account' : 'GitHub account';
   const ago = t => t ? K.ago(t) : 'not yet';
 
   // the name people see, the same in Reader, Chat and Studio
@@ -49,12 +50,12 @@
     };
     return [
       K.setUI.panel('users', 'Your Koru account', '',
-        el('div.acc-me', face(a.user), el('div.grow', el('b', { text: a.user.name }), el('div.muted', { text: `@${a.user.login} · ${a.github === false ? 'Team ID account' : 'GitHub account'}` })), ST.tag(reader.length ? ['Linked with Koru Reader', 'ok'] : ['Koru Reader not linked yet', 'warn'])),
+        el('div.acc-me', face(a.user), el('div.grow', el('b', { text: a.user.name }), el('div.muted', { text: `@${a.user.login} · ${kind(a)}` })), ST.tag(reader.length ? ['Linked with Koru Reader', 'ok'] : ['Koru Reader not linked yet', 'warn'])),
         a.koruId ? el('div.idline', el('div.grow', el('div.cap', { text: 'Koru ID' }), el('b.mono', { text: a.koruId }), el('small.muted', { text: 'The same in Reader and Studio. Safe to share: it isn\'t a password.' })), el('button.btn.small', { type: 'button', onclick: () => navigator.clipboard?.writeText(a.koruId).then(() => K.toast('Koru ID copied', 'ok'), () => {}) }, icon('copy'), 'Copy')) : null,
         ST.nameForm(a.user, redraw),
         el('div.row', ST.act('Sign out', signOut))),
       teamPanel(a, redraw),
-      K.setUI.panel('refresh', 'What\'s linked', reader.length ? 'Reader and Studio use this one account.' : 'An account made in Studio is already a Koru account. In Koru Reader, sign in with the same ' + (a.github === false ? 'Team ID' : 'GitHub account') + ' (Settings → Library & sync) and these link by themselves.',
+      K.setUI.panel('refresh', 'What\'s linked', reader.length ? 'Reader and Studio use this one account.' : 'An account made in Studio is already a Koru account. In Koru Reader, sign in with the same ' + (kind(a) === 'Team ID account' ? 'Team ID' : kind(a)) + ' (Settings → Library & sync) and these link by themselves.',
         el('ul.list.acc-kinds', KINDS.map(row)),
         el('div.row', ST.act('Sync now', async () => { await ST.look.sync(true); redraw(); }), el('small.muted', { text: ST.look.state() }))),
       K.setUI.panel('folder', 'Devices that save here', '',
