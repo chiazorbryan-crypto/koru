@@ -307,3 +307,4 @@ html.lite .tg-compose, html.lite div.tg-side { backdrop-filter: none; }
   .tg-frow { min-height: 52px; }
   .tg-fbtns .btn { min-height: 40px; }
 }
+.tg-again { margin: 0 0 12px; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--accent-solid) 18%, transparent); }

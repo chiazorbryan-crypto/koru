@@ -188,7 +188,7 @@ async function route(req, env, ctx) {
   const path = url.pathname.replace(/^\/v1(?=\/)/, '');
   let m;
 
-  if (path === '/' || path === '/health') return json({ ok: true, app: 'koru-api', version: 1, signIn: !!env.GITHUB_CLIENT_ID, teamSignIn: true, google: googleOn(env), friends: true });
+  if (path === '/' || path === '/health') return json({ ok: true, app: 'koru-api', version: 1, signIn: !!env.GITHUB_CLIENT_ID, teamSignIn: true, google: googleOn(env), friends: true, open: env.OPEN === '1' });   // open: Koru moves over to this server by itself (together.js)
 
   // ---- uploaded files: public by their long random id, cached at the edge ----
   if ((m = path.match(/^\/media\/([a-z2-9]{20})$/)) && M === 'GET') {

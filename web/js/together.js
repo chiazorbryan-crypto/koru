@@ -18,6 +18,8 @@
   const DEFAULT_SERVER = 'https://koru-together.clippilot-api.workers.dev';
   // Koru team members (Team ID sign-in) use the new server, the one Koru Studio uses. Everyone else stays on the one above.
   const TEAM_SERVER = 'https://koru-api-dev.koru-app.workers.dev';
+  // Koru's own server. Koru moves there by itself once it says it's open (checkMove), and back if it ever says it isn't.
+  const NEW_SERVER = 'https://koru-api.koru-app.workers.dev';
   const SEEN = 'koru-tg-seen', CACHE = 'koru-tg-cache', RECENT = 'koru-tg-recent', BM = 'koru-tg-bookmarks', REM = 'koru-tg-reminders';
   const cfg = () => K.data.settings.together || {};
   const setCfg = patch => { K.data.settings.together = { ...cfg(), ...patch }; K.save('settings'); };
@@ -25,7 +27,9 @@
 
   const T = K.together = { ws: null, state: 'off', crews: null, crew: null, members: [], msgs: ls.get(CACHE, []), rt: {}, typing: {}, hosting: false, follow: null, paused: false, hasOlder: true, view: null, replyTo: null, editing: null, detached: false, profile: null,
     friends: [], incoming: [], outgoing: [], live: new Map(), kept: new Map(), links: new Map() };   // live: what's known of each chat that isn't open; kept: messages of chats opened before; links: friends you're reading together with
-  const server = () => String(cfg().server || (cfg().team ? TEAM_SERVER : DEFAULT_SERVER)).trim().replace(/\/+$/, '');
+  const plain = u => String(u || '').trim().replace(/\/+$/, '');
+  const ownServer = () => { const s = plain(cfg().server); return s && s !== DEFAULT_SERVER && s !== NEW_SERVER ? s : ''; };   // one you typed yourself stays
+  const server = () => ownServer() || (cfg().team ? TEAM_SERVER : cfg().moved ? NEW_SERVER : DEFAULT_SERVER);
   const device = () => { let d = cfg().device; if (!d) { d = 'd' + (crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : String(Math.random()).slice(2) + Date.now()).slice(0, 22); setCfg({ device: d }); } return d; };
   const me = () => cfg().user || null;
   const meId = () => cfg().user?.id;
@@ -66,6 +70,7 @@
   async function refresh() {
     if (!signedIn()) return null;
     const j = await api('/me'); if (!signedIn()) return null;
+    if (cfg().again) setCfg({ again: undefined });
     setCfg({ api2: 'koruId' in j || Array.isArray(j.friends), dms: Array.isArray(j.friends) });
     if (dms()) takeFriends(j);
     T.koruId = j.koruId || null; T.team = Array.isArray(j.team) ? j.team : null;   // only the new server knows teams
@@ -131,6 +136,24 @@
     const s = { ...cfg() }; delete s.token; delete s.user; delete s.crew; delete s.team; delete s.by; delete s.suggest; delete s.dms; delete s.api2; for (const x of Object.keys(localStorage).filter(x => x.startsWith(SEEN + ':'))) localStorage.removeItem(x); queue = []; known = null; T.friends = []; T.incoming = []; T.outgoing = []; T.live.clear(); T.kept.clear(); stopHosting(); T.koruId = null; T.team = null; K.data.settings.together = s; K.save('settings');
     T.crews = null; T.crew = null; T.msgs = []; ls.set(CACHE, []); K.setNavBadge?.('chat', false); syncLite();
   }
+
+  // ---------- moving to Koru's own server ----------
+  let moveAt = 0;
+  async function checkMove(url = T.moveUrl || NEW_SERVER) {
+    if (ownServer() || cfg().team || T.hosting || T.follow || Date.now() - moveAt < 60000) return;
+    moveAt = Date.now();
+    let j; try { const r = await fetch(url + '/health', { cache: 'no-store', signal: AbortSignal.timeout(8000) }); if (!r.ok) return; j = await r.json(); } catch { return; }
+    if (j?.app !== 'koru-api' || typeof j.open !== 'boolean' || j.open === !!cfg().moved || ownServer() || cfg().team || T.hosting || T.follow) return;
+    const was = signedIn();
+    signOutLocal();   // sign-ins aren't moved. Your library stays on this device, and is in your account there too
+    setCfg({ moved: j.open, server: undefined, again: was || undefined });
+    if (was) { K.toast('Koru moved to its own server. Sign in once more: your friends, chats and library are there.', 'ok'); K.setNavBadge?.('chat', true); }
+    K.account?.repaint(); route();
+  }
+  T.checkMove = checkMove;
+  setTimeout(() => checkMove(), 6000); setInterval(() => { if (!document.hidden) checkMove(); }, 10 * 60e3);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - moveAt > 5 * 60e3) checkMove(); });
+  T.againNote = () => cfg().again ? el('p.tg-again', { text: 'Koru moved to its own server. Sign in once more with the same account as before (GitHub), and your friends, chats and library are all there.' }) : null;
 
   // ---------- the live connection ----------
   // One WebSocket. A ping every 20 s; if no pong comes back within 8 s the connection is treated as dead and
@@ -280,6 +303,7 @@
       if (isNew && x.user !== meId()) notify(x);
     } else if (m.t === 'since') {
       for (const x of m.msgs) upsert(x);
+      if (m.more && m.msgs.length) send({ t: 'since', after: m.msgs[m.msgs.length - 1].id });   // it comes 500 at a time
       cache(); paintList(); badge();
     } else if (m.t === 'upd') {
       const i = T.msgs.findIndex(y => y.id === m.m.id);
@@ -925,6 +949,7 @@
   // ---------- sign in, name, crew ----------
   function signInBox(root) {
     root.append(el('div.tg-setup.glass',
+      T.againNote(),
       el('h3', { text: 'Read together with friends' }),
       el('p.muted', { text: 'A little Discord inside Koru: your friends\' Koru follows your page as you scroll, plus a chat with replies, reactions, memes, pictures and voice messages, and profiles.' }),
       el('p.muted', { text: 'Everyone signs in with an account (free), so nobody can pretend to be someone else.' }),
@@ -937,7 +962,7 @@
         setCfg({ named: false });
         route();
       }, () => route()),
-      el('details', { style: { marginTop: '14px' } }, el('summary.muted', { text: 'Server' }), el('div.ctl', el('input.txt', { type: 'text', value: server(), spellcheck: false, onchange: e => setCfg({ server: e.target.value.trim() }) })))));
+      el('details', { style: { marginTop: '14px' } }, el('summary.muted', { text: 'Server' }), el('div.ctl', el('input.txt', { type: 'text', value: server(), spellcheck: false, onchange: e => setCfg({ server: e.target.value.trim() || undefined }) })))));
   }
   function nameBox(root, after) {
     const input = el('input.txt', { type: 'text', value: cfg().suggest || me()?.name || '', maxLength: 32, placeholder: 'Your name' });
@@ -974,7 +999,7 @@
     if (signedIn() && !T.crews) { root.append(el('div.spinner', { style: { margin: '20vh auto' } })); try { await refresh(); } catch (e) { root.replaceChildren(K.errorBox(e)); return; } if (!alive()) return; root.replaceChildren(); }
     else if (signedIn() && Date.now() - lastRefresh > 5000) { lastRefresh = Date.now(); refresh().then(j => { if (j && alive() && !dms() && (j.crews.length !== (T.crewsShown ?? j.crews.length))) route(); }).catch(() => {}); }
     T.crewsShown = T.crews?.length;
-    if (!signedIn()) { root.append(el('div.head', el('div', el('h1', { text: 'Read together' }), el('div.sub', { text: 'Koru Together' })))); signInBox(root); return; }
+    if (!signedIn()) { checkMove(); root.append(el('div.head', el('div', el('h1', { text: 'Read together' }), el('div.sub', { text: 'Koru Together' })))); signInBox(root); return; }
     if (cfg().named === false) { nameBox(root, route); return; }
     if (dms()) {
       const want = r.parts?.[0], wide = innerWidth > 760;
