@@ -5,10 +5,10 @@
   const cap = s => s[0].toUpperCase() + s.slice(1);
 
   ST.pages.staff = async (tab, status) => {
-    const s = ST.me.staff, team = s.reviewer || s.rights || s.legal || s.publisher || s.lead, tabs = [team && ['home', 'Overview'], s.reviewer && ['review', 'Submissions'], team && ['creators', 'Creators'], s.publisher && ['publish', 'Publishing'], s.rights && ['rights', 'Rights'], s.legal && ['contracts', 'Contract drafts'], team && ['members', 'Team members']].filter(Boolean);
+    const s = ST.me.staff, team = s.reviewer || s.rights || s.legal || s.publisher || s.lead, tabs = [team && ['home', 'Overview'], s.reviewer && ['review', 'Submissions'], team && ['creators', 'Creators'], s.publisher && ['publish', 'Publishing'], (s.reviewer || s.publisher || s.lead) && ['reports', 'Reports'], s.rights && ['rights', 'Rights'], s.legal && ['contracts', 'Contract drafts'], team && ['members', 'Team members']].filter(Boolean);
     if (!tabs.length) return [head('Not allowed', 'This part is for Koru\'s team.')];
     if (!tabs.some(t => t[0] === tab)) tab = tabs[0][0];
-    const body = await { home: ST.teamHome, creators: ST.teamCreators, members: ST.teamMembers, review: x => review(x || 'submitted'), publish, rights, contracts }[tab](status);
+    const body = await { home: ST.teamHome, creators: ST.teamCreators, members: ST.teamMembers, review: x => review(x || 'submitted'), publish, rights, contracts, reports: ST.teamReports }[tab](status);
     return [head('Koru team', 'Every decision here is kept in the audit log.'),
       el('div.tabs', { role: 'tablist' }, tabs.map(([k, t]) => el('button.chip' + (k === tab ? '.on' : ''), { type: 'button', role: 'tab', 'aria-selected': String(k === tab), onclick: () => { location.hash = '#/staff/' + k; } }, t))), body];
   };
@@ -24,7 +24,7 @@
   }
   async function publish() {
     const d = await get('/staff/publications');
-    return el('div.panels', d.open ? el('p.note', { text: 'Test server: publishing here only reaches a Koru Reader that has the test catalogue switched on.' }) : el('p.note.draft', { text: 'Publishing isn\'t open on this server.' }),
+    return el('div.panels', el('p.note', { text: d.test ? 'Test server: publishing here only reaches a Koru Reader that has the test catalogue switched on.' : 'What you publish here shows to every Koru reader within a minute.' }),
       el('div.panel.glass', el('h2', { text: 'Approved, ready to publish' }), d.ready.length ? el('ul.list', d.ready.map(r => {
         const day = el('input.txt', { type: 'date', 'aria-label': 'Publish date for ' + r.title });
         return el('li', el('div.grow', el('b', { text: r.title }), el('span.muted.fine', { text: ST.formatName(r.format) + ' · approved ' + when(r.updated) })), el('div.row', el('span.muted.fine', { text: 'On (empty = now)' }), day, act('Publish', async () => { await post('/staff/publish/' + r.series_id, { label: 'independent', publish_at: day.value ? new Date(day.value + 'T00:00').getTime() : undefined }); toast('Published'); ST.render(); }, '.primary'), link(`#/works/${r.series_id}`, 'Open the work')));

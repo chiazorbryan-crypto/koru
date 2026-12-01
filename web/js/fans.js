@@ -41,8 +41,18 @@
     if (!off()) (async () => { try { const t = await target(s.provider, s.slug); if (!t) return; set(s.provider === 'koru' ? (await ask('/' + t)).likes || 0 : (await ask('/likes/' + t)).likes); } catch {} push(); })();
   }
 
+  // ---------- reporting a work or a creator's page ----------
+  const WRONG = [['stolen', 'Stolen art or story'], ['illegal', 'Illegal content'], ['rating', 'Wrong age rating'], ['abuse', 'Hate or harassment'], ['other', 'Something else']];
+  function report(target, title) {
+    const kind = el('select.txt', { 'aria-label': 'What\'s wrong' }, WRONG.map(([v, t]) => el('option', { value: v, text: t }))), text = el('textarea.txt', { rows: 4, maxLength: 1000, placeholder: 'Say what\'s wrong, and where you saw it', 'aria-label': 'Say what\'s wrong' }), contact = el('input.txt', { type: 'text', maxLength: 120, placeholder: 'Email, if you own the work (optional)', 'aria-label': 'How the Koru team can reach you' });
+    const go = el('button.btn.primary', { type: 'button', onclick: async () => { if (text.value.trim().length < 5) { K.toast('Say what\'s wrong in a few words.', 'error'); return; } go.disabled = true; try { const r = await ask('/report', { target, kind: kind.value, text: text.value.trim(), contact: contact.value.trim() || undefined }); K.toast(r.again ? 'You already reported this. The Koru team has it.' : 'Thanks. The Koru team looks at it.', 'ok'); close(); } catch (e) { K.toast(e.message, 'error'); go.disabled = false; } } }, 'Send');
+    const wrap = el('div.tg-editp.rep-box', { onclick: e => { if (e.target === wrap) close(); } }, el('div.tg-editbox.glass.tg-small', { role: 'dialog', 'aria-label': 'Report ' + title }, el('div.tg-edithead', el('h3', { text: 'Report' }), el('button.tg-x', { type: 'button', title: 'Close', onclick: () => close() }, icon('x'))), el('p.muted', { text: title }), el('div.rep-f', kind, text, contact), el('p.muted.rep-n', { text: 'Sent to the Koru team without your account. Your email is only used to answer you, and is deleted when the report is closed.' }), el('div.row', go, el('button.btn', { type: 'button', onclick: () => close() }, 'Cancel'))));
+    const esc = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } }; function close() { wrap.remove(); document.removeEventListener('keydown', esc, true); } document.addEventListener('keydown', esc, true); document.body.append(wrap); kind.focus();
+  }
+  const flag = (target, title) => el('button.linkb.repb', { type: 'button', onclick: () => off() ? K.toast('Turn incognito off to report something.') : report(target, title) }, 'Report');
+
   // ---------- who made it ----------
-  function author(s) { return s.maker ? el('div.muted.makers', el('a.maker', { href: '#/creator/' + s.maker, title: 'See the creator' }, icon('users'), s.makerName || 'Creator'), s.people?.length ? ' · ' + s.people.join(' · ') : '') : null; }
+  function author(s) { return s.maker ? el('div.muted.makers', el('a.maker', { href: '#/creator/' + s.maker, title: 'See the creator' }, icon('users'), s.makerName || 'Creator'), s.people?.length ? ' · ' + s.people.join(' · ') : '', ' · ', flag(s.slug, s.title)) : null; }
 
   // ---------- subscribing ----------
   const list = () => (S().koruSubs ||= {}), works = c => Object.fromEntries((c.works || []).map(w => [w.id, w.latest ?? 0]));
@@ -64,7 +74,7 @@
     btn.onclick = async () => { const on = !list()[id]; btn.disabled = true; try { n = await subscribe(c, on); K.toast(on ? `Subscribed to ${c.name}. Koru tells you when they add something.` : `Unsubscribed from ${c.name}`, on ? 'ok' : 'info'); } catch (e) { K.toast(e.message, 'error'); } btn.disabled = false; paint(); }; paint();
     const links = (c.links || []).filter(u => /^https:\/\//.test(u)).map(u => { let host = u; try { host = new URL(u).hostname.replace(/^www\./, ''); } catch {} return el('button.chip', { type: 'button', title: u, onclick: () => K.api.post('/k/open-external', { url: u }).catch(() => {}) }, icon('external'), host); });
     root.replaceChildren(el('button.btn.backb', { title: 'Back (Alt+Left)', onclick: () => K.back() }, icon('back'), 'Back'),
-      el('div.creator.glass' + (c.banner ? '.wide' : ''), c.banner ? el('div.cbanner', el('img', { alt: '', src: c.banner, onerror: e => e.target.parentNode.remove() })) : null, face(c, '.big'), el('div.cinfo', el('h1', { text: c.name }), el('div.muted.cstats', count, el('span', { text: people(c.works.length, 'work', 'works') }), el('span', { text: people(c.likes, 'like', 'likes') })), c.bio ? el('p.cbio', { text: c.bio }) : null, links.length ? el('div.row', links) : null, el('div.row', btn))),
+      el('div.creator.glass' + (c.banner ? '.wide' : ''), c.banner ? el('div.cbanner', el('img', { alt: '', src: c.banner, onerror: e => e.target.parentNode.remove() })) : null, face(c, '.big'), el('div.cinfo', el('h1', { text: c.name }), el('div.muted.cstats', count, el('span', { text: people(c.works.length, 'work', 'works') }), el('span', { text: people(c.likes, 'like', 'likes') })), c.bio ? el('p.cbio', { text: c.bio }) : null, links.length ? el('div.row', links) : null, el('div.row', btn, flag(c.id, c.name)))),
       el('div.section', el('h2', { text: 'Works' })), el('div.grid', c.works.map((w, i) => K.card({ provider: 'koru', slug: w.id, title: w.title, cover: w.cover, status: '', latest: w.latest != null ? 'Chapter ' + w.latest : '' }, i, { sub: [w.latest != null ? 'Chapter ' + w.latest : '', w.likes ? people(w.likes, 'like', 'likes') : ''].filter(Boolean).join(' · ') }))));
   };
 

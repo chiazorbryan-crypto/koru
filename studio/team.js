@@ -17,10 +17,30 @@
       tile('In review', sub('in_review').n, sub('changes').n + ' with changes requested', s.reviewer ? '#/staff/review/in_review' : ''),
       tile('Rights to check', o.rights.claimed, o.rights.disputed ? o.rights.disputed + ' disputed' : 'none disputed', s.rights ? '#/staff/rights' : '', o.rights.disputed),
       tile('Published works', pub('published'), `${pub('scheduled')} scheduled · ${pub('paused')} paused`, s.publisher ? '#/staff/publish' : ''),
+      o.reports ? tile('Reports', o.reports.n, o.reports.n ? 'oldest: ' + age(o.reports.oldest) : 'none open', s.reviewer || s.publisher || s.lead ? '#/staff/reports' : '', o.reports.n) : null,
+      o.store ? tile('Storage used', Math.round(o.store.used / 1e6) + ' MB', `of ${Math.round(o.store.max / 1e6)} MB for everyone together`, '', o.store.used > o.store.max * .8) : null,
       tile('Creators', o.creators.n, o.creators.fresh + ' new in 28 days', '#/staff/creators'), tile('Works in Studio', o.works, 'drafts and published'), tile('Contract drafts', o.drafts, 'none can be signed yet', s.legal ? '#/staff/contracts' : ''),
       el('div.panel.glass.s3.stat', el('div.muted', { text: 'Your roles' }), el('div.row.roles', Object.keys(ROLE).filter(k => s[k]).map(k => el('span.tag.acc', { title: ROLE[k][1], text: ROLE[k][0] })))),
       el('div.panel.glass', el('h2', { text: 'Latest decisions' }), o.recent.length ? el('ul.list', o.recent.map(x => el('li', el('a.grow', { href: '#/works/' + x.series, text: x.title }), el('span.muted.fine', { text: `${x.by || 'Someone'} · ${K.ago(x.at)}` }), tag(ST.STATUS[x.status], x.status)))) : el('p.muted', { text: 'None yet.' }))),
       el('h2.gap', { text: 'The whole catalogue' }), await ST.dashView({ path: '/staff/dashboard', key: 'team', empty: 'Nothing is published yet, so there\'s nothing to count.', workLink: id => '#/works/' + id }));
+  };
+
+  // ---------- reports from readers ----------
+  ST.teamReports = async status => {
+    const d = await get('/staff/reports?status=' + encodeURIComponent(status || 'open')), s = ST.me.staff, open = !status || status === 'open';
+    const pickS = select([['open', 'Open'], ['done', 'Done'], ['dismissed', 'Dismissed']], status || 'open', { 'aria-label': 'Show', onchange: () => { location.hash = '#/staff/reports/' + pickS.value; } });
+    const close = (r, to, note) => async () => { await post('/staff/reports/' + r.id, { status: to, note: note.value.trim() }); toast('Closed', 'ok'); ST.render(); };
+    const item = r => {
+      const note = val('', { maxLength: 500, placeholder: 'What you found or did', 'aria-label': 'Note for ' + r.title }), need = () => { if (note.value.trim().length < 3) throw new Error('Write down why first.'); return note.value.trim(); };
+      return el('div.panel.glass.rep', el('div.head', el('div', el('h2', { text: r.title }), el('p.muted.fine', { text: `${d.kinds[r.kind] || r.kind} · ${r.what === 'work' ? 'published work' : 'creator page'} · ${K.ago(r.at)}${r.same > 1 ? ` · ${r.same} reports about this` : ''}` })), r.what === 'work' ? link('#/works/' + r.target, 'Open the work') : r.creator ? link('#/staff/creators/' + r.creator, 'Open the creator') : null),
+        el('p.rep-t', { text: r.text }), r.contact ? el('p.fine', el('span.muted', { text: 'They can be reached at: ' }), el('span.sel', { text: r.contact })) : null, r.what === 'work' ? tag(ST.PUB[r.publication] || ['Not in the catalogue', '']) : tag(r.shown ? ['Shown to readers', 'ok'] : ['Not shown', '']),
+        r.status === 'open' ? [note, el('div.row', r.what === 'work' && r.publication === 'published' && s.publisher ? act('Pause the work', async () => { await post(`/staff/publications/${r.target}/status`, { status: 'paused', reason: need() }); toast('Paused', 'ok'); ST.render(); }) : null,
+          r.what === 'work' && r.publication === 'published' && s.publisher ? act('Take it down', async () => { await post(`/staff/publications/${r.target}/status`, { status: 'removed', reason: need() }); toast('Taken down', 'ok'); ST.render(); }, '.bad') : null,
+          r.what === 'creator' && r.shown && (s.reviewer || s.lead) ? act('Hide the page', async () => { await post(`/staff/creators/${r.creator}/profile`, { hide: true, note: need() }); toast('Hidden', 'ok'); ST.render(); }, '.bad') : null,
+          act('Done', close(r, 'done', note), '.primary'), act('Nothing wrong', close(r, 'dismissed', note)))] : el('p.muted.fine', { text: `${r.status === 'done' ? 'Done' : 'Nothing wrong'} · ${r.closed_by || 'Someone'} · ${K.ago(r.closed_at)}${r.note ? ' · ' + r.note : ''}` }));
+    };
+    return el('div.panels', el('div.panel.glass.s4', field('Show', pickS)), d.reports.length ? d.reports.map(item) : el('div.panel.glass.empty', el('p.muted', { text: open ? 'No open reports.' : 'Nothing here.' })),
+      d.chat.length ? el('div.panel.glass', el('h2', { text: 'From chat' }), el('ul.list', d.chat.map(c => el('li', el('div.grow', el('b', { text: c.about || 'Someone' }), el('p.rep-t', { text: c.reason }), c.message ? el('p.muted.fine', { text: 'Message: ' + c.message }) : null, el('span.muted.fine', { text: `from ${c.by || 'someone'} · ${K.ago(c.created)}` })), el('div.row', act('Done', async () => { await post('/staff/reports/chat/' + c.id, { status: 'done' }); ST.render(); }), act('Nothing wrong', async () => { await post('/staff/reports/chat/' + c.id, { status: 'dismissed' }); ST.render(); })))))) : null);
   };
 
   // ---------- creators ----------

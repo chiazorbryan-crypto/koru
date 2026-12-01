@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createIcon } from './icon.js';
-import { chatRoute } from './chat.js';
+import { createUpdater } from './updater.js';
 
 const STUDIO = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const READER = [path.join(STUDIO, 'web'), path.join(STUDIO, '..', 'web')].find(d => fs.existsSync(d));   // packed next to Studio, or in the repo
@@ -38,13 +38,13 @@ if (first) app.whenReady().then(async () => {
   session.defaultSession.setPermissionCheckHandler((_w, p) => p === 'clipboard-sanitized-write');
 
   const icons = createIcon({ win: () => win, aumid: 'app.koru.studio', shortcuts: process.platform === 'win32' && app.isPackaged && !HIDDEN && !api });   // only the installed app touches your shortcuts
-  const chat = chatRoute({ file: () => HIDDEN ? process.env.KORU_CHAT_CARD || 'none' : path.join(app.getPath('appData'), 'koru', 'chat-card.json'), fetchImpl: (u, o) => net.fetch(u, o), test: !!api });   // tests never read the real one
+  const updates = createUpdater({ app, fetchImpl: HIDDEN || api ? async () => new Response(process.env.KORU_TEST_RELEASES || '[]') : (u, o) => net.fetch(u, o), can: () => app.isPackaged && process.platform === 'win32' && !HIDDEN && !api });   // tests never ask GitHub
   protocol.handle('korustudio', request => {
     const url = new URL(request.url), no = () => new Response('Not found', { status: 404 });
     let p; try { p = decodeURIComponent(url.pathname); } catch { return no(); }
     if (url.host !== 'app') return no();
     if (p === '/k/discord') return discord(request);
-    if (p === '/k/chat-profile' || p === '/k/chat-picture') return chat(request, p);
+    if (p.startsWith('/k/app-update/')) return updates(request, p);
     if (p === '/k/window-icon' && request.method === 'POST') return request.text().then(t => { let ok = false; try { ok = t.length < 3.1e6 && icons.set(JSON.parse(t).png); } catch {} return new Response(JSON.stringify({ ok }), { status: ok ? 200 : 400, headers: { 'Content-Type': 'application/json' } }); });
     if (request.method !== 'GET') return no();
     const [root, rel] = p.startsWith('/reader/') ? [READER, p.slice(8)] : [STUDIO, p.slice(1) || 'index.html'];

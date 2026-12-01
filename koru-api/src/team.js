@@ -15,16 +15,18 @@ export async function team({ env, req, p, M, me, url, ctx, h, staff }) {
   const { one, all, run, audit, body } = h, now = Date.now(), since = dayOf(now - 27 * DAY);
   let m;
   if (p === '/staff/overview' && M === 'GET') {
-    const [subs, pubs, rights, drafts, creators, works, recent] = await Promise.all([
+    const [subs, pubs, rights, drafts, creators, works, recent, reports, store] = await Promise.all([
       all(env, 'SELECT status, COUNT(*) AS n, MIN(updated) AS oldest FROM submissions GROUP BY status'),
       all(env, `SELECT CASE WHEN status = 'published' AND publish_at > ? THEN 'scheduled' ELSE status END AS status, COUNT(*) AS n FROM publications GROUP BY 1`, now),
       one(env, 'SELECT SUM(status = \'claimed\') AS claimed, SUM(status = \'disputed\') AS disputed FROM rights_records'),
       one(env, 'SELECT COUNT(*) AS n FROM contracts WHERE status != \'archived\''),
       one(env, 'SELECT COUNT(*) AS n, SUM(created > ?) AS fresh FROM creator_profiles', now - 28 * DAY),
       one(env, 'SELECT COUNT(*) AS n FROM series'),
-      all(env, `SELECT e.to_status AS status, e.at, s.title, s.id AS series, COALESCE(u.nick, u.name, u.login) AS by FROM submission_events e JOIN submissions b ON b.id = e.submission_id JOIN series s ON s.id = b.series_id LEFT JOIN users u ON u.id = e.actor ORDER BY e.at DESC LIMIT 12`)
+      all(env, `SELECT e.to_status AS status, e.at, s.title, s.id AS series, COALESCE(u.nick, u.name, u.login) AS by FROM submission_events e JOIN submissions b ON b.id = e.submission_id JOIN series s ON s.id = b.series_id LEFT JOIN users u ON u.id = e.actor ORDER BY e.at DESC LIMIT 12`),
+      one(env, 'SELECT COUNT(*) AS n, MIN(at) AS oldest FROM work_reports WHERE status = \'open\''),
+      one(env, 'SELECT bytes FROM storage WHERE owner = 0')
     ]);
-    return json({ submissions: subs, publications: pubs, rights: { claimed: rights.claimed || 0, disputed: rights.disputed || 0 }, drafts: drafts.n, creators: { n: creators.n, fresh: creators.fresh || 0 }, works: works.n, recent }, 200, { 'Cache-Control': 'private, no-store' });
+    return json({ submissions: subs, publications: pubs, rights: { claimed: rights.claimed || 0, disputed: rights.disputed || 0 }, drafts: drafts.n, creators: { n: creators.n, fresh: creators.fresh || 0 }, works: works.n, recent, reports, store: { used: store?.bytes || 0, max: (Number(env.STORE_MB) || 2000) * 1e6 } }, 200, { 'Cache-Control': 'private, no-store' });
   }
   if (p === '/staff/dashboard' && M === 'GET') return dashboard({ env, url, h, owner: null });   // the whole catalogue
   if (p === '/staff/creators' && M === 'GET') {

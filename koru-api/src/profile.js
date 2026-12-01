@@ -10,9 +10,10 @@ export function profileShown(c) {
   if (c.pub && same(now(c), parse(c.pub))) return 'shown';
   return c.asked ? 'waiting' : c.pub ? 'changed' : 'no';
 }
+export const dropPics = (env, ids) => ids.length ? Promise.all([env.MEDIA.delete(ids.map(x => 'studio/' + x)), env.DB.prepare('DELETE FROM profile_files WHERE id IN (SELECT value FROM json_each(?))').bind(JSON.stringify(ids)).run()]) : null;
 export async function setShown({ env, run, ctx, c, on, now: at }) {
   const pub = on ? JSON.stringify(now(c)) : c.pub;
   if (on) await run(env, 'UPDATE creator_profiles SET pub = ?, pub_at = ?, asked = NULL WHERE user_id = ?', pub, at, c.user_id);
   else await run(env, 'UPDATE creator_profiles SET asked = NULL WHERE user_id = ?', c.user_id);
-  const gone = unused(c, { ...c, pub }); if (gone.length) ctx.waitUntil(env.MEDIA.delete(gone.map(x => 'studio/' + x)));
+  const gone = unused(c, { ...c, pub }); if (gone.length) ctx.waitUntil(dropPics(env, gone));
 }

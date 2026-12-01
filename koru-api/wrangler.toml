@@ -16,6 +16,11 @@ GITHUB_CLIENT_ID = "Ov23liE7CuT5gdnzsMwr"
 MAX_MEMBERS = "100"
 # 1: Koru moves over to this server by itself (since 1 December 2026). 0 sends it back to the old one.
 OPEN = "1"
+# Koru Studio, published works and Team IDs (the owner said yes on 1 December 2026)
+STUDIO = "1"
+# storage, in MB: everything together, and one creator. The free part is 10 GB for the live and the test server together
+STORE_MB = "7000"
+CREATOR_MB = "1000"
 # Secrets (set with `npx wrangler secret put NAME`, never written here):
 #   TICKET_SECRET  random text used to sign short-lived WebSocket tickets
 #   GIPHY_KEY      meme sticker search
@@ -57,6 +62,7 @@ GITHUB_CLIENT_ID = "Ov23liE7CuT5gdnzsMwr"
 MAX_MEMBERS = "600"
 # turns on the test-only sign-in (/v1/test/login), together with the TEST_LOGIN_KEY secret. Never set on the live server.
 ENVIRONMENT = "dev"
+STORE_MB = "2000"
 
 [[env.dev.d1_databases]]
 binding = "DB"

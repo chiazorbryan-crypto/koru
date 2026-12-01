@@ -8,7 +8,7 @@
     { id: 'studio', name: 'Studio', ic: 'pencil', sub: 'How Studio opens and warns you.', rest: true, has: ['Working in Studio', 'Uploads', 'Discord'] },
     { id: 'notify', name: 'Notifications', ic: 'chat', sub: 'What Koru tells you about.', has: ['Notifications'] },
     { id: 'speed', name: 'Performance', ic: 'chart', sub: 'Graphics and smoothness.', has: ['Graphics'] },
-    { id: 'about', name: 'About', ic: 'sparkle', sub: 'This version of Studio.', has: ['About'] }
+    { id: 'about', name: 'About', ic: 'sparkle', sub: 'Your version and updates.', has: ['About'] }
   ];
   const s = () => K.data.settings, keep = (k, v) => { s()[k] = v; K.save('settings'); };
 
@@ -32,7 +32,7 @@
       panel('chat', 'Notifications', '', prefs ? [['studio', 'Submissions, publishing and contract drafts'], ['report', 'Reports']].map(([k, t]) => toggle(t, prefs.prefs?.[k] !== false, async v => { const q = { ...(prefs.prefs || {}), [k]: v }; try { const r = await ST.api('/me/notification-prefs', { method: 'PUT', body: q }); prefs.prefs = r.prefs || q; } catch (e) { K.toast('Not saved: ' + e.message, 'error'); draw(); } })) : el('p.muted', { text: 'Couldn\'t load these just now.' })),
       ST.discordPanel(),
       panel('chart', 'Graphics', 'Light mode keeps your colours and skips the heaviest effects.', select('Light mode', [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']], K.liteSetting(), v => K.setLite(v))),
-      panel('sparkle', 'About', '', el('div.row', { style: { gap: '14px' } }, el('div.side-logo', { style: { margin: 0 } }, K.fox()), el('div', el('b', { text: 'Koru Studio' }), el('div.muted', { text: 'Test version, connected to the test server. Nothing here is live, signed or paid.' })))));
+      ST.aboutPanel());
       return organize(p.filter(Boolean), SECTIONS, 'koru-studio-section');
     }
     await reload();

@@ -498,17 +498,6 @@ app.whenReady().then(() => {
       } catch (e) { return reply(500, { error: "Couldn't change the taskbar: " + (e.message || e) }); }
     }
     if (url.pathname === '/k/discord') return discord(request);
-    if (url.pathname === '/k/chat-card' && request.method === 'POST') {   // your chat profile as others see it, for Koru Studio on this computer. Signing out removes it
-      const file = path.join(userData, 'chat-card.json');
-      try {
-        const t = await request.text(); if (t.length > 8000) return reply(400, { error: 'Too long' });
-        const c = JSON.parse(t).card, s = (v, n) => typeof v === 'string' ? v.slice(0, n) : '', link = v => typeof v === 'string' && /^https?:\/\//.test(v) && v.length <= 300 ? v : null;
-        if (!c) { await fs.promises.rm(file, { force: true }); return reply(200, { ok: true }); }
-        if (!Number.isSafeInteger(c.id)) return reply(400, { error: 'Bad card' });
-        const tmp = file + '.new'; await fs.promises.writeFile(tmp, JSON.stringify({ id: c.id, login: s(c.login, 60), name: s(c.name, 60), bio: s(c.bio, 300), avatar: link(c.avatar), banner: link(c.banner), server: s(c.server, 100) })); await fs.promises.rename(tmp, file);
-        return reply(200, { ok: true });
-      } catch { return reply(400, { error: 'Not saved' }); }
-    }
     if (TEST_APP && url.pathname === '/k/test-page') {   // the test app only: a published page from the test server on this computer
       const port = url.searchParams.get('port') || '', id = url.searchParams.get('id') || '';
       if (!/^\d{2,5}$/.test(port) || !/^[a-z2-9]{20}$/.test(id)) return reply(400, { error: 'Bad request' });

@@ -10,6 +10,8 @@
 //  - Conversation Durable Object (one per crew or DM): the messages and the live connections.
 //  - Vault Durable Object (one per person): account sync files.
 //  - R2: uploaded pictures, GIFs and voice messages.
+import { chatFull } from './limits.js';
+import { studioOn } from './util.js';
 import { Conversation } from './conversation.js';
 import { Vault } from './vault.js';
 import { studio } from './studio.js';
@@ -82,8 +84,6 @@ async function session(env, token) {
   if (now - r.s_last > TOUCH_MS) await run(env, 'UPDATE sessions SET last = ?, expires = ? WHERE hash = ?', now, nextExpiry(r.s_created, now), hash);
   return r;
 }
-// Studio, published works and Team IDs: on the test server only, until they're approved for live (STUDIO=1)
-const studioOn = env => env.ENVIRONMENT === 'dev' || env.STUDIO === '1';
 const isAdmin = (env, u) => u.roles?.split(' ').includes('admin') || (env.ADMIN_LOGINS || '').toLowerCase().split(/[\s,]+/).includes(u.login.toLowerCase());
 
 // a conversation with its people and their roles
@@ -381,6 +381,7 @@ async function route(req, env, ctx) {
     if (!buf.byteLength) return err(400, 'Empty file');
     if (buf.byteLength > MAX_MEDIA) return err(413, 'That file is too big (14 MB at most).');
     if (!sniff(new Uint8Array(buf, 0, Math.min(16, buf.byteLength)), type)) return err(415, 'That file isn\'t what it says it is.');
+    const full = await chatFull(env, buf.byteLength); if (full) return full;
     const id = rand(20);
     await env.MEDIA.put('m/' + id, buf, { httpMetadata: { contentType: type }, customMetadata: { owner: String(me.id) } });
     await run(env, 'INSERT INTO media (id, owner, type, size, purpose, created) VALUES (?, ?, ?, ?, ?, ?)', id, me.id, type, buf.byteLength, clean(url.searchParams.get('purpose') || 'chat', 20), Date.now());

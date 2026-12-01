@@ -123,7 +123,7 @@
       } catch (e) { if (mine !== turn) return; box.replaceChildren(el('p.err', { role: 'alert', text: e.message })); start.disabled = google.disabled = false; }
     };
     start.onclick = () => go('github'); google.onclick = () => go('google');
-    show(el('div.login', el('div.panel.glass', el('div.side-logo', K.fox()), el('h1', { text: 'Koru Studio' }), el('p', { text: 'Make your comics, keep your rights on record and send work for review. Use the same account as Koru Reader.' }), el('p.muted.fine', { text: 'This is a test version. Nothing here is live, signed or paid.' }), el('div.row.mid', start, google), box, teamIn())));
+    show(el('div.login', el('div.panel.glass', el('div.side-logo', K.fox()), el('h1', { text: 'Koru Studio' }), el('p', { text: 'Make your comics, keep your rights on record and send work for review. Use the same account as Koru Reader.' }), el('p.muted.fine', { text: 'For creators aged 18 or over. Payments and signed contracts aren\'t open yet.' }), el('div.row.mid', start, google), box, teamIn())));
     document.title = 'Koru Studio'; last = '';
   }
 

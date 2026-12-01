@@ -17,7 +17,7 @@
   const { el, icon } = K;
   const DEFAULT_SERVER = 'https://koru-together.clippilot-api.workers.dev';
   // Koru team members (Team ID sign-in) use the new server, the one Koru Studio uses. Everyone else stays on the one above.
-  const TEAM_SERVER = 'https://koru-api-dev.koru-app.workers.dev';
+  const TEAM_SERVER = 'https://koru-api.koru-app.workers.dev';
   // Koru's own server. Koru moves there by itself once it says it's open (checkMove), and back if it ever says it isn't.
   const NEW_SERVER = 'https://koru-api.koru-app.workers.dev';
   const SEEN = 'koru-tg-seen', CACHE = 'koru-tg-cache', RECENT = 'koru-tg-recent', BM = 'koru-tg-bookmarks', REM = 'koru-tg-reminders';
@@ -67,13 +67,6 @@
   T.api = api;
   // the one GitHub sign-in: Settings → Your Koru account uses the same session (account.js)
   Object.assign(T, { cfg, setCfg, device, signedIn, me, refresh: () => refresh(), signOut: () => signOutLocal() });
-  // Koru Studio on this computer can use your chat profile for your creator page: only the name, bio and pictures, and only where Studio is told to
-  let shared = null;
-  function shareCard() {
-    if (K.info?.platform !== 'desktop' || (signedIn() && !T.profile)) return;
-    const p = signedIn() ? { ...me(), ...T.profile } : null, t = JSON.stringify(p && { id: p.id, login: p.login, name: p.name, bio: p.bio || '', avatar: p.avatar || null, banner: p.banner || null, server: server() });
-    if (t === shared) return; shared = t; K.api.post('/k/chat-card', { card: JSON.parse(t) }).catch(() => { shared = null; });
-  }
   async function refresh() {
     if (!signedIn()) return null;
     const j = await api('/me'); if (!signedIn()) return null;
@@ -85,7 +78,7 @@
     // a crew you weren't in before: someone added you
     const had = T.crews ? new Set(T.crews.map(x => x.id)) : null;
     const fresh = had ? j.crews.filter(x => !had.has(x.id)) : [];
-    T.crews = j.crews; T.profile = j.profile; shareCard();
+    T.crews = j.crews; T.profile = j.profile;
     for (const c of fresh) if (c.owner !== meId() && c.kind !== 'dm') {
       const by = c.members.find(x => x.id === c.owner)?.name || 'Someone';
       K.toast(by + ' added you to ' + c.name + '. Open it in Chat.', 'ok');
@@ -141,7 +134,7 @@
   function signOutLocal() {
     disconnect();
     const s = { ...cfg() }; delete s.token; delete s.user; delete s.crew; delete s.team; delete s.by; delete s.suggest; delete s.dms; delete s.api2; for (const x of Object.keys(localStorage).filter(x => x.startsWith(SEEN + ':'))) localStorage.removeItem(x); queue = []; known = null; T.friends = []; T.incoming = []; T.outgoing = []; T.live.clear(); T.kept.clear(); stopHosting(); T.koruId = null; T.team = null; K.data.settings.together = s; K.save('settings');
-    T.crews = null; T.crew = null; T.msgs = []; ls.set(CACHE, []); K.setNavBadge?.('chat', false); syncLite(); T.profile = null; shareCard();
+    T.crews = null; T.crew = null; T.msgs = []; ls.set(CACHE, []); K.setNavBadge?.('chat', false); syncLite(); T.profile = null;
   }
 
   // ---------- moving to Koru's own server ----------
@@ -1273,7 +1266,7 @@
       save.disabled = true;
       try {
         const j = await api('/me/profile', { method: 'POST', body: { name: draft.name.trim(), pronouns: draft.pronouns, bio: draft.bio, custom: draft.custom, status: draft.status, color: draft.color, avatar: draft.avatar, banner: draft.banner, theme: draft.theme } });
-        T.profile = j.profile; setCfg({ user: j.user }); shareCard(); profCache.delete(meId()); K.toast('Profile saved', 'ok'); wrap.remove(); route();
+        T.profile = j.profile; setCfg({ user: j.user }); profCache.delete(meId()); K.toast('Profile saved', 'ok'); wrap.remove(); route();
       } catch (e) { K.toast(e.message, 'error'); save.disabled = false; }
     } }, icon('check'), 'Save Changes');
     const wrap = el('div.tg-editp', { onclick: e => { if (e.target === wrap) wrap.remove(); } },

@@ -62,3 +62,6 @@ export async function readTicket(secret, ticket) {
   return diff === 0 ? { user: Number(m[1]), device: m[3] } : null;
 }
 export const WS_PROTOCOL = 'koru.v1';
+
+// Studio, published works and Team IDs: the test server, and live with STUDIO=1
+export const studioOn = env => env.ENVIRONMENT === 'dev' || env.STUDIO === '1';

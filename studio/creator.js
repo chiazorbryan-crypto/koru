@@ -26,16 +26,12 @@
     const b = el('button.btn', { type: 'button', onclick: () => i.click() }, label); return [i, b];
   }
 
-  // ---------- following the chat profile ----------
-  const chat = ST.chat = { other: null };
-  const pcCard = async () => { if (!ST.inApp) return null; try { const r = await fetch('/k/chat-profile'); return r.ok ? (await r.json()).card : null; } catch { return null; } };
-  const own = c => c && (c.bio || c.banner || (c.avatar && !/^https:\/\/avatars\.githubusercontent\.com\//.test(c.avatar))) ? { ...c, server: ST.server } : null;   // only once something was set there
-  // where it can come from: Koru Reader on this computer, or the same Koru account
-  chat.find = async () => { const pc = await pcCard(); if (pc) return { card: pc, pc: true }; const c = own(ST.me?.card); return c ? { card: c, pc: false } : null; };
+  // ---------- following the chat profile (the same Koru account) ----------
+  const chat = ST.chat = {};
+  const own = () => { const c = ST.me?.card; return c ? { ...c, server: ST.server } : null; };
   async function picture(url, what) {
-    let blob; if (ST.inApp) { const r = await fetch('/k/chat-picture', { method: 'POST', body: JSON.stringify({ url }) }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'The picture from your chat profile didn\'t load.'); blob = await r.blob(); }
-    else { const r = await fetch(url); if (!r.ok) throw new Error('The picture from your chat profile didn\'t load.'); blob = await r.blob(); }
-    return ST.upload('/profile/' + what, await ST.fitPicture(blob, what));
+    let r; try { r = await fetch(url, { credentials: 'omit' }); } catch {} if (!r?.ok) throw new Error('The picture from your chat profile didn\'t load.');
+    return ST.upload('/profile/' + what, await ST.fitPicture(await r.blob(), what));
   }
   // brings over what's different. Pictures first, so a dropped connection is simply tried again next time
   async function bring(card) {
@@ -50,12 +46,8 @@
   let busy = false, at = 0;
   chat.sync = async (now = false) => {
     const link = ST.me?.profile?.chat; if (!link || busy || (!now && Date.now() - at < 20000)) return; busy = true; at = Date.now();
-    try {
-      let card = await pcCard(); if (!card && link.server === ST.server) { const m = await get('/me'); ST.me.card = m.card; card = own(m.card); }
-      chat.other = card && (card.id !== link.id || card.server !== link.server) ? card : null;
-      if (!card || chat.other) return;
-      if (await bring(card) && location.hash === '#/profile' && !ST.dirty) ST.render();
-    } catch (e) { console.warn('chat profile:', e.message); } finally { busy = false; }
+    try { ST.me.card = (await get('/me')).card; if (link.id === ST.me.card?.id && await bring(own()) && location.hash === '#/profile' && !ST.dirty) ST.render(); }
+    catch (e) { console.warn('chat profile:', e.message); } finally { busy = false; }
   };
   addEventListener('focus', () => chat.sync());
 
@@ -63,10 +55,10 @@
   const SHOWN = { no: ['Not shown', ''], waiting: ['Waiting for the team', 'warn'], shown: ['Shown to readers', 'ok'], changed: ['Changes not shown yet', 'warn'] };
   ST.banner = (id, alt) => el('div.cbanner', ST.img(id, alt, 'avatars'));
   ST.shownPanel = async function (p) {
-    const on = !!p.chat, src = on ? null : await chat.find(), who = c => c.name + (c.login && !/^google\./.test(c.login) ? ` (@${c.login})` : '');
+    const on = !!p.chat, src = own(), who = c => c.name + (c.login && !/^google\./.test(c.login) ? ` (@${c.login})` : '');
     const follow = on
-      ? el('div.cfollow', el('div.grow', el('b', { text: 'Follows your chat profile' }), el('p.muted', { text: chat.other ? `Koru Reader on this computer is signed in as ${who(chat.other)} now, so nothing is taken from it.` : 'Your name, picture, banner and bio come from Koru chat. Change them in Koru Reader, in Chat.' })), act('Update now', async () => { const before = ST.me.profile.updated; await chat.sync(true); toast(ST.me.profile.updated !== before ? 'Updated' : 'Nothing new', 'ok'); ST.render(); }), act('Stop following', async () => again(await post('/profile/chat', { on: false }))))
-      : el('div.cfollow', el('div.grow', el('b', { text: 'Use my chat profile' }), el('p.muted', { text: src ? `Takes the name, picture, banner and bio of ${who(src.card)} from ${src.pc ? 'Koru Reader on this computer' : 'your Koru account'}, and keeps them the same.` : 'Open Koru Reader 1.8.1 or newer on this computer and sign in to Chat first.' })), src ? act('Use it', async () => { await bring(src.card); ST.render(); toast('It follows your chat profile now', 'ok'); }) : null);
+      ? el('div.cfollow', el('div.grow', el('b', { text: 'Follows your chat profile' }), el('p.muted', { text: 'Your name, picture, banner and bio come from Koru chat. Change them in Koru Reader, in Chat.' })), act('Update now', async () => { const before = ST.me.profile.updated; await chat.sync(true); toast(ST.me.profile.updated !== before ? 'Updated' : 'Nothing new', 'ok'); ST.render(); }), act('Stop following', async () => again(await post('/profile/chat', { on: false }))))
+      : el('div.cfollow', el('div.grow', el('b', { text: 'Use my chat profile' }), el('p.muted', { text: `Takes the name, picture, banner and bio of ${src ? who(src) : 'your Koru account'} in Koru chat, and keeps them the same.` })), act('Use it', async () => { ST.me.card = (await get('/me')).card; await bring(own()); ST.render(); toast('It follows your chat profile now', 'ok'); }));
     return [p.banner ? ST.banner(p.banner, 'Your banner') : null,
       el('div.acc-me', el('span.avatar.big', p.avatar ? ST.img(p.avatar, 'Your picture', 'avatars') : (p.pen_name || '?')[0].toUpperCase()), el('div.grow', el('h2', { text: 'Your creator page' }), el('p.muted', { text: 'Readers open it from your works: your pen name, picture, banner, bio, links and published works. The team looks at it before it shows, and again when you change it. It needs at least one published work.' })), ST.tag(SHOWN[p.shown])),
       follow,
