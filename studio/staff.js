@@ -5,10 +5,10 @@
   const cap = s => s[0].toUpperCase() + s.slice(1);
 
   ST.pages.staff = async (tab, status) => {
-    const s = ST.me.staff, team = s.reviewer || s.rights || s.legal || s.publisher || s.lead, tabs = [team && ['home', 'Overview'], s.reviewer && ['review', 'Submissions'], team && ['creators', 'Creators'], s.publisher && ['publish', 'Publishing'], (s.reviewer || s.publisher || s.lead) && ['reports', 'Reports'], s.rights && ['rights', 'Rights'], s.legal && ['contracts', 'Contract drafts'], team && ['members', 'Team members']].filter(Boolean);
+    const s = ST.me.staff, team = s.reviewer || s.rights || s.legal || s.publisher || s.lead, tabs = [(s.member || s.recruiter) && !team && ['start', 'Start'], team && ['home', 'Overview'], s.reviewer && ['review', 'Submissions'], team && ['creators', 'Creators'], s.publisher && ['publish', 'Publishing'], (s.reviewer || s.publisher || s.lead) && ['reports', 'Reports'], s.rights && ['rights', 'Rights'], s.legal && ['contracts', 'Contract drafts'], team && ['members', 'Team members'], ST.canRecruit() && ['recruit', 'Recruitment']].filter(Boolean);
     if (!tabs.length) return [head('Not allowed', 'This part is for Koru\'s team.')];
     if (!tabs.some(t => t[0] === tab)) tab = tabs[0][0];
-    const body = await { home: ST.teamHome, creators: ST.teamCreators, members: ST.teamMembers, review: x => review(x || 'submitted'), publish, rights, contracts, reports: ST.teamReports }[tab](status);
+    const body = await { home: ST.teamHome, creators: ST.teamCreators, members: ST.teamMembers, review: x => review(x || 'submitted'), publish, rights, contracts, reports: ST.teamReports, recruit: ST.teamRecruit, start: async () => (await ST.teamStart()) || el('div.panel.glass.empty', el('p.muted', { text: 'This is the Koru team.' })) }[tab](status);
     return [head('Koru team', 'Every decision here is kept in the audit log.'),
       el('div.tabs', { role: 'tablist' }, tabs.map(([k, t]) => el('button.chip' + (k === tab ? '.on' : ''), { type: 'button', role: 'tab', 'aria-selected': String(k === tab), onclick: () => { location.hash = '#/staff/' + k; } }, t))), body];
   };

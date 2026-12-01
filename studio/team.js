@@ -2,7 +2,7 @@
 'use strict';
 (function () {
   const { el, get, post, act, field, form, tag, when, toast } = ST, { head, link, val, select, sure } = ST.ui, { icon } = K, D = ST.dash;
-  const ROLE = { reviewer: ['Reviewer', 'Reviews, approves and rejects submissions'], rights: ['Rights', 'Checks who holds which rights'], legal: ['Contracts', 'Writes contract drafts'], publisher: ['Publisher', 'Publishes, pauses and removes works'], lead: ['Team lead', 'Adds and removes team members'], admin: ['Admin', 'Everything'] };
+  const ROLE = { reviewer: ['Reviewer', 'Reviews, approves and rejects submissions'], rights: ['Rights', 'Checks who holds which rights'], legal: ['Contracts', 'Writes contract drafts'], publisher: ['Publisher', 'Publishes, pauses and removes works'], recruiter: ['Recruiter', 'Sees and decides applications to the team'], member: ['Team member', 'The Team Workspace, nothing else'], lead: ['Team lead', 'Adds and removes team members'], admin: ['Admin', 'Everything'] };
   ST.ROLE = ROLE;
   const age = t => { const d = Math.floor((Date.now() - t) / 864e5); return d < 1 ? 'today' : d === 1 ? '1 day' : d + ' days'; };
   const tab = (k, parts) => { location.hash = ['#/staff', k, ...(parts || [])].join('/'); };
@@ -12,7 +12,7 @@
   ST.teamHome = async () => {
     const o = await get('/staff/overview'), s = ST.me.staff, sub = k => o.submissions.find(x => x.status === k) || { n: 0 }, pub = k => o.publications.find(x => x.status === k)?.n || 0;
     const wait = sub('submitted');
-    return el('div', el('div.panels',
+    return el('div', await ST.teamStart(), el('div.panels',
       tile('Waiting for review', wait.n, wait.n ? 'oldest: ' + age(wait.oldest) : 'nothing waiting', s.reviewer ? '#/staff/review/submitted' : '', wait.n && Date.now() - wait.oldest > 7 * 864e5),
       tile('In review', sub('in_review').n, sub('changes').n + ' with changes requested', s.reviewer ? '#/staff/review/in_review' : ''),
       tile('Rights to check', o.rights.claimed, o.rights.disputed ? o.rights.disputed + ' disputed' : 'none disputed', s.rights ? '#/staff/rights' : '', o.rights.disputed),

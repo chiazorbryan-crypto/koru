@@ -6,7 +6,7 @@
   let turn = 0, last = '', view = null;
 
   // ---------- sidebar (the Reader's) ----------
-  const isStaff = () => { const s = ST.me?.staff; return !!s && (s.reviewer || s.rights || s.legal || s.publisher || s.lead); };
+  const isStaff = () => { const s = ST.me?.staff; return !!s && (s.reviewer || s.rights || s.legal || s.publisher || s.lead || s.recruiter || s.member); };
   ST.paintNav = () => {
     const nav = $('.nav'), here = section();
     $$('.nav-btn').forEach(b => b.remove());

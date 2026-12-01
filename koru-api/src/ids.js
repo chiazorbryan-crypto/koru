@@ -6,8 +6,9 @@
 //    any of their devices. Made by a team lead, must first be used within 7 days, and can be taken back, which also signs those devices out.
 //    Only a one-way hash is kept. The member can change it, so the lead who made it no longer knows it.
 import { json, err, clean, sha256, rand } from './util.js';
+import { joined } from './recruit.js';
 
-export const TEAM_ROLES = ['reviewer', 'rights', 'legal', 'publisher'];
+export const TEAM_ROLES = ['reviewer', 'rights', 'legal', 'publisher', 'recruiter', 'member'];
 const A = '23456789ABCDEFGHJKMNPQRSTVWXYZ', WEEK = 7 * 864e5, TRIES = 8, WINDOW = 3600e3;   // no 0/O, 1/I/L, U
 const code = n => { const out = []; while (out.length < n) for (const b of crypto.getRandomValues(new Uint8Array(n * 2))) { if (b < 240 && out.length < n) out.push(A[b % 30]); } return out.join(''); };
 const groups = s => s.match(/.{4}/g).join('-');
@@ -52,6 +53,7 @@ export async function teamLogin({ env, req, ctx, h }) {
     if (!t?.user_id || t.revoked_at) return { error: err(400, 'That Team ID doesn\'t work. Check it, or ask a team lead for a new one.') };
     if (r[1].meta.changes) ctx.waitUntil(Promise.all([audit(env, id, 'studio.team.join', t.tail, { roles: t.roles, made: true }), t.created_by ? notify(env, t.created_by, 'studio', { team: t.note || 'Someone' }) : null]));
   }
+  await joined(env, t.key, t.user_id, now);   // the profile name, position and trial that were filled in when the ID was made
   return { user: await one(env, 'SELECT * FROM users WHERE id = ?', t.user_id), label: clean(b.label || '', 60) };
 }
 
@@ -78,6 +80,7 @@ export async function ids({ env, req, p, M, me, ctx, h, staff }) {
       env.DB.prepare('UPDATE users SET roles = ? WHERE id = ? AND EXISTS (SELECT 1 FROM team_ids WHERE hash = ? AND user_id = ? AND revoked_at IS NULL)').bind(roles.join(' '), me.id, hash, me.id)
     ]);
     if (!r[0].meta.changes) return no();
+    await joined(env, t.key, me.id, now);
     ctx.waitUntil(Promise.all([audit(env, me.id, 'studio.team.join', t.tail, { roles: t.roles }), t.created_by ? notify(env, t.created_by, 'studio', { team: me.login }) : null]));
     return json({ ok: true, roles: roles.filter(x => [...TEAM_ROLES, 'lead'].includes(x)) });
   }

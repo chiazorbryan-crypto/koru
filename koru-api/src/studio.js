@@ -15,7 +15,8 @@ import { cleanup, isTest } from './cleanup.js';
 import { profileShown, setShown, unused, dropPics } from './profile.js';
 import { noRoom, used, creatorMax } from './limits.js';
 import { staffReports } from './reports.js';
-import { ids, koruId, teamOf, onGitHub } from './ids.js';
+import { ids, koruId, teamOf, onGitHub, hashOf } from './ids.js';
+import { recruitStaff } from './recruit.js';
 
 export const RIGHTS = ['ownership', 'publishing', 'distribution', 'hosting', 'display', 'offline', 'translation', 'commercial', 'adaptation', 'merchandise', 'promotion'];
 // what has to be documented before a work can be accepted (accepting still isn't publishing)
@@ -51,7 +52,7 @@ export const FORMATS = { manga: 'p', pages: 'p', dynamic: 'p', splash: 'p', stri
 export async function studio({ env, req, path, M, me, url, ctx, h }) {
   const { one, all, run, audit, notify, body, isAdmin } = h;
   const has = role => isAdmin(env, me) || (me.roles || '').split(' ').includes(role);
-  const staff = { reviewer: has('reviewer'), rights: has('rights'), legal: has('legal'), publisher: has('publisher'), lead: has('lead'), admin: isAdmin(env, me) };
+  const staff = { reviewer: has('reviewer'), rights: has('rights'), legal: has('legal'), publisher: has('publisher'), recruiter: has('recruiter'), member: has('member'), lead: has('lead'), admin: isAdmin(env, me) };
   const anyStaff = staff.reviewer || staff.rights || staff.legal || staff.publisher || staff.lead;
   const need = role => { if (!staff[role]) fail(403, 'Not allowed'); };
   // on your own work: only a lead may (the owner's choice, 1 December 2026), and it's in the audit log as that
@@ -389,6 +390,7 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
   }
 
   // ---- staff ----
+  if (p === '/team/mine' || /^\/staff\/recruit(\/|$)/.test(p)) { const r = await recruitStaff({ env, req, p, M, me, url, ctx, h, staff, hashOf }); return r || err(404, 'Not found'); }
   if (p === '/team/join' || p === '/team/change' || p.startsWith('/staff/team/ids')) { const r = await ids({ env, req, p, M, me, ctx, h, staff }); if (r) return r; }
   if (M === 'POST' && (/^\/staff\/(works|creators)\/[^/]+\/delete$/.test(p) || p === '/staff/test/clear')) { const r = await cleanup({ env, p, M, me, ctx, h, staff }); if (r) return r; }
   if (/^\/staff\/reports(\/|$)/.test(p)) { const r = await staffReports({ env, req, p, M, me, url, ctx, h, staff }); if (r) return r; }

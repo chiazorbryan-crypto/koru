@@ -17,6 +17,7 @@ import { Vault } from './vault.js';
 import { studio } from './studio.js';
 import { koruId, teamOf, teamLogin } from './ids.js';
 import { catalogue } from './catalogue.js';
+import { recruitPublic } from './recruit.js';
 import { friends, friendsOf, ensureDm, areFriends, openCard, unfriend, crewsToFriends } from './friends.js';
 import { googleOn, googleStart, googlePoll, googleUser, isGoogleDevice, GOOGLE_LOGIN } from './google.js';
 import {
@@ -204,6 +205,7 @@ async function route(req, env, ctx) {
     return res;
   }
   if (path === '/memes' && M === 'GET') return memes(env, url, origin, ctx);
+  if (/^\/v1\/recruit(\/|$)/.test(url.pathname)) return recruitPublic({ env, req, path, M });   // joining the team: closed unless RECRUIT=1
 
   // ---- GitHub device sign-in ----
   if (!studioOn(env) && (url.pathname.startsWith('/v1/catalogue') || url.pathname.startsWith('/v1/studio') || path.startsWith('/studio') || path === '/auth/team')) return err(404, 'Not found');
@@ -260,7 +262,7 @@ async function route(req, env, ctx) {
     if (!mm) return err(400, 'Bad test login');
     const u = await saveUser(env, { id: 9e9 + Number(mm[1]), login: b.login, name: 'Tester ' + mm[1], avatar: null });
     // staff roles for test people, only here on the test server
-    if ('roles' in b) await run(env, 'UPDATE users SET roles = ? WHERE id = ?', ['reviewer', 'rights', 'legal', 'publisher', 'lead'].filter(x => (Array.isArray(b.roles) ? b.roles : []).includes(x)).join(' '), u.id);
+    if ('roles' in b) await run(env, 'UPDATE users SET roles = ? WHERE id = ?', ['reviewer', 'rights', 'legal', 'publisher', 'recruiter', 'member', 'lead'].filter(x => (Array.isArray(b.roles) ? b.roles : []).includes(x)).join(' '), u.id);
     const token = rand(40), t = Date.now();
     await run(env, 'INSERT INTO sessions (hash, user_id, label, created, last, expires) VALUES (?, ?, ?, ?, ?, ?)', await sha256(token), u.id, 'test', t, t, nextExpiry(t, t));
     return json({ token, user: person(u) });

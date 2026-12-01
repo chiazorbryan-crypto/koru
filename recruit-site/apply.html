@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Apply to the Koru team</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#07081a">
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="apply.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="orbs" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="wrap"><nav aria-label="Main"><a class="logo" href="./"><img src="icon.svg" alt="" width="36" height="36">KORU</a><a href="./#reader">Reader</a><a href="studio.html">Studio</a><a href="join.html" aria-current="page">Join the team</a><a href="./#download">Download</a></nav></div>
+<main id="main"><div class="wrap narrow">
+<h1 class="apply-h">Apply to the Koru team</h1>
+<p class="mu">Read <a href="join.html">the roles and how it works</a> first. It's unpaid and voluntary.</p>
+<p class="note glass" id="state" role="status">Checking whether applications are open…</p>
+
+<form id="form" hidden novalidate>
+<fieldset><legend>About you</legend>
+<label>Full name<input name="name" autocomplete="name" maxlength="100" required></label>
+<label>Name you'd like us to use<input name="display" autocomplete="nickname" maxlength="32" required></label>
+<label>Email address<input name="email" type="email" autocomplete="email" maxlength="120" required></label>
+<label>Country<input name="country" autocomplete="country-name" maxlength="60" required></label>
+<label>Koru ID <small>if you have one</small><input name="koruId" maxlength="20" placeholder="KR-XXXX-XXXX"></label>
+<label>GitHub username <small>optional</small><input name="github" maxlength="40"></label>
+</fieldset>
+<fieldset><legend>The role</legend>
+<label>Position<select name="position" required></select></label>
+<label>Relevant experience <small>"none yet" is fine</small><textarea name="experience" rows="4" maxlength="2000" required></textarea></label>
+<label>Relevant skills<textarea name="skills" rows="3" maxlength="1000" required></textarea></label>
+<label>Why do you want to join Koru?<textarea name="why" rows="4" maxlength="2000" required></textarea></label>
+<label>Work samples or a portfolio link <small>if it fits the role</small><textarea name="samples" rows="2" maxlength="600"></textarea></label>
+</fieldset>
+<fieldset><legend>Your time</legend>
+<label>Hours a week<input name="hours" type="number" min="1" max="60" required></label>
+<label>When you're usually free<input name="schedule" maxlength="200" placeholder="For example: weekday evenings, UTC+1" required></label>
+</fieldset>
+<fieldset><legend>Please confirm</legend>
+<label class="tick"><input type="checkbox" name="adult">I'm 18 or over.</label>
+<label class="tick"><input type="checkbox" name="unpaid">I understand taking part is unpaid: no salary, no share of advertising money, no creator payout, and no promise of a job or payment later.</label>
+<label class="tick"><input type="checkbox" name="privacy">I've read the privacy notice below and agree to it.</label>
+</fieldset>
+<details class="role glass"><summary>Privacy notice</summary><div class="mu"><p><b>Draft. It has to be finished before this form opens.</b></p><p>What you type here goes to Koru's own server. Only the people who review applications and the team's leads can see it. It's never public, sold or used for advertising.</p><p>It's used to decide on your application and to reach you about it. Nothing is decided by a score or a computer. Who opened your application is written down.</p><p>If the answer is no, or you withdraw, what you wrote is deleted after 180 days. If you join, it's kept while you're on the team.</p><p>You can withdraw at any time with your private code. To ask for a copy, a correction or an earlier deletion, write to clippilot.support@gmail.com.</p><p>Don't send passwords, GitHub tokens, ID documents or bank details. We never ask for them.</p></div></details>
+<button class="btn main" type="submit">Send application</button>
+<p class="say" role="alert"></p>
+</form>
+
+<section id="done" class="note glass" hidden><h2>Sent</h2><p>Write down these two things, or take a photo of them. They're shown only now, and they're the only way to see your status, answer us or withdraw.</p><p>Application: <b class="mono" id="r-id"></b><br>Private code: <b class="mono" id="r-code"></b></p></section>
+
+<section id="check"><h2>Already applied?</h2>
+<form id="look" novalidate><label>Application<input name="id" maxlength="12" autocomplete="off" required></label><label>Private code<input name="code" maxlength="24" autocomplete="off" required></label><button class="btn" type="submit">See my status</button><p class="say" role="alert"></p></form>
+<div id="mine" class="note glass" hidden></div></section>
+</div></main>
+<footer><div class="wrap">Koru never asks for passwords, GitHub tokens, ID documents or bank details. If someone does, it isn't us.</div></footer>
+<script src="apply.js"></script>
+</body>
+</html>
