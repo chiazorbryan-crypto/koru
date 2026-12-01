@@ -72,7 +72,7 @@
           fixed ? el('div.row.roles', u.roles.map(r => el('span.tag.acc', { title: ROLE[r]?.[1] || '', text: ROLE[r]?.[0] || r })))
             : el('div', list, el('div.row', act('Save roles', async () => { await post('/staff/team', { login: u.login, roles: read(list) }); toast('Saved'); ST.render(); }, '.primary'), sure('Remove from the team', async () => { await post('/staff/team', { login: u.login, roles: [] }); toast('Removed from the team'); ST.render(); }))));
       }),
-      can ? el('div.panel.glass', el('h2', { text: 'Add someone' }), el('p.muted.fine', { text: 'Make a Team ID and send it to them privately. They paste it on the sign-in page of Koru Studio or Koru Reader: no GitHub needed, and their history is saved to their own account. It must first be used within 7 days. Nobody can review, check or publish their own work, whatever their roles.' }),
+      can ? el('div.panel.glass', el('h2', { text: 'Add someone' }), el('p.muted.fine', { text: 'Make a Team ID and send it to them privately. They paste it on the sign-in page of Koru Studio or Koru Reader: no GitHub needed, and their history is saved to their own account. It must first be used within 7 days. Only a lead can review, check or publish their own work, and it\'s recorded.' }),
         form([field('Who it\'s for', note, 'Only you and other leads see this.'), ...fresh], async () => {
           const r = await post('/staff/team/ids', { roles: read(fresh), note: note.value }); ST.dirty = false;
           showNew(r.id);

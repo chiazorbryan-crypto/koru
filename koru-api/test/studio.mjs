@@ -115,6 +115,12 @@ async function tests() {
   await post(rev, `/series/${rw.id}/chapters`, { number: 1 }); await post(rev, `/series/${rw.id}/rights`, { right_kind: 'ownership', holder: 'me' });
   const own = (await post(rev, `/series/${rw.id}/submit`, { track: 'originals' })).submission;
   ok('nobody reviews their own work', (await post(rev, '/staff/submissions/' + own.id, { status: 'in_review' })).status === 403);
+  const boss = await signIn(['lead', 'reviewer', 'rights', 'publisher']); await post(boss, '/profile', { pen_name: 'Boss', adult: true });
+  const bw = (await post(boss, '/series', { title: 'Boss work', format: 'manga' })).series; await post(boss, `/series/${bw.id}/chapters`, { number: 1 }); await post(boss, `/series/${bw.id}/rights`, { right_kind: 'ownership', holder: 'me' });
+  const bs = (await post(boss, `/series/${bw.id}/submit`, { track: 'independent' })).submission, br = (await get(boss, '/series/' + bw.id)).rights?.[0];
+  ok('a lead can review their own work', (await post(boss, '/staff/submissions/' + bs?.id, { status: 'in_review' })).status === 200, bs);
+  ok('and check its rights', (await post(boss, '/staff/rights/' + br?.id, { status: 'documented', evidence: 'mine' })).status === 200, br);
+  ok('but can\'t skip the rights needed for approval', (await post(boss, '/staff/submissions/' + bs?.id, { status: 'accepted' })).status === 409);
   ok('withdraw', (await post(rev, `/submissions/${own.id}/withdraw`)).submission?.status === 'withdrawn');
 
   // ---- draft contracts ----

@@ -66,7 +66,7 @@ try {
   await be(A);
   ok('overview opens', /Overview/.test(await text()), await text());
   ok('the team workspace isn\'t in a creator\'s menu', !(await ev("!!document.querySelector('[data-nav=staff]')")));
-  ok('sections that aren\'t built say so', await ev("document.querySelectorAll('.nav-btn.soon').length") === 4);
+  ok('sections that aren\'t built say so', await ev("document.querySelectorAll('.nav-btn.soon').length") === 3);
   await go('#/works'); ok('works ask for a profile first', /Make your creator profile first/.test(await text()));
   await go('#/profile'); await fill('Pen name', 'Aki <b>x</b>'); await click('Make my profile');
   ok('under 18 is refused with the reason', await until("document.body.innerText.includes('Not saved: Studio is open to creators aged 18')"), await text());
