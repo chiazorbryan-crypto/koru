@@ -17,6 +17,7 @@ import { Vault } from './vault.js';
 import { studio } from './studio.js';
 import { koruId, teamOf, teamLogin } from './ids.js';
 import { catalogue } from './catalogue.js';
+import { countOpen } from './active.js';
 import { friends, friendsOf, ensureDm, areFriends, openCard, unfriend, crewsToFriends } from './friends.js';
 import { googleOn, googleStart, googlePoll, googleUser, isGoogleDevice, GOOGLE_LOGIN } from './google.js';
 import {
@@ -204,6 +205,7 @@ async function route(req, env, ctx) {
     return res;
   }
   if (path === '/memes' && M === 'GET') return memes(env, url, origin, ctx);
+  if (path === '/count/open' && M === 'POST') return countOpen(req, env);   // how many people use Koru, nothing about them
 
   // ---- GitHub device sign-in ----
   if (!studioOn(env) && (url.pathname.startsWith('/v1/catalogue') || url.pathname.startsWith('/v1/studio') || path.startsWith('/studio') || path === '/auth/team')) return err(404, 'Not found');
