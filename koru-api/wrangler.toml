@@ -21,7 +21,7 @@ MAX_MEMBERS = "100"
 [[d1_databases]]
 binding = "DB"
 database_name = "koru"
-database_id = "00000000-0000-0000-0000-000000000000"   # replace with the id from `wrangler d1 create koru`
+database_id = "2b51c4e0-2de3-4ea7-8070-fc05d53a206b"
 migrations_dir = "migrations"
 
 [[r2_buckets]]

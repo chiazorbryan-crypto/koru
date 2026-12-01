@@ -82,6 +82,8 @@ async function session(env, token) {
   if (now - r.s_last > TOUCH_MS) await run(env, 'UPDATE sessions SET last = ?, expires = ? WHERE hash = ?', now, nextExpiry(r.s_created, now), hash);
   return r;
 }
+// Studio, published works and Team IDs: on the test server only, until they're approved for live (STUDIO=1)
+const studioOn = env => env.ENVIRONMENT === 'dev' || env.STUDIO === '1';
 const isAdmin = (env, u) => u.roles?.split(' ').includes('admin') || (env.ADMIN_LOGINS || '').toLowerCase().split(/[\s,]+/).includes(u.login.toLowerCase());
 
 // a conversation with its people and their roles
@@ -188,7 +190,7 @@ async function route(req, env, ctx) {
   const path = url.pathname.replace(/^\/v1(?=\/)/, '');
   let m;
 
-  if (path === '/' || path === '/health') return json({ ok: true, app: 'koru-api', version: 1, signIn: !!env.GITHUB_CLIENT_ID, teamSignIn: true, google: googleOn(env), friends: true, open: env.OPEN === '1' });   // open: Koru moves over to this server by itself (together.js)
+  if (path === '/' || path === '/health') return json({ ok: true, app: 'koru-api', version: 1, signIn: !!env.GITHUB_CLIENT_ID, teamSignIn: studioOn(env), google: googleOn(env), friends: true, open: env.OPEN === '1' });   // open: Koru moves over to this server by itself (together.js)
 
   // ---- uploaded files: public by their long random id, cached at the edge ----
   if ((m = path.match(/^\/media\/([a-z2-9]{20})$/)) && M === 'GET') {
@@ -204,6 +206,7 @@ async function route(req, env, ctx) {
   if (path === '/memes' && M === 'GET') return memes(env, url, origin, ctx);
 
   // ---- GitHub device sign-in ----
+  if (!studioOn(env) && (url.pathname.startsWith('/v1/catalogue') || url.pathname.startsWith('/v1/studio') || path.startsWith('/studio') || path === '/auth/team')) return err(404, 'Not found');
   if (url.pathname.startsWith('/v1/catalogue')) return catalogue({ req, env, path, M, url, origin });   // published works, for Koru Reader
   if (path === '/auth/start' && M === 'POST') {
     if ((await body(req)).provider === 'google') return googleStart(env);
@@ -314,7 +317,7 @@ async function route(req, env, ctx) {
   }
 
   // ---- you ----
-  if (path === '/me' && M === 'GET') return json({ user: person(me), profile: card(me), ...(await friendsOf(H, env, me)), crews: await convsFor(env, me.id), admin: isAdmin(env, me) || undefined, koruId: await koruId(env, me), team: teamOf(me) });
+  if (path === '/me' && M === 'GET') return json({ user: person(me), profile: card(me), ...(await friendsOf(H, env, me)), crews: await convsFor(env, me.id), admin: isAdmin(env, me) || undefined, koruId: studioOn(env) ? await koruId(env, me) : undefined, team: studioOn(env) ? teamOf(me) : undefined });
   if (path === '/me/sessions' && M === 'GET') {
     const rows = await all(env, 'SELECT hash, label, created, last FROM sessions WHERE user_id = ? ORDER BY last DESC', me.id);
     return json({ sessions: rows.map(r => ({ id: r.hash.slice(0, 12), label: r.label, created: r.created, last: r.last, current: r.hash === me.s_hash })) });
