@@ -7,12 +7,12 @@
   // the Team Workspace's sections for the roles this person has. The server checks every one of them again
   ST.teamTabs = () => {
     const s = ST.me?.staff || {}, team = s.reviewer || s.rights || s.legal || s.publisher || s.lead;
-    return [team && ['home', 'Overview', 'library'], s.reviewer && ['review', 'Submissions', 'send'], team && ['creators', 'Creators', 'smile'], s.publisher && ['publish', 'Publishing', 'book'], (s.reviewer || s.publisher || s.lead) && ['reports', 'Reports', 'chat'], s.rights && ['rights', 'Rights', 'lock'], s.legal && ['contracts', 'Contract drafts', 'folder', 'Contracts'], team && ['members', 'Team members', 'users', 'Members'], team && ['notices', 'Notifications', 'sparkle']].filter(Boolean);
+    return [team && ['home', 'Overview', 'library'], s.reviewer && ['review', 'Submissions', 'send'], team && ['creators', 'Creators', 'smile'], s.lead && ['people', 'People', 'chart'], s.publisher && ['publish', 'Publishing', 'book'], (s.reviewer || s.publisher || s.lead) && ['reports', 'Reports', 'chat'], s.rights && ['rights', 'Rights', 'lock'], s.legal && ['contracts', 'Contract drafts', 'folder', 'Contracts'], team && ['members', 'Team members', 'users', 'Members'], team && ['notices', 'Notifications', 'sparkle']].filter(Boolean);
   };
   ST.pages.staff = async (tab = 'home', status) => {
     const t = ST.teamTabs().find(x => x[0] === tab);
     if (!t) return [head('Not allowed', ST.teamTabs().length ? 'Your roles on the Koru team don\'t include this.' : 'This part is for Koru\'s team.')];
-    const body = await { home: ST.teamHome, creators: ST.teamCreators, members: ST.teamMembers, review: x => review(x || 'submitted'), publish, rights, contracts, reports: ST.teamReports, notices }[tab](status);
+    const body = await { home: ST.teamHome, people: ST.teamPeople, creators: ST.teamCreators, members: ST.teamMembers, review: x => review(x || 'submitted'), publish, rights, contracts, reports: ST.teamReports, notices }[tab](status);
     return [head(tab === 'home' ? 'Koru team' : t[1], 'Every decision here is kept in the audit log.'), body];
   };
   // ---- someone on the team who hasn't switched their Creator Workspace on ----

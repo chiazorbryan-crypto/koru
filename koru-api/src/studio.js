@@ -17,6 +17,7 @@ import { profileShown, setShown, unused, dropPics } from './profile.js';
 import { noRoom, used, creatorMax } from './limits.js';
 import { staffReports } from './reports.js';
 import { forge } from './forge.js';
+import { activeStaff } from './active.js';
 import { workspaces, setWorkspace, teamView, SHARED } from './workspace.js';
 import { ids, koruId, teamOf, onGitHub } from './ids.js';
 
@@ -401,6 +402,7 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
   // ---- staff ----
   if (p === '/team/join' || p === '/team/change' || p.startsWith('/staff/team/ids')) { const r = await ids({ env, req, p, M, me, ctx, h, staff }); if (r) return r; }
   if (M === 'POST' && (/^\/staff\/(works|creators)\/[^/]+\/delete$/.test(p) || p === '/staff/test/clear')) { const r = await cleanup({ env, p, M, me, ctx, h, staff }); if (r) return r; }
+  if (p === '/staff/active' && M === 'GET') return activeStaff({ env, me, h, staff });   // how many people use Koru: leads only
   if (/^\/staff\/reports(\/|$)/.test(p)) { const r = await staffReports({ env, req, p, M, me, url, ctx, h, staff }); if (r) return r; }
   if (/^\/staff\/(overview|dashboard|creators|team)(\/|$)/.test(p)) {
     if (!anyStaff) fail(403, 'Not allowed');
