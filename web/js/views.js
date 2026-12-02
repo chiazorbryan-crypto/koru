@@ -447,12 +447,13 @@
 
   // ---------- Explore ----------
   K.views.explore = async function (root, r, alive) {
-    let src = sessionStorage.getItem('koru-src') || 'omega';
-    if (!K.providerList.some(p => p.id === src)) src = 'omega';
+    const first = K.providerList[0]?.id || 'omega';   // Koru's own works open first (src-koru.js puts Koru at the front)
+    let src = sessionStorage.getItem('koru-src') || first;
+    if (!K.providerList.some(p => p.id === src)) src = first;
     let sort = sessionStorage.getItem('koru-sort') || 'latest';
     if (sort === 'trending' && !K.disc) sort = 'latest';
     root.append(el('div.head', el('div', el('h1', { text: 'Explore' }), el('div.sub', { text: 'Browse your sources' })), el('div.sp'), K.lively2?.surpriseButton?.() || ''));
-    if (!K.providers[src]) src = 'omega';
+    if (!K.providers[src]) src = first;
     const srcRow = el('div.srcs');
     const drawSrcs = () => srcRow.replaceChildren(...K.providerList.map(p => el('button.chip' + (src === p.id ? '.on' : ''), { onclick: () => { if (src === p.id) return; src = p.id; sessionStorage.setItem('koru-src', src); drawSrcs(); load(true); } }, el('i.dot', { style: { background: p.hue, boxShadow: '0 0 8px ' + p.hue } }), p.name)));
     drawSrcs();
@@ -489,7 +490,7 @@
         said ||= fresh.some(s => s.status);
         const noStatus = doneOnly && page >= 3 && !said;   // two pages and no card says: this source's lists don't
         if (noStatus) hasMore = false;
-        if (!grid.querySelector(':scope > .card')) grid.replaceChildren(el('div.empty', { style: { gridColumn: '1/-1' } }, el('p', { text: noStatus ? 'This source\'s lists don\'t say which series are completed.' : doneOnly ? (hasMore && quiet < 5 ? 'Looking for completed series…' : 'No completed series on the pages so far.') : 'Nothing to show.' })));
+        if (!grid.querySelector(':scope > .card')) grid.replaceChildren(el('div.empty', { style: { gridColumn: '1/-1' } }, el('p', { text: noStatus ? 'This source\'s lists don\'t say which series are completed.' : doneOnly ? (hasMore && quiet < 5 ? 'Looking for completed series…' : 'No completed series on the pages so far.') : src === 'koru' ? 'No comics on Koru yet. Creators publish them with Koru Studio, and they show up here.' : 'Nothing to show.' })));
         ok = true;
       } catch (e) {
         if (my === gen) { if (page === 1) grid.replaceChildren(K.errorBox(e)); else more.replaceChildren(el('button.btn', { onclick: () => { more.replaceChildren(); load(); } }, icon('refresh'), 'Load more')); }

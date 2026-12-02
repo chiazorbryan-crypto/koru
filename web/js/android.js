@@ -181,10 +181,20 @@
   // The app keeps the theme's key colours, so its splash (shown before this page loads) draws in them next time.
   // Sent a moment after the theme settles, so a look being tried out isn't saved.
   let themeT = 0;
+  // The app icon: Android can only switch between icons built into the app, one per look (scripts/make-android-icons.mjs).
+  // The closest look to your colours wins; the app switches when you leave it. Off: Koru's own icon.
+  function iconLook() {
+    if (K.data?.settings?.iconFollows === false || !K.theme?.PRESETS) return 'liquidglass';
+    const now = K.theme.current().colors, hx = h => K.theme.hexRgb(h), d = (a, b) => { const x = hx(a), y = hx(b); return (x[0] - y[0]) ** 2 + (x[1] - y[1]) ** 2 + (x[2] - y[2]) ** 2; };
+    let best = null, bd = Infinity;
+    for (const p of K.theme.PRESETS) { const c = p.theme.colors, v = 3 * d(now.accent[0], c.accent[0]) + 2 * d(now.accent2[0], c.accent2[0]) + 2 * d(now.bg[0], c.bg[0]) + d(now.glow1[0], c.glow1[0]); if (v < bd) { bd = v; best = p; } }
+    return best ? best.name.toLowerCase().replace(/[^a-z]+/g, '') : 'liquidglass';
+  }
+  K.androidIcon = { look: iconLook, refresh: () => saveTheme(rgb('var(--bg)') || [7, 8, 26, 1]) };
   function saveTheme(bg) {
     if (!N.setTheme) return;
     const solid = c => c ? hex(c) : null;   // see-through colours count as solid: the splash wants plain ones
-    const t = { bg: hex(bg), bg2: solid(over(rgb('var(--bg2)'), bg)), accent: solid(rgb('var(--accent-solid)')), text: solid(rgb('var(--text)')), light: html.classList.contains('light') };
+    const t = { bg: hex(bg), bg2: solid(over(rgb('var(--bg2)'), bg)), accent: solid(rgb('var(--accent-solid)')), text: solid(rgb('var(--text)')), light: html.classList.contains('light'), icon: iconLook() };
     clearTimeout(themeT);
     themeT = setTimeout(() => { try { N.setTheme(JSON.stringify(t)); } catch {} }, 1500);
   }

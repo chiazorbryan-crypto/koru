@@ -7,7 +7,7 @@
 
   // ---------- sections: the panels, grouped, with a side menu and a search ----------
   const SECTIONS = [
-    { id: 'look', name: 'Appearance', ic: 'palette', sub: 'Style, colours, glass, wallpaper, motion and the sidebar.', has: ['Style', 'Looks', 'Colours', 'Gradients', 'Wallpaper', 'Glass', 'Glow', 'Series colours', 'Motion', 'Shape and text', 'Sidebar', 'Bottom bar'] },
+    { id: 'look', name: 'Appearance', ic: 'palette', sub: 'Style, colours, glass, wallpaper, motion and the sidebar.', has: ['Style', 'App icon', 'Looks', 'Colours', 'Gradients', 'Wallpaper', 'Glass', 'Glow', 'Series colours', 'Motion', 'Shape and text', 'Sidebar', 'Bottom bar'] },
     { id: 'read', name: 'Reading', ic: 'book', sub: 'How chapters open, scroll and look, plus sounds, sharpening and translation.', has: ['Pages and layout', 'Moving through chapters', 'Ambient light', 'Night filter', 'While you read', 'Reader'] },
     { id: 'library', rest: true, name: 'Library & sync', ic: 'folder', sub: 'Your data, backups, importing from other apps and keeping your PCs the same.', has: ['Your Koru account', 'Library and data', 'When a source goes down', 'Import from another app', 'Sync between PCs', 'Sync with your PC', 'Privacy'] },
     { id: 'pc', name: 'Windows', ic: 'pages', sub: 'Koru on your desktop: the taskbar, the desktop widget and the Now playing player.', has: ['Taskbar', 'Desktop', 'Now playing', 'Discord'] },
@@ -111,6 +111,8 @@
           } catch (e) { K.toast(e.message, 'error'); }
           finally { tag.remove(); perfBtn.disabled = false; }
         } }, icon('chart'), 'Check performance');
+        grid.append(panel('palette', 'App icon', '',
+          toggle('App icon follows your theme', K.data.settings.iconFollows !== false, v => { K.data.settings.iconFollows = v; K.save('settings'); K.androidIcon?.refresh(); K.toast(v ? 'The icon changes when you leave Koru' : 'Koru\'s own icon comes back when you leave Koru', 'ok'); }, 'The icon on your home screen takes the colours of the closest Koru look, and changes when you leave Koru. Some phones take it off the home screen when it changes: add it back from the app list, or turn this off.')));
         grid.append(panel('sparkle', 'Graphics', 'Koru checks this phone when it starts and turns on light mode on slower phones, so reading stays smooth.',
           c ? el('div.gpustat' + (c.weak ? '.bad' : ''), el('b', { text: c.weak ? 'Light mode suits this phone' : 'This phone runs every effect smoothly' }),
             el('span', { text: `${c.cores || '?'} cores · ${c.memMb ? (c.memMb / 1024).toFixed(1) + ' GB memory' : 'memory unknown'} · ${c.noGpu ? 'drawing without the graphics chip' : 'graphics chip in use'}` })) : null,

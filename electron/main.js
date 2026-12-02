@@ -102,9 +102,13 @@ function koruLinksIn(dir, depth = 2, out = []) {
   }
   return out;
 }
-let shortcutTimer = null;
+let shortcutTimer = null, shortcutImg = null, shortcutAt = 0;
+// An installer, an update or Windows itself can put a shortcut back to the plain icon: so they're looked at again
+// whenever you come back to Koru (at most every 2 minutes), not only when the theme changes.
+function recheckShortcuts() { if (shortcutImg && Date.now() - shortcutAt > 120e3) themeShortcuts(shortcutImg); }
 function themeShortcuts(img) {
   if (!themedShortcuts) return;
+  shortcutImg = img; shortcutAt = Date.now();
   clearTimeout(shortcutTimer);
   shortcutTimer = setTimeout(() => {
     try {
@@ -570,6 +574,7 @@ app.whenReady().then(() => {
   });
   makeTray();
   win.on('closed', () => widget.close());
+  win.on('focus', () => recheckShortcuts());
   widget.restore();
   setTimeout(() => taskbar.refresh(), 8000);
   win.loadURL('koru://app/index.html');

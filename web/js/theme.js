@@ -221,11 +221,12 @@
     clearTimeout(iconTimer);
     iconTimer = setTimeout(() => {
       const svg = iconSvg(t);
-      if (svg === lastIcon) return;
+      if (svg === lastIcon && K.info?.platform !== 'android') return;
       lastIcon = svg;
       const url = 'data:image/svg+xml;base64,' + btoa(svg);
       const link = document.querySelector('link[rel=icon]');
       if (link) link.href = url;
+      if (K.info?.platform === 'android') K.androidIcon?.refresh?.();   // the phone's app icon (android.js)
       if (K.info?.platform !== 'desktop' && K.info?.platform !== 'studio') return;
       const im = new Image();
       im.onload = () => {

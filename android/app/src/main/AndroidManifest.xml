@@ -14,16 +14,45 @@
         android:usesCleartextTraffic="false"
         android:supportsRtl="true">
         <activity
-            android:name=".MainActivity"
+            android:name=".KoruActivity"
             android:exported="true"
             android:launchMode="singleTask"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode|density"
-            android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
+            android:windowSoftInputMode="adjustResize" />
+        <!-- The launcher entries. ".MainActivity" (Koru's own icon) keeps the name the app always had, so icons already on a
+             home screen keep working; one entry per Koru look is switched on instead when the icon follows your theme (KoruIcons.java). -->
+        <activity-alias android:name=".MainActivity" android:targetActivity=".KoruActivity" android:exported="true" android:enabled="true"
+            android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Look_aurora" android:targetActivity=".KoruActivity" android:exported="true" android:enabled="false"
+            android:icon="@mipmap/ic_look_aurora" android:roundIcon="@mipmap/ic_look_aurora">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Look_sakura" android:targetActivity=".KoruActivity" android:exported="true" android:enabled="false"
+            android:icon="@mipmap/ic_look_sakura" android:roundIcon="@mipmap/ic_look_sakura">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Look_oceandepth" android:targetActivity=".KoruActivity" android:exported="true" android:enabled="false"
+            android:icon="@mipmap/ic_look_oceandepth" android:roundIcon="@mipmap/ic_look_oceandepth">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Look_ember" android:targetActivity=".KoruActivity" android:exported="true" android:enabled="false"
+            android:icon="@mipmap/ic_look_ember" android:roundIcon="@mipmap/ic_look_ember">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Look_monofrost" android:targetActivity=".KoruActivity" android:exported="true" android:enabled="false"
+            android:icon="@mipmap/ic_look_monofrost" android:roundIcon="@mipmap/ic_look_monofrost">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Look_daylightglass" android:targetActivity=".KoruActivity" android:exported="true" android:enabled="false"
+            android:icon="@mipmap/ic_look_daylightglass" android:roundIcon="@mipmap/ic_look_daylightglass">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
+        <activity-alias android:name=".Look_neonnight" android:targetActivity=".KoruActivity" android:exported="true" android:enabled="false"
+            android:icon="@mipmap/ic_look_neonnight" android:roundIcon="@mipmap/ic_look_neonnight">
+            <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+        </activity-alias>
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="app.koru.reader.files"
