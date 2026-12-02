@@ -29,7 +29,24 @@ ST.api = async function (path, { method = 'GET', body } = {}) {
 ST.get = p => ST.api('/studio' + p);
 ST.post = (p, body = {}) => ST.api('/studio' + p, { method: 'POST', body });
 // upload one picture, with progress; a dropped connection is tried again, a refusal isn't
+// Covers and pages are made lighter before they go up, so readers don't wait for a 2 MB cover: a cover is at most 1000 px
+// wide, a page 1600 px, saved as a high-quality WebP. Moving pictures, very tall strips and ones already small stay as they are.
+ST.lighter = async function (file, role) {
+  try {
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size < 350e3) return file;
+    const head = new Uint8Array(await file.slice(0, 4096).arrayBuffer()); let t = ''; for (const x of head) t += String.fromCharCode(x);
+    if (t.includes('acTL') || t.includes('ANIM')) return file;   // moving
+    const bmp = await createImageBitmap(file), max = role === 'cover' ? 1000 : 1600, k = Math.min(1, max / bmp.width), w = Math.round(bmp.width * k), h = Math.round(bmp.height * k);
+    if (h > 16000 || w * h > 40e6) { bmp.close(); return file; }
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(bmp, 0, 0, w, h); bmp.close();
+    const out = await new Promise(r => c.toBlob(r, 'image/webp', .9));
+    if (!out || out.size >= file.size * .9) return file;
+    return new File([out], file.name.replace(/\.[a-z0-9]+$/i, '') + '.webp', { type: 'image/webp' });
+  } catch { return file; }
+};
 ST.upload = async function (path, file, onProgress = () => {}) {
+  const role = (path.match(/[?&]role=(cover|page)(?![a-z])/) || [])[1];
+  if (role && file instanceof File) file = await ST.lighter(file, role);   // a picture you picked; Forge sends its own, already sized
   for (let i = 0; ; i++) {
     try {
       return await new Promise((res, rej) => {
@@ -47,10 +64,25 @@ ST.upload = async function (path, file, onProgress = () => {}) {
 };
 // private pictures need the sign-in, so they're fetched and shown from memory
 const pics = new Map();
+// Pictures from the server. Every picture keeps its id for life (a new upload gets a new id), so they're
+// also kept on this computer: a big banner or GIF loads once, then shows at once. Nothing is shown until it's there,
+// so the words in alt never flash up like a broken picture.
+const PIC_CACHE = 'koru-studio-pics-1';
+const keptPic = async (from, id) => { if (!self.caches) return null; try { const r = await (await caches.open(PIC_CACHE)).match('/' + id); return r ? r.blob() : null; } catch { return null; } };
+const keepPic = async (from, id, b) => {
+  if (!self.caches || b.size > 15e6) return;
+  try { const c = await caches.open(PIC_CACHE); await c.put('/' + id, new Response(b, { headers: { 'Content-Type': b.type || 'application/octet-stream' } }));
+    const all = await c.keys(); for (const k of all.slice(0, Math.max(0, all.length - 400))) await c.delete(k); } catch {}   // the newest 400 stay
+};
+ST.forgetPics = () => { pics.clear(); try { self.caches?.delete(PIC_CACHE); } catch {} };   // on sign out
 ST.img = function (id, alt = '', from = 'files') {
-  const box = ST.el('img', { alt });
-  const got = pics.has(id) ? Promise.resolve(pics.get(id)) : fetch(ST.server + '/v1/studio/' + from + '/' + id, { headers: { Authorization: 'Bearer ' + ST.token() } }).then(r => r.ok ? r.blob() : Promise.reject(new Error('no'))).then(b => { const u = URL.createObjectURL(b); pics.set(id, u); return u; });
-  got.then(u => { box.src = u; }, () => { box.replaceWith('Couldn\'t load'); });
+  const box = ST.el('img', { decoding: 'async' });
+  const got = pics.has(id) ? Promise.resolve(pics.get(id)) : (async () => {
+    let b = await keptPic(from, id);
+    if (!b) { const r = await fetch(ST.server + '/v1/studio/' + from + '/' + id, { headers: { Authorization: 'Bearer ' + ST.token() } }); if (!r.ok) throw new Error('no'); b = await r.blob(); keepPic(from, id, b); }
+    const u = URL.createObjectURL(b); pics.set(id, u); return u;
+  })();
+  got.then(u => { box.alt = alt; box.src = u; }, () => { box.replaceWith('Couldn\'t load'); });
   return box;
 };
 ST.toast = (t, kind) => K.toast(t, kind);

@@ -133,7 +133,7 @@
   };
   ST.dashTable = table;
   ST.pages.dashboard = async () => [
-    ST.ui.head('Dashboard', 'How your published works are doing.', el('button.btn' + (state.demo ? '.on' : ''), { type: 'button', 'aria-pressed': String(state.demo), onclick: () => { state.demo = !state.demo; state.work = ''; ST.render(); } }, icon(state.demo ? 'eyeoff' : 'eye'), state.demo ? 'Back to my real figures' : 'Show example figures')),
+    ST.ui.head('Dashboard', 'How your published works are doing.', null),
     await ST.dashView({ path: '/dashboard', state, mine: true, empty: 'None of your works are published yet, so there\'s nothing to count. Counting starts by itself when a work is published.', workLink: id => '#/works/' + id })];
   ST.chart = chart;
   ST.dash = { perDay, weekly, change, totals, nice, example, state, num };

@@ -3,7 +3,7 @@
 (function () {
   const { el, icon } = K, s = () => K.data.settings, call = async (p, post) => { const r = await fetch('/k/app-update' + p, post ? { method: 'POST' } : {}), j = await r.json().catch(() => ({})); if (!r.ok) throw new Error(j.error || 'Update error'); return j; };
   const on = () => s().studioAutoUpdate !== false, live = () => ST.server === ST.LIVE; let asked = '', busy = false;
-  const HELP = 'clippilot.support@gmail.com';   // the address on the website
+  const HELP = 'koru.support@gmail.com';   // the address on the website
   // everything that's on its way to disk first, then the installer
   async function install() {
     if (ST.dirty) { try { await FORGE?.flush?.(); } catch {} }

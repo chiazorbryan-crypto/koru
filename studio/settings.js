@@ -14,8 +14,8 @@
   const s = () => K.data.settings, keep = (k, v) => { s()[k] = v; K.save('settings'); };
 
   ST.pages.settings = async () => {
-    const prefs = await ST.api('/me/notification-prefs').catch(() => null);
-    let account = [];
+    // Opens at once with what's on this computer; the account and notification parts come from the server together and fill in
+    let prefs = null, account = [panel('users', 'Your Koru account', '', el('p.muted', { text: 'Loading your account…' }))];
     const reload = async () => { account = await ST.accountPanels(() => reload()); draw(); };
     const body = el('div');
     const draw = () => { const v = body.closest('.view'), y = v?.scrollTop; body.replaceChildren(build()); if (y) v.scrollTop = y; };
@@ -33,13 +33,15 @@
         !creator ? null : toggle('Hide locked sections', !!s().studioHideSoon, v => { keep('studioHideSoon', v); ST.paintNav(); })),
       !creator ? null : panel('pencil', 'Forge', '', toggle('Save my projects to the cloud', s().forgeCloud !== false, v => { keep('forgeCloud', v); if (v) FORGE.cloud.refresh().catch(() => {}); }, 'Private, only you can open them. They count towards your room on Koru\'s server.')),
       !creator ? null : panel('upload', 'Uploads', '', toggle('Sort pages by file name', s().studioSort !== false, v => keep('studioSort', v), 'Off: in the order you picked them')),
-      panel('chat', 'Notifications', '', prefs ? [['studio', 'Submissions, publishing and contract drafts'], ['report', 'Reports']].map(([k, t]) => toggle(t, prefs.prefs?.[k] !== false, async v => { const q = { ...(prefs.prefs || {}), [k]: v }; try { const r = await ST.api('/me/notification-prefs', { method: 'PUT', body: q }); prefs.prefs = r.prefs || q; } catch (e) { K.toast('Not saved: ' + e.message, 'error'); draw(); } })) : el('p.muted', { text: 'Couldn\'t load these just now.' })),
+      panel('chat', 'Notifications', '', prefs ? [['studio', 'Submissions, publishing and contract drafts'], ['report', 'Reports']].map(([k, t]) => toggle(t, prefs.prefs?.[k] !== false, async v => { const q = { ...(prefs.prefs || {}), [k]: v }; try { const r = await ST.api('/me/notification-prefs', { method: 'PUT', body: q }); prefs.prefs = r.prefs || q; } catch (e) { K.toast('Not saved: ' + e.message, 'error'); draw(); } })) : el('p.muted', { text: prefs === false ? 'Couldn\'t load these just now.' : 'Loading…' })),
       creator ? ST.discordPanel() : null,
       panel('chart', 'Graphics', 'Light mode keeps your colours and skips the heaviest effects.', select('Light mode', [['auto', 'Auto'], ['on', 'On'], ['off', 'Off']], K.liteSetting(), v => K.setLite(v))),
       ST.aboutPanel());
       return organize(p.filter(Boolean), SECTIONS.filter(x => !x.team || ST.me.workspaces?.team), 'koru-studio-section');
     }
-    await reload();
+    draw();
+    ST.api('/me/notification-prefs').then(r => { prefs = r; draw(); }, () => { prefs = false; draw(); });
+    reload();
     return [ST.ui.head('Settings', 'Make Studio yours. Every change shows up right away.'), body];
   };
 })();

@@ -109,7 +109,7 @@
             el('details', el('summary.muted.fine', { text: 'How it works' }), el('ul.plain', ['Tips, sponsorships, Originals, Market sales, events and licences each have their own terms. The 60/40 split doesn\'t apply to them.', 'Pending money can still be refunded, so it isn\'t withdrawable.', 'A payout counts as paid only when the payment provider confirms it.', 'Nothing here is a promise of income.'].map(x => el('li', { text: x })))))));
     };
     draw();
-    return [ST.ui.head('Earnings', 'Overview of what your works earn. All amounts in US dollars.', el('button.btn' + (demo ? '.on' : ''), { type: 'button', 'aria-pressed': String(demo), onclick: () => { demo = !demo; allSales = false; ST.render(); } }, icon(demo ? 'eyeoff' : 'eye'), demo ? 'Back to my real figures' : 'Show example figures'), demo ? el('button.btn', { type: 'button', onclick: statement }, icon('download'), 'Example statement') : null, el('span.port-ic', { 'aria-hidden': 'true' }, icon('chart'))), body];
+    return [ST.ui.head('Earnings', 'Overview of what your works earn. All amounts in US dollars.', demo ? el('button.btn', { type: 'button', onclick: statement }, icon('download'), 'Example statement') : null, el('span.port-ic', { 'aria-hidden': 'true' }, icon('chart'))), body];
   };
   ST.earnings = { page, split, summary, example, usd, portfolio, shares, since };
 })();

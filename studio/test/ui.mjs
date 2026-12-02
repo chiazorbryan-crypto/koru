@@ -249,8 +249,8 @@ try {
   // ---- dashboard ----
   await ev('ST.dirty=false'); await go('#/dashboard');
   ok('no published works: says so, and shows zeros, not made-up numbers', /None of your works are published yet/.test(await text()) && await ev("[...document.querySelectorAll('.view:not(.leave) .stat .num')].map(x=>x.textContent).join()") === '0,0,None yet,0,0,0', await ev("[...document.querySelectorAll('.view:not(.leave) .stat .num')].map(x=>x.textContent).join()")); await shot('19-dashboard');
-  await click('Show example figures'); await until("document.body.innerText.includes('EXAMPLE. Made-up figures')"); await sleep(500);
-  ok('example figures are marked', /EXAMPLE\. Made-up figures/.test(await text()) && await ev("document.querySelectorAll('.view:not(.leave) .ch-line').length") === 1); await shot('20-dashboard-example');
+  ok('no example-figures button', !/Show example figures/.test(await text()));
+  await shot('20-dashboard');
   { const r = JSON.parse(await ev("JSON.stringify(document.querySelector('.view:not(.leave) .ch').getBoundingClientRect())")); await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: r.x + r.width / 2, y: r.y + 80 }); await sleep(200); ok('pointing at the chart shows that day', await ev("!document.querySelector('.view:not(.leave) .ch-tip').hidden&&/views/.test(document.querySelector('.view:not(.leave) .ch-tip').innerText)")); await shot('21-dashboard-tip'); }
   const ds = await ev(`(()=>{const D=ST.dash,d={days:7,from:'2026-11-24',daily:[{day:'2026-11-24',series_id:'a',views:3,readers:2,done:1},{day:'2026-11-30',series_id:'b',views:5,readers:5,done:0}],prev:[{series_id:'a',views:6,readers:1,done:1}],ever:[{series_id:'a',views:90},{series_id:'b',views:5}]};
     const p=D.perDay(d,'views',''),t=D.totals(d,''),ta=D.totals(d,'a'),e=D.example(28,[]);
@@ -258,7 +258,6 @@ try {
   ok('the dashboard sums are right', ds === '', ds);
   for (const [w2, h2] of [[900, 700], [1280, 800], [1920, 1080]]) { await size(w2, h2, true); await sleep(400); ok(`the dashboard fits at ${w2}px`, await ev("(v=>v.scrollWidth<=v.clientWidth+1)(document.querySelector('.view:not(.leave)'))&&(c=>c.querySelector('svg').clientWidth<=c.clientWidth+1)(document.querySelector('.view:not(.leave) .ch'))")); } await size(1440, 900, true);
   await ev("document.querySelector('.view:not(.leave) .ch').closest('.panel').querySelector('.seg').children[2].click()"); await sleep(200); ok('the chart switches what it shows', /^Readers per day/.test(await ev("document.querySelector('.view:not(.leave) .dash-head h2').innerText")));
-  await click('Back to my real figures'); ok('and back to real figures', await until("!/EXAMPLE/.test(document.body.innerText)"));
   // ---- Discord ----
   const dz = await ev(`(()=>{const f=ST.discordShow;return [f('#/works/abc/chapters','Secret Title',{}).details==='Making a comic',!JSON.stringify(f('#/works/abc','Secret Title',{})).includes('Secret'),f('#/works/abc/chapters','Moon Fox',{titles:true}).details==='Moon Fox',f('#/works/abc/chapters','x',{}).state==='Working on chapters',f('#/staff/works/abc','Their Title',{titles:true}).details==='Using Koru Studio',!JSON.stringify(f('#/staff/works/abc','Their Title',{titles:true})).includes('Their'),f('#/works/new','New work',{titles:true}).details==='Making a comic',f('#/overview','',{button:false}).button===false].map((x,i)=>x?'':i).filter(x=>x!=='').join()})()`);
   ok('Discord: titles of your works stay hidden unless you show them', dz === '', dz);

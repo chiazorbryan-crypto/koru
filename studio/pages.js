@@ -141,8 +141,8 @@
 
   P.profile = async () => {
     if (ST.me.profile?.chat) await ST.chat.sync();
-    const p = ST.me.profile || {}, isNew = !ST.me.profile, from = p.chat ? 'From your chat profile.' : '';
-    const pen = val(p.pen_name || (ST.me.workspaces?.team ? '' : ST.me.user.name), { maxLength: 60, readOnly: !!from }), bio = area(p.bio, { maxLength: 1500, readOnly: !!from }), links = area((p.links || []).join('\n'), { placeholder: 'https://…' }), lang = val(p.languages, { maxLength: 100 });
+    const p = ST.me.profile || {}, isNew = !ST.me.profile, from = p.chat ? 'Locked: it comes from your chat profile. Change it in Koru Reader (Chat, your profile), or press Stop following above to write it here.' : '';
+    const pen = val(p.pen_name || (ST.me.workspaces?.team ? '' : ST.me.user.name), { maxLength: 60, readOnly: !!from }), bio = area(p.bio, { maxLength: 1500, readOnly: !!from, ...(from ? { placeholder: 'Comes from your chat profile', title: 'Comes from your chat profile' } : {}) }), links = area((p.links || []).join('\n'), { placeholder: 'https://…' }), lang = val(p.languages, { maxLength: 100 });
     const fm = ST.formatPicker(p.formats || [], true), adult = el('input', { type: 'checkbox' });
     return [head('Creator profile', isNew ? 'This is the same Koru account as the Reader. Studio can\'t see your library, history or chats.' : `Creator since ${when(p.created)}.`),
       isNew || !p.shown ? null : el('div.panel.glass.s8', await ST.shownPanel(p)),

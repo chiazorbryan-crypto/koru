@@ -6,7 +6,7 @@
   const face = u => { const b = el('span.acc-face', (u.name || u.login || '?')[0].toUpperCase()); if (u.avatar) { const i = el('img', { src: u.avatar, alt: '', referrerPolicy: 'no-referrer' }); i.onload = () => b.replaceChildren(i); } return b; };
   ST.face = face;
   const KINDS = [['look', 'palette', 'Themes and looks', 'Between Studio and Reader, both ways.'], ['library', 'book', 'Library and history', 'Saved by Koru Reader. Studio can\'t open it.'], ['streaks', 'chart', 'Streaks and stats', 'Saved by Koru Reader.'], ['sources', 'folder', 'Your sources', 'Saved by Koru Reader.']];
-  const signOut = async () => { await ST.api('/auth/signout', { method: 'POST' }).catch(() => {}); ST.me = null; ST.enter(null); ST.render(); };
+  const signOut = async () => { await ST.api('/auth/signout', { method: 'POST' }).catch(() => {}); ST.forgetPics?.(); ST.me = null; ST.enter(null); ST.render(); };
   const kind = a => /^google\./.test(a.user.login) ? 'Google account' : a.github === false ? 'Team ID account' : 'GitHub account';
   const ago = t => t ? K.ago(t) : 'not yet';
 
@@ -41,8 +41,9 @@
   }
 
   ST.accountPanels = async function (redraw) {
+    const sess = ST.api('/me/sessions').catch(() => ({}));   // asked for at the same time as the account
     let a; try { a = await ST.get('/account'); } catch (e) { return [K.setUI.panel('users', 'Your Koru account', '', el('p.err', { text: 'The rest of your account didn\'t load: ' + e.message }), el('p', { text: `You're signed in as @${ST.me.user.login}.` }), el('div.row', ST.act('Try again', redraw), ST.act('Sign out', signOut)))]; }
-    const { sessions = [] } = await ST.api('/me/sessions').catch(() => ({}));
+    const { sessions = [] } = await sess;
     const reader = a.devices.filter(d => !d.studio);
     const row = ([k, ic, name, sub]) => {
       const from = a.devices.filter(d => d.has[k]), last = Math.max(0, ...from.map(d => d.at));
