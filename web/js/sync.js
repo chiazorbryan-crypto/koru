@@ -136,7 +136,10 @@
     }
     const snap = {}; for (const t of TYPES) snap[t] = Object.keys(K.data[t] || {});
     ls.set(SNAP, snap); ls.set(GONE, removed); ls.set(LAST, Date.now());
-    lastRun = Date.now();
+    lastRun = Date.now(); K.sync.ranOnce = true;
+    // what the other devices read counts here right away: the streak, badges and your profile follow without a restart
+    if (statsIn) document.dispatchEvent(new CustomEvent('koru-streak'));
+    document.dispatchEvent(new CustomEvent('koru-synced'));
     if (prefsIn) changed.add('look or sources');
     return { changed: [...changed], others: (j.files || []).length };
   }
@@ -191,6 +194,7 @@
       setTimeout(() => now(), 6000);
       setInterval(() => now(), (info?.mode === 'folder' ? 3 : 4) * 60e3);
       window.addEventListener('focus', () => { if (Date.now() - lastRun > 60e3) now(); });
+      document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastRun > 60e3) now(); });   // the phone app coming back
     }
   };
 })();

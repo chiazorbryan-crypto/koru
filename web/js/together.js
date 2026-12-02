@@ -505,6 +505,7 @@
   let statsSent = '';
   function pushStats(force) {
     if (!signedIn() || !K.data?.stats) return;
+    if (K.sync?.account?.on() && !K.sync.ranOnce) return;   // a device that hasn't heard from the others yet would send an old streak
     try {
       const st = (K.statsAll?.() || K.data.stats) || {}, days = st.days || {};
       let ch = 0, ms = 0; for (const d of Object.values(days)) { ch += d.ch || 0; ms += d.ms || 0; }
@@ -522,6 +523,7 @@
     } catch {}
   }
   setInterval(() => pushStats(), 10 * 60e3);
+  document.addEventListener('koru-synced', () => pushStats());
 
   // ---------- small UI pieces ----------
   const timeOf = at => new Date(at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
