@@ -34,9 +34,9 @@
   // ---------- the numbers for a period ----------
   function periodRange(kind) {
     const now = new Date(); now.setHours(0, 0, 0, 0);
-    if (kind === 'year') {
-      const start = new Date(now.getFullYear(), 0, 1), end = new Date(now.getFullYear(), 11, 31);
-      return { start, end, name: String(now.getFullYear()), label: String(now.getFullYear()), file: String(now.getFullYear()) };
+    if (kind === 'year' || /^y:\d{4}$/.test(kind)) {   // this year, or a given one (the story in January looks back at the year before)
+      const y = kind === 'year' ? now.getFullYear() : Number(kind.slice(2)), start = new Date(y, 0, 1), end = new Date(y, 11, 31);
+      return { start, end, name: String(y), label: String(y), file: String(y) };
     }
     const back = kind === 'last' ? 1 : 0;
     const start = new Date(now.getFullYear(), now.getMonth() - back, 1), end = new Date(start.getFullYear(), start.getMonth() + 1, 0);
@@ -101,10 +101,11 @@
     if (!['month', 'last', 'year'].includes(kind)) kind = 'month';
     let data = null;
     const save = el('button.btn', { title: 'Save this as a picture', onclick: () => saveImage(data, save) }, icon('download'), 'Save as image');
+    const story = el('button.btn.primary', { title: 'Watch it as a story, slide by slide', onclick: () => K.story?.play(kind) }, icon('play'), 'Watch the story');
     root.append(el('div.head.wr-head',
       el('a.btn.icon', { href: '#/stats', title: 'Back to Stats', 'aria-label': 'Back to Stats' }, icon('back')),
       el('div', el('h1', { text: 'Koru Wrapped' }), el('div.sub', { text: 'Your reading, all wrapped up' })),
-      el('div.sp'), save));
+      el('div.sp'), story, save));
     const pick = (K.segmented || fallbackSeg)([['month', 'This month'], ['last', 'Last month'], ['year', 'This year']], kind, v => {
       kind = v; sessionStorage.setItem('koru-wrapp', v); draw();
     });
@@ -113,7 +114,7 @@
 
     function draw() {
       data = crunch(kind);
-      save.disabled = data.empty;
+      save.disabled = data.empty; story.disabled = data.empty;
       if (data.empty) {
         body.replaceChildren(el('div.empty.wr-empty', K.fox(),
           el('h3', { text: kind === 'year' ? 'Nothing read this year yet' : `Nothing read in ${data.r.name} yet` }),

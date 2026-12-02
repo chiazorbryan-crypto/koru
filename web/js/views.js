@@ -363,6 +363,7 @@
     const body = el('div');
     root.append(pick, body);
     K.lively2?.dailyPick?.(pick);
+    K.story?.prompt?.(pick);   // Koru Wrapped, from 8 December
 
     function draw() {
       body.replaceChildren();
