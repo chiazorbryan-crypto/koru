@@ -6,13 +6,14 @@
 
   // the Team Workspace's sections for the roles this person has. The server checks every one of them again
   ST.teamTabs = () => {
-    const s = ST.me?.staff || {}, team = s.reviewer || s.rights || s.legal || s.publisher || s.lead;
-    return [team && ['home', 'Overview', 'library'], s.reviewer && ['review', 'Submissions', 'send'], team && ['creators', 'Creators', 'smile'], s.lead && ['people', 'People', 'chart'], s.publisher && ['publish', 'Publishing', 'book'], (s.reviewer || s.publisher || s.lead) && ['reports', 'Reports', 'chat'], s.rights && ['rights', 'Rights', 'lock'], s.legal && ['contracts', 'Contract drafts', 'folder', 'Contracts'], team && ['members', 'Team members', 'users', 'Members'], team && ['notices', 'Notifications', 'sparkle']].filter(Boolean);
+    const s = ST.me?.staff || {}, team = s.reviewer || s.rights || s.legal || s.publisher || s.lead, any = team || s.recruiter || s.member;
+    return [any && ['home', team ? 'Overview' : 'Start', 'library'], s.reviewer && ['review', 'Submissions', 'send'], team && ['creators', 'Creators', 'smile'], s.publisher && ['publish', 'Publishing', 'book'], (s.reviewer || s.publisher || s.lead) && ['reports', 'Reports', 'chat'], s.rights && ['rights', 'Rights', 'lock'], s.legal && ['contracts', 'Contract drafts', 'folder', 'Contracts'], team && ['members', 'Team members', 'users', 'Members'], s.lead && ['people', 'People', 'chart'], ST.canRecruit() && ['recruit', 'Recruitment', 'plus', 'Recruit'], any && ['notices', 'Notifications', 'sparkle']].filter(Boolean);
   };
+  const start = async () => (await ST.teamStart()) || el('div.panel.glass.empty', el('p.muted', { text: 'You\'re on the Koru team. What you may do shows up here.' }));
   ST.pages.staff = async (tab = 'home', status) => {
     const t = ST.teamTabs().find(x => x[0] === tab);
     if (!t) return [head('Not allowed', ST.teamTabs().length ? 'Your roles on the Koru team don\'t include this.' : 'This part is for Koru\'s team.')];
-    const body = await { home: ST.teamHome, people: ST.teamPeople, creators: ST.teamCreators, members: ST.teamMembers, review: x => review(x || 'submitted'), publish, rights, contracts, reports: ST.teamReports, notices }[tab](status);
+    const body = await { home: t[1] === 'Start' ? start : ST.teamHome, recruit: ST.teamRecruit, people: ST.teamPeople, creators: ST.teamCreators, members: ST.teamMembers, review: x => review(x || 'submitted'), publish, rights, contracts, reports: ST.teamReports, notices }[tab](status);
     return [head(tab === 'home' ? 'Koru team' : t[1], 'Every decision here is kept in the audit log.'), body];
   };
   // ---- someone on the team who hasn't switched their Creator Workspace on ----
@@ -33,6 +34,8 @@
   ST.notice = x => {
     if (x.kind !== 'studio') return {}; let d = x.data || {}; if (typeof d === 'string') { try { d = JSON.parse(d); } catch { d = {}; } }
     if (d.team) return { ws: 'team', text: `${d.team} joined the Koru team` };
+    if (d.welcome) return { ws: 'team', text: `Welcome to the Koru team: ${d.welcome}` };
+    if (d.membership) return { ws: 'team', text: { roles: 'Your permissions on the team changed', extended: 'Your trial is a little longer', confirmed: 'You\'re a full team member now', suspended: 'Your team access is paused', restored: 'Your team access is back', removed: 'You\'re no longer on the Koru team' }[d.membership] || 'Your membership changed' };
     if (d.teamIdChanged) return { ws: 'team', text: 'A lead gave you a new Team ID' };
     return { ws: 'creator', text: d.contract ? 'A contract draft was shared with you' : d.profile ? { shown: 'Your creator page is shown to readers', hidden: 'The team hid your creator page', refused: 'Your creator page wasn\'t shown' }[d.profile] + (d.note ? ': ' + d.note : '') : d.series ? 'A work is now: ' + (ST.PUB[d.status]?.[0] || d.status) : 'A submission is now: ' + (ST.STATUS[d.status]?.[0] || d.status) };
   };

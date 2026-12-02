@@ -17,9 +17,10 @@ import { profileShown, setShown, unused, dropPics } from './profile.js';
 import { noRoom, used, creatorMax } from './limits.js';
 import { staffReports } from './reports.js';
 import { forge } from './forge.js';
+import { ids, koruId, teamOf, onGitHub, hashOf } from './ids.js';
+import { recruitStaff } from './recruit.js';
 import { activeStaff } from './active.js';
 import { workspaces, setWorkspace, teamView, SHARED } from './workspace.js';
-import { ids, koruId, teamOf, onGitHub } from './ids.js';
 
 export const RIGHTS = ['ownership', 'publishing', 'distribution', 'hosting', 'display', 'offline', 'translation', 'commercial', 'adaptation', 'merchandise', 'promotion'];
 // what has to be documented before a work can be accepted (accepting still isn't publishing)
@@ -55,8 +56,9 @@ export const FORMATS = { manga: 'p', pages: 'p', dynamic: 'p', splash: 'p', stri
 export async function studio({ env, req, path, M, me, url, ctx, h }) {
   const { one, all, run, audit, notify, body, isAdmin } = h;
   const has = role => isAdmin(env, me) || (me.roles || '').split(' ').includes(role);
-  const staff = { reviewer: has('reviewer'), rights: has('rights'), legal: has('legal'), publisher: has('publisher'), lead: has('lead'), admin: isAdmin(env, me) };
+  const staff = { reviewer: has('reviewer'), rights: has('rights'), legal: has('legal'), publisher: has('publisher'), recruiter: has('recruiter'), member: has('member'), lead: has('lead'), admin: isAdmin(env, me) };
   const anyStaff = staff.reviewer || staff.rights || staff.legal || staff.publisher || staff.lead;
+  const onTeam = anyStaff || staff.recruiter || staff.member;   // has the Team Workspace; recruiters and plain members see none of the creators' works there
   const need = role => { if (!staff[role]) fail(403, 'Not allowed'); };
   // on your own work: only a lead may (the owner's choice, 1 December 2026), and it's in the audit log as that
   const onOwn = (owner, what, target) => { if (owner !== me.id) return; if (!staff.lead) fail(403, `You can't ${what} your own work. Ask someone else on the team.`.replace('check rights', 'check rights on')); ctx.waitUntil(audit(env, me.id, 'studio.own.' + what.split(' ')[0], target)); };
@@ -93,10 +95,10 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
   // ---- who am I in Studio ----
   if (p === '/me' && M === 'GET') {
     const c = await profileOf(me.id);
-    const k = card(me); return json({ user: { ...person(me), named: !!me.nick }, card: { id: k.id, login: k.login, name: k.name, bio: k.bio, avatar: k.avatar, banner: k.banner }, profile: c ? showProfile(c) : null, staff, workspaces: await workspaces(env, me, anyStaff), room: { used: await used(env, me.id), max: creatorMax(env) }, required: NEEDED, rights: RIGHTS, contractFields: staff.legal ? CONTRACT_FIELDS : undefined });
+    const k = card(me); return json({ user: { ...person(me), named: !!me.nick }, card: { id: k.id, login: k.login, name: k.name, bio: k.bio, avatar: k.avatar, banner: k.banner }, profile: c ? showProfile(c) : null, staff, workspaces: await workspaces(env, me, onTeam), room: { used: await used(env, me.id), max: creatorMax(env) }, required: NEEDED, rights: RIGHTS, contractFields: staff.legal ? CONTRACT_FIELDS : undefined });
   }
   if (p.startsWith('/forge/')) { const r = await forge({ env, req, p, M, me, url, ctx, h, creator }); if (r) return r; }
-  if (p === '/workspace' && M === 'POST') return setWorkspace({ env, req, me, ctx, h, onTeam: anyStaff });
+  if (p === '/workspace' && M === 'POST') return setWorkspace({ env, req, me, ctx, h, onTeam });
   // the profile picture and the banner (GIFs and other moving pictures too). Readers see them once the team has checked them
   if ((m = p.match(/^\/profile\/(avatar|banner)(\/remove)?$/)) && M === 'POST') {
     const what = m[1], c = await creator(); let id = null;
@@ -400,6 +402,7 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
   }
 
   // ---- staff ----
+  if (p === '/team/mine' || /^\/staff\/recruit(\/|$)/.test(p)) { const r = await recruitStaff({ env, req, p, M, me, url, ctx, h, staff, hashOf }); return r || err(404, 'Not found'); }
   if (p === '/team/join' || p === '/team/change' || p.startsWith('/staff/team/ids')) { const r = await ids({ env, req, p, M, me, ctx, h, staff }); if (r) return r; }
   if (M === 'POST' && (/^\/staff\/(works|creators)\/[^/]+\/delete$/.test(p) || p === '/staff/test/clear')) { const r = await cleanup({ env, p, M, me, ctx, h, staff }); if (r) return r; }
   if (p === '/staff/active' && M === 'GET') return activeStaff({ env, me, h, staff });   // how many people use Koru: leads only
