@@ -119,7 +119,7 @@
           T().setCfg({ token: p.token, user: p.user, crew: null, named: false, by, suggest: p.suggest || null });
           K.data.settings.acctSync = true; K.save('settings');   // this card says that signing in here saves to your account
           await T().refresh().catch(() => {});
-          K.toast('Signed in', 'ok'); paint();
+          K.toast('Signed in', 'ok'); paint(); if (K.data.settings.acctOwn === true) { K.sync?.start(); K.sync?.now(true).catch(() => {}); }
         }, paint));
     }
     // the name people see in Chat, picked once (changeable any time in your profile)
@@ -153,9 +153,10 @@
         catch (e) { state.textContent = 'Couldn\'t save: ' + e.message; }
         saveNow.disabled = false;
       } }, icon('refresh'), 'Save now');
-      const out = el('button.btn.small', { type: 'button', onclick: () => {
+      const out = el('button.btn.small', { type: 'button', onclick: async () => {
         if (!out.classList.contains('sure')) { out.classList.add('sure'); out.lastChild.textContent = 'Click again to sign out'; setTimeout(() => { if (out.isConnected) { out.classList.remove('sure'); out.lastChild.textContent = 'Sign out'; } }, 4000); return; }
-        T().signOut(); K.toast('Signed out. Your library stays on this device.', 'ok'); paint();
+        const owned = K.data.settings.acctOwn === true; if (owned) { out.disabled = true; out.lastChild.textContent = 'Saving…'; try { await K.sync.leave(); } catch { out.disabled = false; out.lastChild.textContent = 'Sign out'; return; } }
+        T().signOut(); K.toast(owned ? 'Signed out. Your library is saved in your account and cleared from this device.' : 'Signed out. Your library stays on this device.', 'ok'); paint();
       } }, icon('logout'), el('span', { text: 'Sign out' }));
       body.replaceChildren(
         el('div.acct-me', me.avatar ? el('img.acct-ava', { src: me.avatar, alt: '' }) : el('span.acct-ava'), el('div', el('b', { text: me.name || me.login || '' }), el('small.muted', { text: /^google\./.test(me.login || '') ? 'Signed in with Google' : '@' + (me.login || '') + (me.id >= 9e11 ? ' · Team ID' : ' · GitHub') }))),
@@ -164,6 +165,8 @@
         state,
         el('label.acct-tgl', el('input', { type: 'checkbox', checked: on, onchange: e => { K.data.settings.acctSync = e.target.checked; K.save('settings'); if (e.target.checked) { K.sync?.start(); K.sync?.now(true).catch(() => {}); } paint(); } }),
           el('span', { text: 'Save my library and history to my account' })),
+        el('label.acct-tgl', el('input', { type: 'checkbox', checked: K.data.settings.acctOwn === true, onchange: e => { K.sync?.own(e.target.checked); if (e.target.checked) { K.sync?.start(); K.sync?.now(true).catch(() => {}); } paint(); } }),
+          el('span', el('span', { text: 'My library belongs to my account' }), el('small.muted', { style: { display: 'block' }, text: 'Signing out saves it, then clears it from this device. Signing in brings back only that account\'s library, history, stats and streak, so nothing carries over to another account. What you read while signed out isn\'t kept.' }))),
         ...(K.syncPrefs?.toggles() || []),
         el('div.row', saveNow, out));
       clearInterval(body._t); body._t = setInterval(() => { if (!body.isConnected) clearInterval(body._t); else paintState(); }, 30e3);

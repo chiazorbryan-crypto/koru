@@ -212,7 +212,7 @@
     return seg;
   }
 
-  // ---------- Save as image: a 1080×1350 card drawn on a canvas ----------
+  // ---------- Save as image: the page itself, drawn on a canvas ----------
   const hexOk = c => typeof c === 'string' && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(c.trim());
   function themeColors() {
     let c = {};
@@ -251,81 +251,7 @@
     const label = btn.lastChild;
     btn.disabled = true; btn.classList.add('wr-busy'); if (label) label.textContent = 'Drawing…';
     try {
-      const W = 1080, H = 1350;
-      const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
-      const ctx = cv.getContext('2d');
-      const col = themeColors(), light = lum(col.bg) > 0.5;
-      const ink = light ? '#15162a' : '#ffffff', soft = light ? 'rgba(21,22,42,.66)' : 'rgba(255,255,255,.72)';
-      const panel = light ? 'rgba(255,255,255,.55)' : 'rgba(255,255,255,.08)';
-      let font = 'Segoe UI Variable Display, Segoe UI, system-ui, sans-serif';
-      try { const f = getComputedStyle(document.documentElement).getPropertyValue('--font').trim(); if (f && !/var\(/.test(f)) font = f; } catch {}
-      const F = (w, s) => `${w} ${s}px ${font}`;
-      const covers = await Promise.all(d.seriesList.slice(0, 3).map(s => loadCover(s.cover)));
-
-      // background: theme colour, two soft glows, then a gentle accent wash
-      ctx.fillStyle = col.bg; ctx.fillRect(0, 0, W, H);
-      if (col.bg2) { const g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, col.bg); g.addColorStop(1, col.bg2); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); }
-      const glow = (x, y, rad, c, a) => { const g = ctx.createRadialGradient(x, y, 0, x, y, rad); ctx.globalAlpha = a; g.addColorStop(0, c); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; };
-      glow(W * 0.1, H * 0.05, 820, col.a1, light ? 0.45 : 0.6);
-      glow(W * 0.95, H * 0.7, 760, col.a2, light ? 0.35 : 0.45);
-      const wash = ctx.createLinearGradient(0, 0, W, H); wash.addColorStop(0, col.a1); wash.addColorStop(1, col.a2);
-      ctx.globalAlpha = light ? 0.12 : 0.16; ctx.fillStyle = wash; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1;
-
-      const X = 84;
-      ctx.textBaseline = 'alphabetic';
-      // header pill
-      ctx.font = F(700, 28);
-      const tag = 'KORU WRAPPED · ' + d.r.label.toUpperCase(), tw = ctx.measureText(tag).width;
-      rr(ctx, X, 84, tw + 48, 58, 29); ctx.fillStyle = wash; ctx.fill();
-      ctx.fillStyle = '#ffffff'; ctx.fillText(tag, X + 24, 123);
-      // title
-      ctx.fillStyle = ink; ctx.font = F(800, 76);
-      ctx.fillText(fit(ctx, `Your ${d.r.name}`, W - X * 2), X, 250);
-      ctx.fillText('in Koru', X, 336);
-      // the big number
-      ctx.font = F(800, 150);
-      const big = fmt(d.total);
-      const bg = ctx.createLinearGradient(X, 0, X + ctx.measureText(big).width, 0); bg.addColorStop(0, col.a1); bg.addColorStop(1, col.a2);
-      ctx.fillStyle = light ? ink : bg; ctx.fillText(big, X - 4, 500);
-      ctx.fillStyle = soft; ctx.font = F(500, 34); ctx.fillText(`of reading, ${d.total / d.spanDays < 60000 ? "under a minute" : "about " + fmt(d.total / d.spanDays)} a day`, X, 556);
-      // three numbers
-      const nums = [[d.chapters, d.chapters === 1 ? 'chapter' : 'chapters'], [d.seriesList.length, 'series'], [d.daysRead, d.daysRead === 1 ? 'day read' : 'days read']];
-      const nw = (W - X * 2 - 40) / 3;
-      nums.forEach(([n, l], i) => {
-        const x = X + i * (nw + 20);
-        rr(ctx, x, 600, nw, 150, 28); ctx.fillStyle = panel; ctx.fill();
-        ctx.fillStyle = ink; ctx.font = F(800, 60); ctx.fillText(fit(ctx, String(n), nw - 56), x + 28, 680);
-        ctx.fillStyle = soft; ctx.font = F(500, 28); ctx.fillText(l, x + 28, 724);
-      });
-      // top 3 covers
-      const top = d.seriesList.slice(0, 3);
-      ctx.fillStyle = ink; ctx.font = F(700, 34); ctx.fillText(top.length > 1 ? `Top ${top.length} series` : 'Top series', X, 822);
-      const cw = 220, ch = 308, gap = (W - X * 2 - cw * 3) / 2;
-      top.forEach((s, i) => {
-        const x = X + i * (cw + gap), y = 852, bmp = covers[i];
-        ctx.save(); rr(ctx, x, y, cw, ch, 24); ctx.clip();
-        if (bmp) {
-          const sc = Math.max(cw / bmp.width, ch / bmp.height), w = bmp.width * sc, h = bmp.height * sc;
-          ctx.drawImage(bmp, x + (cw - w) / 2, y + (ch - h) / 2, w, h);
-        } else {
-          const g = ctx.createLinearGradient(x, y, x + cw, y + ch); g.addColorStop(0, col.a1); g.addColorStop(1, col.a2);
-          ctx.fillStyle = g; ctx.fillRect(x, y, cw, ch);
-          ctx.fillStyle = 'rgba(255,255,255,.9)'; ctx.font = F(800, 110); ctx.textAlign = 'center';
-          ctx.fillText((s.title || '?').trim().charAt(0).toUpperCase(), x + cw / 2, y + ch / 2 + 38); ctx.textAlign = 'left';
-        }
-        ctx.restore();
-        // rank chip
-        rr(ctx, x + 14, y + 14, 52, 52, 26); ctx.fillStyle = wash; ctx.fill();
-        ctx.fillStyle = '#ffffff'; ctx.font = F(800, 28); ctx.textAlign = 'center'; ctx.fillText(String(i + 1), x + 40, y + 50); ctx.textAlign = 'left';
-        ctx.fillStyle = ink; ctx.font = F(700, 27); ctx.fillText(fit(ctx, s.title, cw), x, y + ch + 40);
-        ctx.fillStyle = soft; ctx.font = F(500, 24); ctx.fillText(fmt(s.ms), x, y + ch + 74);
-      });
-      bmpClose(covers);
-      // footer
-      ctx.fillStyle = soft; ctx.font = F(600, 28); ctx.textAlign = 'center';
-      ctx.fillText('Koru · Made by B0nX', W / 2, H - 46); ctx.textAlign = 'left';
-
-      const blob = await new Promise((res, rej) => cv.toBlob(b => (b ? res(b) : rej(new Error('Couldn\'t make the picture.'))), 'image/png'));
+      const blob = await pageImage(d);
       const url = URL.createObjectURL(blob);
       const a = el('a', { href: url, download: `koru-wrapped-${d.r.file}.png` });
       document.body.append(a); a.click(); a.remove();
@@ -337,6 +263,115 @@
       btn.disabled = false; btn.classList.remove('wr-busy'); if (label) label.textContent = 'Save as image';
     }
   }
+  // the Wrapped page as you see it: the big coloured card, your top series, the four cards and the badges, in your theme's colours.
+  // Drawn, not photographed, so it works the same on a PC and a phone and never shows anything else on the screen.
+  async function pageImage(d) {
+    const S = 2, W = 1200, X = 40, IW = W - X * 2, GAP = 14;
+    const css = getComputedStyle(document.documentElement), v = (k, def) => { const x = css.getPropertyValue(k).trim(); return x && !/var\(/.test(x) ? x : def; };
+    const col = themeColors(), light = lum(col.bg) > 0.5;
+    const a1 = v('--accent', col.a1), a2 = v('--accent2', col.a2), solid = v('--accent-solid', a1), onAcc = v('--on-accent', '#fff');
+    const text = v('--text', light ? '#15162a' : '#f3f4ff'), muted = v('--muted', light ? 'rgba(21,22,42,.6)' : 'rgba(196,199,238,.7)');
+    const glass = v('--glass', light ? 'rgba(255,255,255,.55)' : 'rgba(255,255,255,.08)'), edge = v('--edge', 'rgba(255,255,255,.18)'), radius = Math.min(28, parseFloat(v('--radius', '18')) || 18);
+    let font = 'Segoe UI Variable Display, Segoe UI, system-ui, sans-serif', tfont = font;
+    try { const f = v('--font', ''); if (f) font = f; const t = v('--title-font', ''); if (t) tfont = t; } catch {}
+    const F = (w, s, t) => `${w} ${s}px ${t ? tfont : font}`;
+    const top = d.seriesList.slice(0, 5), covers = await Promise.all(top.map(s => loadCover(s.cover)));
+    const m = document.createElement('canvas').getContext('2d');
+    const wrap = (t, w, f) => { m.font = f; const out = []; let line = ''; for (const word of String(t).split(' ')) { const tryL = line ? line + ' ' + word : word; if (m.measureText(tryL).width > w && line) { out.push(line); line = word; } else line = tryL; } if (line) out.push(line); return out; };
+    const short = x => x.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+
+    // the four small cards: [title, big text, note, extra height]
+    const cw4 = (IW - GAP * 3) / 4, f = d.fav, fp = f && P(f.id), b = d.busiest, s = d.best;
+    const small = [
+      ['FAVOURITE SOURCE', f ? (fp?.name || f.id) : '', f ? `${fmt(f.ms)} there${d.total ? `, ${Math.round(f.ms / d.total * 100)}% of your reading` : ''} · ${plural(f.n, 'series', 'series')}` : 'Read a little more to find out.', 0, f ? (fp?.hue || solid) : null],
+      ['BUSIEST DAY', b ? new Date(b.day + 'T00:00').toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' }) : '', b ? fmt(b.ms) + ' of reading' + (b.ch ? ' · ' + plural(b.ch, 'chapter') : '') : 'No full reading day yet.', 0],
+      ['BEST STREAK', s.n ? plural(s.n, 'day') + ' in a row' : 'No streak yet', s.n > 1 ? `${short(s.start)} – ${short(s.end)}, a minute or more each day` : s.n === 1 ? short(s.start) + '. Read two days running to start a streak.' : 'Read a minute or more on days in a row to build one.', 0],
+      ['READING CLOCK', d.hasHours ? hourMood(d.peak) : '', d.hasHours ? 'You read the most around ' + hourLabel(d.peak) : 'This fills in as you read.', d.hasHours ? 104 : 0]
+    ].map(c => ({ c, big: c[1] ? wrap(c[1], cw4 - 36 - (c[4] ? 22 : 0), F(700, 23, 1)) : [], note: wrap(c[2], cw4 - 36, F(400, 14)) }));
+    const smallH = Math.max(...small.map(x => 18 + 22 + x.big.length * 29 + (x.big.length ? 8 : 0) + x.note.length * 20 + x.c[3] + 18));
+    // badges, as chips that wrap to new lines
+    m.font = F(700, 15); const chips = []; let cx = 0, cy = 0;
+    for (const x of d.badges) { const w = 8 + 26 + 10 + Math.max(m.measureText(x.name).width, 50) + 14; if (cx && cx + w > IW - 36) { cx = 0; cy += 52; } chips.push({ x, at: [cx, cy], w }); cx += w + 8; }
+    const badgeH = 18 + 30 + (chips.length ? cy + 44 : 22) + 18;
+    const heroH = 286, topH = 18 + 30 + (top.length ? top.length * 82 : 24) + 14;
+    const H = X + heroH + GAP + topH + GAP + smallH + GAP + badgeH + 70;
+
+    const cv = document.createElement('canvas'); cv.width = W * S; cv.height = H * S;
+    const ctx = cv.getContext('2d'); ctx.scale(S, S); ctx.textBaseline = 'alphabetic';
+    const grad = (x, y, w, h) => { const g = ctx.createLinearGradient(x, y, x + w, y + h); g.addColorStop(0, a1); g.addColorStop(1, a2); return g; };
+    const panel = (x, y, w, h) => { rr(ctx, x, y, w, h, radius); ctx.fillStyle = glass; ctx.fill(); ctx.lineWidth = 1; ctx.strokeStyle = edge; ctx.stroke(); };
+    const T = (t, x, y, f2, c, maxW) => { ctx.font = f2; ctx.fillStyle = c; ctx.fillText(maxW ? fit(ctx, t, maxW) : t, x, y); };
+    const head = (t, x, y) => { ctx.save(); ctx.font = F(700, 12); ctx.fillStyle = muted; if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '1px'; ctx.fillText(t, x, y); ctx.restore(); };
+
+    // the background, like the app's: theme colour and two soft glows
+    ctx.fillStyle = col.bg; ctx.fillRect(0, 0, W, H);
+    if (col.bg2) { const g = ctx.createLinearGradient(0, 0, W, H); g.addColorStop(0, col.bg); g.addColorStop(1, col.bg2); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); }
+    const glow = (x, y, r, c, al) => { const g = ctx.createRadialGradient(x, y, 0, x, y, r); g.addColorStop(0, c); g.addColorStop(1, 'rgba(0,0,0,0)'); ctx.globalAlpha = al; ctx.fillStyle = g; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; };
+    glow(W * .55, H * .4, 520, a1, light ? .25 : .35); glow(W * .9, H * .85, 480, a2, light ? .2 : .3);
+
+    // the big coloured card
+    let y = X;
+    ctx.save(); ctx.shadowColor = a1; ctx.shadowBlur = 40; ctx.shadowOffsetY = 18; rr(ctx, X, y, IW, heroH, radius * 1.25); ctx.fillStyle = grad(X, y, IW, heroH); ctx.globalAlpha = .55; ctx.fill(); ctx.restore();
+    rr(ctx, X, y, IW, heroH, radius * 1.25); ctx.fillStyle = grad(X, y, IW, heroH); ctx.fill();
+    ctx.save(); if (ctx.letterSpacing !== undefined) ctx.letterSpacing = '1.2px'; T('KORU WRAPPED · ' + d.r.label.toUpperCase(), X + 30, y + 44, F(700, 12), onAcc); ctx.restore();
+    T(`Your ${d.r.name} in Koru`, X + 30, y + 90, F(700, 33, 1), onAcc, IW - 60);
+    T(fmt(d.total), X + 28, y + 168, F(800, 68, 1), onAcc);
+    ctx.globalAlpha = .88; T(`of reading, ${d.total / d.spanDays < 60000 ? 'under a minute' : 'about ' + fmt(d.total / d.spanDays)} a day`, X + 30, y + 196, F(400, 15), onAcc); ctx.globalAlpha = 1;
+    let nx = X + 30; for (const [n, l] of [[d.chapters, d.chapters === 1 ? 'chapter' : 'chapters'], [d.seriesList.length, 'series'], [d.daysRead, d.daysRead === 1 ? 'day read' : 'days read']]) {
+      T(String(n), nx, y + 246, F(700, 26, 1), onAcc); ctx.globalAlpha = .88; T(l, nx, y + 266, F(400, 13), onAcc); ctx.globalAlpha = 1;
+      ctx.font = F(700, 26, 1); const w1 = ctx.measureText(String(n)).width; ctx.font = F(400, 13); nx += Math.max(w1, ctx.measureText(l).width) + 34;
+    }
+    y += heroH + GAP;
+
+    // your top series
+    panel(X, y, IW, topH); head(top.length > 1 ? `YOUR TOP ${top.length}` : 'YOUR TOP SERIES', X + 20, y + 34);
+    const best = top[0]?.ms || 1;
+    top.forEach((s, j) => {
+      const ry = y + 48 + j * 82, ix = X + 20;
+      T(String(j + 1), ix + 6, ry + 41, F(800, 16), j === 0 ? solid : muted);
+      ctx.save(); rr(ctx, ix + 36, ry + 4, 48, 66, 9); ctx.clip(); const bm = covers[j];
+      if (bm) { const sc = Math.max(48 / bm.width, 66 / bm.height); ctx.drawImage(bm, ix + 36 + (48 - bm.width * sc) / 2, ry + 4 + (66 - bm.height * sc) / 2, bm.width * sc, bm.height * sc); } else { ctx.fillStyle = glass; ctx.fillRect(ix + 36, ry + 4, 48, 66); }
+      ctx.restore();
+      ctx.font = F(700, 15); const tw = ctx.measureText(fmt(s.ms)).width, tx = ix + 98, bw = IW - 20 - 98 - tw - 40;
+      T(s.title, tx, ry + 26, F(700, 15), text, bw); T((P(s.provider)?.name || s.provider) + (s.ch ? ' · ' + plural(s.ch, 'chapter') : ''), tx, ry + 45, F(400, 13), muted, bw);
+      rr(ctx, tx, ry + 54, bw, 5, 2.5); ctx.fillStyle = light ? 'rgba(0,0,0,.08)' : 'rgba(255,255,255,.08)'; ctx.fill();
+      rr(ctx, tx, ry + 54, Math.max(6, bw * Math.max(.02, s.ms / best)), 5, 2.5); ctx.fillStyle = grad(tx, 0, bw, 0); ctx.fill();
+      T(fmt(s.ms), X + IW - 20 - tw, ry + 42, F(700, 15), text);
+    });
+    bmpClose(covers);
+    if (!top.length) T('Finish a chapter or read for a minute and your top series show up here.', X + 20, y + 64, F(400, 14), muted);
+    y += topH + GAP;
+
+    // the four cards
+    small.forEach(({ c, big, note }, i) => {
+      const x = X + i * (cw4 + GAP); panel(x, y, cw4, smallH); head(c[0], x + 18, y + 34);
+      let ty = y + 34 + 34;
+      if (c[4] && big.length) { ctx.beginPath(); ctx.arc(x + 24, ty - 8, 6, 0, Math.PI * 2); ctx.fillStyle = c[4]; ctx.fill(); }
+      for (const l of big) { T(l, x + 18 + (c[4] ? 22 : 0), ty, F(700, 23, 1), text); ty += 29; }
+      if (big.length) ty += 4;
+      for (const l of note) { T(l, x + 18, ty, F(400, 14), muted); ty += 20; }
+      if (c[3]) {   // the reading clock's bars
+        const bx = x + 18, bwid = cw4 - 36, bh = 70, by = ty + 2, mx = Math.max(...d.hours) || 1, step = bwid / 24;
+        d.hours.forEach((ms, h) => { const hh = bh * (ms ? Math.max(.06, ms / mx) : .03); rr(ctx, bx + h * step + 1, by + bh - hh, step - 3, hh, 2); ctx.fillStyle = h === d.peak ? grad(bx, by, bwid, bh) : solid; ctx.globalAlpha = h === d.peak ? 1 : .4; ctx.fill(); ctx.globalAlpha = 1; });
+        [0, 6, 12, 18].forEach((h, k) => T(hourLabel(h), bx + k * bwid / 4, by + bh + 18, F(400, 11), muted));
+      }
+    });
+    y += smallH + GAP;
+
+    // badges
+    panel(X, y, IW, badgeH); head(d.badges.length ? `BADGES EARNED · ${d.badges.length}` : 'BADGES', X + 20, y + 34);
+    for (const { x: bd, at, w } of chips) {
+      const px = X + 18 + at[0], py = y + 48 + at[1];
+      rr(ctx, px, py, w, 44, 22); ctx.fillStyle = light ? 'rgba(0,0,0,.05)' : 'rgba(255,255,255,.07)'; ctx.fill(); ctx.strokeStyle = edge; ctx.stroke();
+      T(bd.e, px + 10, py + 29, F(400, 21), text); T(bd.name, px + 44, py + 20, F(700, 15), text); T(new Date(bd.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' }), px + 44, py + 36, F(400, 11), muted);
+    }
+    if (!chips.length) T('No new badges this time. Keep reading and they turn up.', X + 20, y + 66, F(400, 14), muted);
+    y += badgeH;
+
+    ctx.textAlign = 'center'; T('Koru · Made by B0nX', W / 2, y + 44, F(600, 15), muted); ctx.textAlign = 'left';
+    return new Promise((res, rej) => cv.toBlob(bl => (bl ? res(bl) : rej(new Error('Couldn\'t make the picture.'))), 'image/png'));
+  }
+  K.wrappedImage = pageImage;   // for tests
   const bmpClose = list => list.forEach(b => { try { b?.close?.(); } catch {} });
 
   // ---------- Surprise me + Today's pick ----------

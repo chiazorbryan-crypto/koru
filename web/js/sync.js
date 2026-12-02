@@ -9,13 +9,23 @@
 'use strict';
 (function () {
   const TYPES = ['library', 'liked', 'bookmarks', 'history', 'read', 'flags', 'notes', 'shelves', 'chars', 'mliked', 'mlists'];   // chars: character tags per series (characters.js); mliked/mlists: Music likes and playlists
-  const SNAP = 'koru-sync-snap', GONE = 'koru-sync-removed', LAST = 'koru-sync-last';
+  const SNAP = 'koru-sync-snap', GONE = 'koru-sync-removed', LAST = 'koru-sync-last', OWNER = 'koru-sync-owner';
   const ls = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
   const when = (t, it) => (t === 'library' ? it.addedAt || it.at : t === 'liked' || t === 'bookmarks' || t === 'history' || t === 'notes' || t === 'shelves' || t === 'chars' || t === 'mliked' || t === 'mlists' ? it.at : 0) || 0;
   const clone = v => JSON.parse(JSON.stringify(v));
   let info = null, busy = null, merging = false, timer = 0, lastRun = 0;
   // your Koru account (Sign in with GitHub, Settings → Your Koru account): saved there too, on every device
   const acct = () => { const c = K.data.settings.together || {}; return !!(c.token && c.user && K.together?.api) && K.data.settings.acctSync === true; };   // only once you said yes (the sign-in card, or askAccount below)
+  // "My library belongs to my account" (Settings, Your Koru account): this device only ever holds the signed-in account's library.
+  // Signing out saves it to the account, then clears it here; signing in brings that account's back. Nothing moves between accounts.
+  const owns = () => K.data.settings.acctOwn === true, who = () => String((K.data.settings.together || {}).user?.id || '');
+  function wipe() {
+    for (const t of TYPES) K.data[t] = {};
+    K.data.stats = {}; others = {}; K.api.save('stats-others', {}).catch(() => {});
+    merging = true; try { for (const t of [...TYPES, 'stats']) K.save(t); K.saveFlush(); } finally { merging = false; }
+    ls.set(SNAP, null); ls.set(GONE, {});
+    document.dispatchEvent(new CustomEvent('koru-library')); document.dispatchEvent(new CustomEvent('koru-streak'));
+  }
   const myDev = () => info?.device || K.together?.device?.() || 'web';
   let acctErr = '', acctAt = 0;
 
@@ -94,6 +104,9 @@
     const useAcct = acct();
     if (!info?.mode && !useAcct) return { off: true };
     await othersReady;
+    // someone else's library (or one made while signed out) is never mixed into this account's
+    let fresh = false;
+    if (useAcct && owns() && ls.get(OWNER, '') !== who()) { wipe(); fresh = true; }
     const removed = ls.get(GONE, {});
     noteRemovals(removed);
     const j = { files: [] };
@@ -104,7 +117,13 @@
       j.files.push(...(lj.files || []));
     }
     if (useAcct) {
-      try { const a = await K.together.api('/me/sync'); j.files.push(...(a.files || []).filter(o => o?.device !== myDev())); acctErr = ''; }
+      try {
+        const a = await K.together.api('/me/sync'); j.files.push(...(a.files || []).filter(o => o?.device !== myDev())); acctErr = '';
+        // back on this device after it was cleared: what it had saved comes back as its own
+        const own = fresh && (a.files || []).find(o => o?.device === myDev() && o.v === 1);
+        if (own) { for (const t of TYPES) K.data[t] = clone(own.data?.[t] || {}); if (own.stats) K.data.stats = clone(own.stats); Object.assign(removed, clone(own.removed || {})); merging = true; try { for (const t of [...TYPES, 'stats']) K.save(t); } finally { merging = false; } }
+        if (fresh) ls.set(OWNER, who());
+      }
       catch (e) { acctErr = e.message; if (!info?.mode) throw e; }
     }
     const changed = new Set();
@@ -182,6 +201,9 @@
   }
   K.sync = {
     info: refreshInfo, now, last: () => ls.get(LAST, 0),
+    // signing out: with "belongs to my account" on, a last save, then this device is cleared
+    leave: async () => { if (!owns()) return; if (acct()) { try { await now(true); } catch (e) { if (!confirm('Your latest changes couldn\'t be saved to your account (' + e.message + '). Sign out and clear this device anyway?')) throw e; } } wipe(); ls.set(OWNER, ''); },
+    own: on => { K.data.settings.acctOwn = on; if (on) { K.data.settings.acctSync = true; ls.set(OWNER, who()); } K.save('settings'); },
     pick: async () => { const r = await K.api.post('/k/sync/pick'); await refreshInfo(); if (r.dir) { ls.set(SNAP, null); await now(true); K.sync.start(); } return r; },
     github: async (repo, key) => { const r = await K.api.post('/k/sync/github', { repo, key }); await refreshInfo(); ls.set(SNAP, null); await now(true); K.sync.start(); return r; },
     off: async () => { await K.api.post('/k/sync/off'); await refreshInfo(); },

@@ -1176,7 +1176,7 @@
       ...(dms() ? [item('lock', 'Blocked People', () => K.friends.blocked())] : crewItems(ev, item)),
       T.crew && !dms() ? item('plus', 'Add New Crew', () => { T.makeNew = true; route(); }) : null,
       el('hr'),
-      item('back', 'Sign Out', async () => { try { await api('/auth/signout', { method: 'POST' }); } catch {} signOutLocal(); route(); }, '.danger'));
+      item('back', 'Sign Out', async () => { try { await K.sync?.leave(); } catch { return; } try { await api('/auth/signout', { method: 'POST' }); } catch {} signOutLocal(); route(); }, '.danger'));
     const r = ev.currentTarget.getBoundingClientRect();
     placeMenu(m, r.right - 240, r.bottom + 6);
     function close() { m.remove(); }
