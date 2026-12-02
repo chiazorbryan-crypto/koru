@@ -61,7 +61,7 @@ const dlg = () => ev("document.querySelector('.fg-dlg')?.innerText||''");
 const dclick = t => ev(`(()=>{const b=[...document.querySelectorAll('.fg-dlg button,.fg-dlg a,.fg-menu button')].filter(b=>b.textContent.trim().startsWith(${JSON.stringify(t)}))[0];if(!b)return 'no '+${JSON.stringify(t)};b.click();return true})()`);
 const menu = async (m, t) => { await ev(`document.querySelector('[data-menu="${m}"]').click()`); await sleep(120); return dclick(t); };
 const shut = () => ev("document.querySelectorAll('.fg-dlg').forEach(d=>(d.querySelector('[aria-label=\"Close\"]')||d).click())");
-const savedOk = () => until("document.querySelector('.fg-save')?.textContent==='Saved on this PC'&&FORGE.openState().dirty===FORGE.openState().saved", 12000);
+const savedOk = () => until("document.querySelector('.fg-save')?.textContent.startsWith('Saved on this PC')&&FORGE.openState().dirty===FORGE.openState().saved", 12000);
 
 try {
   await size(1440, 900, true); await send('Page.navigate', { url: `${WEB}/?api=${encodeURIComponent(API)}` }); await until("!!document.querySelector('h1')");

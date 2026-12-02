@@ -17,6 +17,7 @@ import { Vault } from './vault.js';
 import { studio } from './studio.js';
 import { koruId, teamOf, teamLogin } from './ids.js';
 import { catalogue } from './catalogue.js';
+import { countOpen } from './active.js';
 import { friends, friendsOf, ensureDm, areFriends, openCard, unfriend, crewsToFriends } from './friends.js';
 import { googleOn, googleStart, googlePoll, googleUser, isGoogleDevice, GOOGLE_LOGIN } from './google.js';
 import {
@@ -204,6 +205,7 @@ async function route(req, env, ctx) {
     return res;
   }
   if (path === '/memes' && M === 'GET') return memes(env, url, origin, ctx);
+  if (path === '/count/open' && M === 'POST') return countOpen(req, env);   // how many people use Koru, nothing about them
 
   // ---- GitHub device sign-in ----
   if (!studioOn(env) && (url.pathname.startsWith('/v1/catalogue') || url.pathname.startsWith('/v1/studio') || path.startsWith('/studio') || path === '/auth/team')) return err(404, 'Not found');
@@ -576,7 +578,7 @@ async function route(req, env, ctx) {
     if ((m = path.match(/^\/admin\/export\/vault\/(\d{1,12})$/)) && M === 'GET') return json({ files: await vault(env, Number(m[1])).list() });
     if (path === '/admin/export/studio' && M === 'GET') {
       const out = { at: Date.now() };
-      for (const t of ['creator_profiles', 'series', 'chapters', 'studio_files', 'submissions', 'submission_events', 'rights_records', 'contracts', 'contract_versions', 'publications', 'publication_files', 'stats_daily', 'team_ids', 'workspace_prefs']) out[t] = await all(env, 'SELECT * FROM ' + t);
+      for (const t of ['creator_profiles', 'series', 'chapters', 'studio_files', 'submissions', 'submission_events', 'rights_records', 'contracts', 'contract_versions', 'publications', 'publication_files', 'stats_daily', 'team_ids', 'workspace_prefs', 'forge_projects', 'forge_revs', 'forge_parts']) out[t] = await all(env, 'SELECT * FROM ' + t);
       return json(out);
     }
     if ((m = path.match(/^\/admin\/export\/studio-file\/([a-z2-9]{20})$/)) && M === 'GET') { const o = await env.MEDIA.get('studio/' + m[1]); return o ? new Response(o.body, { headers: { 'Content-Type': 'application/octet-stream', 'Cache-Control': 'no-store' } }) : err(404, 'Not found'); }

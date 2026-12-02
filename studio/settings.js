@@ -6,7 +6,7 @@
     { id: 'look', name: 'Appearance', ic: 'palette', sub: 'Style, colours, glass, wallpaper, motion and the sidebar. The same as in Koru Reader.', has: ['Style', 'Looks', 'Colours', 'Gradients', 'Wallpaper', 'Glass', 'Glow', 'Motion', 'Shape and text', 'Sidebar'] },
     { id: 'account', name: 'Account & sync', ic: 'users', sub: 'One account for Koru Reader and Studio: your name, what\'s linked and where you\'re signed in.', has: ['Your Koru account', 'Koru team', 'What\'s linked', 'Devices that save here', 'Look sync', 'Signed-in devices'] },
     { id: 'workspace', name: 'Workspace preferences', ic: 'users', sub: 'Your Team and Creator Workspaces.', has: ['Workspace preferences'], team: true },
-    { id: 'studio', name: 'Studio', ic: 'pencil', sub: 'How Studio opens and warns you.', rest: true, has: ['Working in Studio', 'Uploads', 'Discord'] },
+    { id: 'studio', name: 'Studio', ic: 'pencil', sub: 'How Studio opens and warns you.', rest: true, has: ['Working in Studio', 'Forge', 'Uploads', 'Discord'] },
     { id: 'notify', name: 'Notifications', ic: 'chat', sub: 'What Koru tells you about.', has: ['Notifications'] },
     { id: 'speed', name: 'Performance', ic: 'chart', sub: 'Graphics and smoothness.', has: ['Graphics'] },
     { id: 'about', name: 'About', ic: 'sparkle', sub: 'Your version and updates.', has: ['About'] }
@@ -31,6 +31,7 @@
         !creator || ST.me.workspaces?.team ? null : select('Open Studio on', [['overview', 'Overview'], ['dashboard', 'Dashboard'], ['works', 'My works'], ['submissions', 'Submissions']], s().studioStart || 'overview', v => keep('studioStart', v)),
         toggle('Warn before leaving unsaved changes', s().studioWarn !== false, v => keep('studioWarn', v)),
         !creator ? null : toggle('Hide locked sections', !!s().studioHideSoon, v => { keep('studioHideSoon', v); ST.paintNav(); })),
+      !creator ? null : panel('pencil', 'Forge', '', toggle('Save my projects to the cloud', s().forgeCloud !== false, v => { keep('forgeCloud', v); if (v) FORGE.cloud.refresh().catch(() => {}); }, 'Private, only you can open them. They count towards your room on Koru\'s server.')),
       !creator ? null : panel('upload', 'Uploads', '', toggle('Sort pages by file name', s().studioSort !== false, v => keep('studioSort', v), 'Off: in the order you picked them')),
       panel('chat', 'Notifications', '', prefs ? [['studio', 'Submissions, publishing and contract drafts'], ['report', 'Reports']].map(([k, t]) => toggle(t, prefs.prefs?.[k] !== false, async v => { const q = { ...(prefs.prefs || {}), [k]: v }; try { const r = await ST.api('/me/notification-prefs', { method: 'PUT', body: q }); prefs.prefs = r.prefs || q; } catch (e) { K.toast('Not saved: ' + e.message, 'error'); draw(); } })) : el('p.muted', { text: 'Couldn\'t load these just now.' })),
       creator ? ST.discordPanel() : null,

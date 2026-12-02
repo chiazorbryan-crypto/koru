@@ -106,7 +106,7 @@
             async () => { await post(`/series/${id}/rights`, { right_kind: k.value, holder: h.value, basis: b.value, territory: t.value, starts: ms(a), ends: ms(z), exclusive: x.checked }); ST.dirty = false; again(); return 'Added'; }, 'Add right')) : null);
     }
     function submit() {
-      const tr = select([['independent', 'Independent publishing'], ['originals', 'Koru Originals']], sub?.track || 'independent'), pt = area(sub?.status === 'changes' ? sub.pitch : '', { maxLength: 4000 }), decl = el('input', { type: 'checkbox' });
+      const pt = area(sub?.status === 'changes' ? sub.pitch : '', { maxLength: 4000 }), decl = el('input', { type: 'checkbox' });
       const hist = el('div', el('p.muted', { text: 'Loading the history…' }));
       if (sub) get('/submissions/' + sub.id).then(r => hist.replaceChildren(el('ul.list', r.events.map(e => el('li', el('div.grow', el('b', { text: ST.STATUS[e.to_status]?.[0] || e.to_status }), el('span.muted.fine', { text: e.who + (e.note ? ': ' + e.note : '') })), el('span.muted.fine', { text: when(e.at) }))))), e => hist.replaceChildren(el('p.err', { text: e.message })));
       const has = { cover: d.files.some(f => f.role === 'cover'), syn: !!s.synopsis, ch: d.chapters.length > 0, pg: d.chapters.length > 0 && d.chapters.every(c => c.pages > 0), own: d.rights.some(r => r.right_kind === 'ownership' && r.status !== 'revoked') };
@@ -114,9 +114,9 @@
       return el('div.panels',
         el('div.panel.glass.s6', el('h2', { text: 'Ready?' }), el('ul.list', [['A cover', has.cover], ['A synopsis', has.syn], ['At least one chapter', has.ch], ['Pages in every chapter', has.pg], ['An ownership record', has.own]].map(([t, y]) => el('li', el('span.grow', { text: t }), tag(y ? ['Done', 'ok'] : ['Missing', 'warn']))))),
         el('div.panel.glass.s6', el('h2', { text: 'Where it is' }), pubState ? el('p', tag(ST.PUB[pubState]), ' ', pub.reason ? el('span.muted.fine', { text: pub.reason }) : null) : null, sub ? [tag(ST.STATUS[sub.status]), hist, d.mine && ['submitted', 'in_review', 'changes'].includes(sub.status) ? sure('Withdraw submission', async () => { await post(`/submissions/${sub.id}/withdraw`); again(); }) : null] : el('p.muted', { text: 'Private draft. Nobody but you can see it.' })),
-        can ? el('div.panel.glass.s8', el('h2', { text: sub?.status === 'changes' ? 'Send it again' : 'Submit for review' }), el('p.muted.fine', { text: 'Approval isn\'t publication: a publisher puts approved work in the catalogue, where every Koru reader can see it. No money is involved. To publish new chapters, add them and submit again.' }),
-          form([field('Track', tr, 'Independent: planned terms are 60% creator, 40% Koru of eligible net revenue, set in a signed agreement. Originals: negotiated one by one, with no set percentage.'), field('Note to the reviewers', pt), el('label.c', decl, 'I made this work or have the right to submit it, and the rights I recorded are true.')],
-            async () => { if (!decl.checked) throw new Error('tick the declaration first.'); if (!has.cover || !has.syn || !has.pg) throw new Error('finish the checklist first.'); await post(`/series/${id}/submit`, { track: tr.value, pitch: pt.value }); ST.dirty = false; again(); return 'Submitted'; }, 'Submit')) : null);
+        can ? el('div.panel.glass.s8', el('h2', { text: sub?.status === 'changes' ? 'Send it again' : 'Submit for review' }), el('p.muted.fine', { text: 'Approval isn\'t publication: a publisher puts approved work in the catalogue, where every Koru reader can see it. Publishing is free and unpaid, and the work stays yours. To publish new chapters, add them and submit again.' }),
+          form([field('Note to the reviewers', pt), el('label.c', decl, 'I made this work or have the right to submit it, and the rights I recorded are true.')],
+            async () => { if (!decl.checked) throw new Error('tick the declaration first.'); if (!has.cover || !has.syn || !has.pg) throw new Error('finish the checklist first.'); await post(`/series/${id}/submit`, { track: 'independent', pitch: pt.value }); ST.dirty = false; again(); return 'Submitted'; }, 'Submit')) : null);
     }
   };
 
@@ -147,6 +147,7 @@
     return [head('Creator profile', isNew ? 'This is the same Koru account as the Reader. Studio can\'t see your library, history or chats.' : `Creator since ${when(p.created)}.`),
       isNew || !p.shown ? null : el('div.panel.glass.s8', await ST.shownPanel(p)),
       el('div.panel.glass.s8', form([field('Pen name', pen, from), field('About you', bio, from), field('Links', links, 'One per line, starting with https://. Up to 6.'), field('Languages', lang), el('div.f', el('span', { text: 'What you make' }), fm, el('small', { text: 'Pick as many as you like, and add your own.' })),
+        isNew ? el('p.muted.fine', 'Koru\'s ', el('a', { href: ST.SITE + 'terms.html', target: '_blank', rel: 'noopener', text: 'terms' }), ' and ', el('a', { href: ST.SITE + 'privacy.html', target: '_blank', rel: 'noopener', text: 'privacy page' }), ' apply.') : null,
         isNew ? el('label.c', adult, el('span', 'I\'m 18 or over. ', el('span.muted', { text: 'Ages 15 to 17 need a verified guardian, and that system isn\'t open yet.' }))) : null],
       async () => { const r = await post('/profile', { pen_name: pen.value, bio: bio.value, links: links.value.split('\n').map(x => x.trim()).filter(Boolean), languages: lang.value, formats: fm.value, adult: adult.checked }); ST.me.profile = r.profile; if (isNew) { ST.dirty = false; location.hash = '#/works'; } return 'Saved'; }, isNew ? 'Make my profile' : 'Save profile'))];
   };

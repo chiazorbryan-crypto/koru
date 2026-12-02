@@ -99,7 +99,7 @@
       try { ST.me = await ST.get('/me'); }
       catch (e) { if (mine !== turn || !ST.token()) return; if (!e.status && parts()[0] === 'create' && ST.store.get(KEY) !== 'team') { ST.paintNav(); $('.sidebar').hidden = false; const kids = await P().forge(parts()[1]); if (mine === turn) { const inner = show([kids].flat(4).filter(Boolean)); inner.dataset.hash = location.hash; last = location.hash; } return; } if (mine === turn && ST.token()) show(el('div.empty', K.fox(), el('h3', { text: 'Couldn\'t open Studio' }), el('p', { text: e.message }), el('button.btn', { type: 'button', onclick: ST.render }, icon('refresh'), 'Try again'))); return; }
       if (mine !== turn) return;
-      looked = Date.now(); ws = null; place(parts()[0]); ST.look.sync(); if (has().creator) ST.chat.sync(true);
+      FORGE.cloud?.signedIn(); looked = Date.now(); ws = null; place(parts()[0]); ST.look.sync(); if (has().creator) ST.chat.sync(true);
     }
     if (ST.me.user.named === false && !K.data.settings.studioNameLater) { $('.sidebar').hidden = true; return pickName(); }
     $('.sidebar').hidden = false;

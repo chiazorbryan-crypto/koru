@@ -16,6 +16,7 @@ import { cleanup, isTest } from './cleanup.js';
 import { profileShown, setShown, unused, dropPics } from './profile.js';
 import { noRoom, used, creatorMax } from './limits.js';
 import { staffReports } from './reports.js';
+import { forge } from './forge.js';
 import { workspaces, setWorkspace, teamView, SHARED } from './workspace.js';
 import { ids, koruId, teamOf, onGitHub } from './ids.js';
 
@@ -93,6 +94,7 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
     const c = await profileOf(me.id);
     const k = card(me); return json({ user: { ...person(me), named: !!me.nick }, card: { id: k.id, login: k.login, name: k.name, bio: k.bio, avatar: k.avatar, banner: k.banner }, profile: c ? showProfile(c) : null, staff, workspaces: await workspaces(env, me, anyStaff), room: { used: await used(env, me.id), max: creatorMax(env) }, required: NEEDED, rights: RIGHTS, contractFields: staff.legal ? CONTRACT_FIELDS : undefined });
   }
+  if (p.startsWith('/forge/')) { const r = await forge({ env, req, p, M, me, url, ctx, h, creator }); if (r) return r; }
   if (p === '/workspace' && M === 'POST') return setWorkspace({ env, req, me, ctx, h, onTeam: anyStaff });
   // the profile picture and the banner (GIFs and other moving pictures too). Readers see them once the team has checked them
   if ((m = p.match(/^\/profile\/(avatar|banner)(\/remove)?$/)) && M === 'POST') {
@@ -307,14 +309,14 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
   // ---- submissions ----
   if ((m = p.match(new RegExp(`^/series/${ID}/submit$`))) && M === 'POST') {
     const s = await editable(m[1]), b = await body(req);
-    if (!['independent', 'originals'].includes(b.track)) return err(400, 'Pick independent publishing or Koru Originals.');
+    if (b.track && b.track !== 'independent') return err(400, 'Koru Originals isn\'t open.');
     if (!(await one(env, 'SELECT 1 AS x FROM chapters WHERE series_id = ?', s.id))) return err(400, 'Add at least one chapter first.');
     if (!(await one(env, 'SELECT 1 AS x FROM rights_records WHERE series_id = ? AND right_kind = \'ownership\' AND status != \'revoked\'', s.id))) return err(400, 'Say who owns this work first (Rights).');
     const open = await one(env, 'SELECT * FROM submissions WHERE series_id = ? AND status = \'changes\'', s.id);
     const id = open?.id || rand(12);
     const st = open
-      ? [env.DB.prepare('UPDATE submissions SET status = \'submitted\', track = ?, pitch = ?, updated = ? WHERE id = ?').bind(b.track, str(b.pitch, 4000), now, id)]
-      : [env.DB.prepare('INSERT INTO submissions (id, series_id, track, pitch, created_by, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id, s.id, b.track, str(b.pitch, 4000), me.id, now, now)];
+      ? [env.DB.prepare('UPDATE submissions SET status = \'submitted\', track = ?, pitch = ?, updated = ? WHERE id = ?').bind('independent', str(b.pitch, 4000), now, id)]
+      : [env.DB.prepare('INSERT INTO submissions (id, series_id, track, pitch, created_by, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?)').bind(id, s.id, 'independent', str(b.pitch, 4000), me.id, now, now)];
     st.push(env.DB.prepare('INSERT INTO submission_events (submission_id, actor, from_status, to_status, note, at) VALUES (?, ?, ?, \'submitted\', \'\', ?)').bind(id, me.id, open ? 'changes' : null, now));
     await env.DB.batch(st);
     return json({ submission: await one(env, 'SELECT * FROM submissions WHERE id = ?', id) });

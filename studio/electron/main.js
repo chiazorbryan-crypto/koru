@@ -18,15 +18,17 @@ const api = process.argv.map(a => (a.match(/^--test-api=(http:\/\/127\.0\.0\.1:\
 
 protocol.registerSchemesAsPrivileged([{ scheme: 'korustudio', privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true } }]);
 if (!app.commandLine.hasSwitch('user-data-dir')) app.setPath('userData', path.join(app.getPath('appData'), api ? 'Koru Studio Test' : 'Koru Studio'));
-app.setAppUserModelId(api ? 'app.koru.studio.test' : 'app.koru.studio');
+// not the shortcut's own id (app.koru.studio): with the same one, Windows shows the shortcut's old cached icon on the taskbar instead of the window's (Koru Reader does this too)
+const AUMID = api ? 'app.koru.studio.test' : app.isPackaged ? 'app.koru.studio.window' : 'app.koru.studio.dev';
+app.setAppUserModelId(AUMID);
 const first = app.requestSingleInstanceLock();
 if (!first) app.quit();
 let win = null;
 app.on('second-instance', () => { if (!win) return; if (win.isMinimized()) win.restore(); win.show(); win.focus(); });
 
-// only GitHub's sign-in page is opened, and only in your normal browser
+// only GitHub's sign-in page and Koru's own site are opened, and only in your normal browser
 function openOutside(u) {
-  try { const x = new URL(u); if (x.protocol === 'https:' && x.hostname === 'github.com') shell.openExternal(x.href); } catch {}
+  try { const x = new URL(u); if (x.protocol === 'https:' && ['github.com', 'koru-reader.github.io'].includes(x.hostname)) shell.openExternal(x.href); } catch {}
 }
 
 if (first) app.whenReady().then(async () => {
@@ -37,7 +39,7 @@ if (first) app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_w, p, cb) => cb(p === 'clipboard-sanitized-write'));   // copying a code, nothing else: no camera, microphone, location or notifications
   session.defaultSession.setPermissionCheckHandler((_w, p) => p === 'clipboard-sanitized-write');
 
-  const icons = createIcon({ win: () => win, aumid: 'app.koru.studio', shortcuts: process.platform === 'win32' && app.isPackaged && !HIDDEN && !api });   // only the installed app touches your shortcuts
+  const icons = createIcon({ win: () => win, aumid: AUMID, shortcuts: process.platform === 'win32' && app.isPackaged && !HIDDEN && !api });   // only the installed app touches your shortcuts
   const updates = createUpdater({ app, fetchImpl: HIDDEN || api ? async () => new Response(process.env.KORU_TEST_RELEASES || '[]') : (u, o) => net.fetch(u, o), can: () => app.isPackaged && process.platform === 'win32' && !HIDDEN && !api });   // tests never ask GitHub
   protocol.handle('korustudio', request => {
     const url = new URL(request.url), no = () => new Response('Not found', { status: 404 });
@@ -66,13 +68,19 @@ if (first) app.whenReady().then(async () => {
   const wc = win.webContents;
   if (HIDDEN) wc.setAudioMuted(true);
   win.once('ready-to-show', () => { if (HIDDEN) { win.setPosition(-5000, 0); win.showInactive(); } else win.show(); });
+  // closing: Forge sends what isn't in the cloud yet (12 seconds at most; closing again closes now). Windows shutting down doesn't wait.
+  let quitting = false, sent = false; app.on('before-quit', () => { quitting = true; });
+  win.on('close', e => {
+    if (sent || wc.isDestroyed() || wc.isCrashed()) return; e.preventDefault(); sent = true;
+    Promise.race([wc.executeJavaScript('Promise.resolve(window.FORGE?.cloud?.finish?.()).then(() => 0)').catch(() => 0), new Promise(r => setTimeout(r, 12000))]).then(() => { if (quitting) app.quit(); else win?.close(); });
+  });
   win.on('closed', () => { win = null; });
   wc.setWindowOpenHandler(({ url }) => { if (!HIDDEN) openOutside(url); return { action: 'deny' }; });
   wc.on('will-navigate', (e, u) => { if (!u.startsWith(HOME)) e.preventDefault(); });   // a file dropped on the window doesn't replace Studio
   // closing or reloading with changes that aren't saved (in Electron, preventDefault here means "leave anyway")
   wc.on('will-prevent-unload', e => {
     const leave = HIDDEN || dialog.showMessageBoxSync(win, { type: 'question', title: 'Koru Studio', message: 'You have changes that aren\'t saved.', detail: 'If you leave now, they\'re lost.', buttons: ['Stay', 'Leave without saving'], defaultId: 0, cancelId: 0, noLink: true }) === 1;
-    if (leave) e.preventDefault();
+    if (leave) e.preventDefault(); else { sent = false; quitting = false; }
   });
   wc.on('before-input-event', (e, k) => {
     if (k.type !== 'keyDown') return;

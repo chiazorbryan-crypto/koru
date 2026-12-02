@@ -86,6 +86,11 @@
     rq.onsuccess = () => pr.put({ id: d.id, title: d.title, mode: d.mode, w: d.w, h: d.h, pages: d.pages.length, created: d.created, updated: d.updated, link: d.link, thumb: thumb || rq.result?.thumb || null }, d.id);
     await end; for (const t of fresh) { t.stored = true; t.blob = null; } return fresh.length;
   };
+  // a project from the cloud, with its tiles: together, or not at all
+  S.putDoc = async (o, tiles, thumb) => {
+    const tx = (await open()).transaction(['tiles', 'docs', 'projects'], 'readwrite', { durability: 'strict' }), ts = tx.objectStore('tiles'); for (const [id, b] of tiles) ts.put(b, id);
+    tx.objectStore('docs').put(o, o.id); tx.objectStore('projects').put({ id: o.id, title: o.title, mode: o.mode, w: o.w, h: o.h, pages: o.pages.length, created: o.created, updated: o.updated, link: o.link, thumb: thumb || null }, o.id); return done(tx);
+  };
   S.openDoc = async id => { const o = await S.get('docs', id); if (!o) throw new Error('That project isn\'t on this computer.'); return S.fromPlain(o); };
   S.list = async () => (await S.all('projects')).sort((a, b) => b.updated - a.updated);
   S.remove = async id => {

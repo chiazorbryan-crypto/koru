@@ -2,6 +2,7 @@
 // A real creator's work can be paused or removed from the catalogue, but never deleted here: their drafts and files are theirs.
 // Something readers can see right now can't be deleted: take it out of the catalogue first.
 import { json, err } from './util.js';
+import { dropForge } from './forge.js';
 
 // exactly the accounts /test/login makes: numbers 9,000,000,000 to 9,000,999,999 and a name starting with "tester" (index.js)
 export const TEST_USER = 'id BETWEEN 9000000000 AND 9000999999 AND login GLOB \'tester[0-9]*\'';
@@ -38,6 +39,7 @@ export async function cleanup({ env, p, M, me, ctx, h, staff }) {
   async function dropPeople(ids) {
     const who = JSON.stringify(ids), works = (await all(env, `SELECT id FROM series WHERE owner ${WORKS}`, who)).map(x => x.id), list = JSON.stringify(works), keys = works.length ? await filesOf(list) : [];
     for (const c of await all(env, `SELECT avatar, banner, json_extract(pub, '$.avatar') AS old, json_extract(pub, '$.banner') AS old2 FROM creator_profiles WHERE user_id ${WORKS}`, who)) for (const f of new Set([c.avatar, c.old, c.banner, c.old2])) if (f) keys.push('studio/' + f);
+    keys.push(...await dropForge(env, h, who));
     const q = t => env.DB.prepare(t).bind(who);
     await env.DB.batch([
       ...(works.length ? workRows(env, list) : []),
