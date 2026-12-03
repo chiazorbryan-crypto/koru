@@ -70,10 +70,22 @@
   // everything you read, on this PC and the others (only differs from K.data.stats with GitHub sync)
   K.statsAll = () => { const list = Object.values(others); return list.length ? mergeStats([K.data.stats, ...list]) : K.data.stats; };
 
-  // keys that were here at the last sync and aren't now were removed on this PC
+  // keys that were here at the last sync and aren't now were removed on this PC.
+  // A lot of them vanishing at once is never taken as "removed everywhere": that's a reset or old copy of this device's
+  // files (it once happened when Koru was started inside another app's sandbox and read a weeks-old copy), and passing
+  // it on would delete those series on every device. They come back from the other devices instead. Only a clear you
+  // asked for (Clear history) goes out as removals.
+  // Checked on the first sync after Koru starts, where an old or reset copy shows up; later removals are things you did.
+  let bulkOk = {}, firstRun = true;
+  K.syncBulk = (...types) => { for (const t of types) bulkOk[t] = true; };
   function noteRemovals(removed) {
     const snap = ls.get(SNAP, null), now = Date.now();
-    if (snap) for (const t of TYPES) for (const k of snap[t] || []) if (!K.data[t]?.[k]) (removed[t] ||= {})[k] ||= now;
+    if (snap) for (const t of TYPES) {
+      const had = snap[t] || [], gone = had.filter(k => !K.data[t]?.[k]);
+      if (firstRun && gone.length >= 3 && gone.length > had.length * 0.3 && !bulkOk[t]) { console.warn(`sync: ${gone.length} of ${had.length} ${t} vanished at once, not removing them anywhere`); continue; }
+      for (const k of gone) (removed[t] ||= {})[k] ||= now;
+    }
+    bulkOk = {};
     const cutoff = now - 120 * 864e5;   // forget removals after four months
     for (const t of TYPES) for (const [k, at] of Object.entries(removed[t] || {})) if (at < cutoff || K.data[t]?.[k]) delete removed[t][k];
   }
@@ -155,7 +167,7 @@
     }
     const snap = {}; for (const t of TYPES) snap[t] = Object.keys(K.data[t] || {});
     ls.set(SNAP, snap); ls.set(GONE, removed); ls.set(LAST, Date.now());
-    lastRun = Date.now(); K.sync.ranOnce = true;
+    lastRun = Date.now(); K.sync.ranOnce = true; firstRun = false;
     // what the other devices read counts here right away: the streak, badges and your profile follow without a restart
     if (statsIn) document.dispatchEvent(new CustomEvent('koru-streak'));
     document.dispatchEvent(new CustomEvent('koru-synced'));

@@ -312,7 +312,7 @@
             document.body.append(a); a.click(); a.remove();
           } }, icon('download'), 'Export backup'),
           el('button.btn.small', { onclick: () => fileIn.click() }, icon('upload'), 'Import backup'), fileIn,
-          el('button.btn.small', { onclick: () => { if (!confirm('Clear your reading history? Your library and downloads stay.')) return; K.data.history = {}; K.data.read = {}; K.save('history'); K.save('read'); K.toast('History cleared'); } }, icon('trash'), 'Clear history'))));
+          el('button.btn.small', { onclick: () => { if (!confirm('Clear your reading history? Your library and downloads stay.')) return; K.data.history = {}; K.data.read = {}; K.syncBulk?.('history', 'read'); K.save('history'); K.save('read'); K.toast('History cleared'); } }, icon('trash'), 'Clear history'))));
       // Import from another app (import.js), Desktop (desktop.js)
       for (const f of K.settingsExtras || []) { try { const p = f(); if (p) grid.append(p); } catch {} }
 
