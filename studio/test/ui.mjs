@@ -268,6 +268,23 @@ try {
     ok('app: it says when Discord isn\'t set up', await until("/isn't registered with Discord yet/.test(document.body.innerText)")); await ev("[...document.querySelectorAll('.set-nav-btn')].find(b=>b.textContent.startsWith('Account')).click()");
   }
   // ---- earnings (locked: no page, but its sums are kept right) ----
+  { // Koins: the same wallet as the Reader, from the same account (reader/js/koins.js)
+    await go('#/wallet'); await until("!!document.querySelector('.k-hero .k-big')");
+    const tk = await ev(`localStorage.getItem('koru-studio-token:${API}')`), H = { Authorization: 'Bearer ' + tk, 'Content-Type': 'application/json' };
+    const w = await (await fetch(API + '/v1/koins/wallet', { headers: H })).json();
+    ok('Studio: the wallet shows the account\'s Koins', await ev("document.querySelector('.k-hero .k-big').textContent") === w.wallet.balance.toLocaleString('en-US') && w.wallet.balance >= 25, w);
+    ok('Studio: the welcome gift is on record', /Welcome gift/.test(await text()));
+    ok('Studio: your Koins show top right, and the sidebar has no Wallet', await until("!!document.querySelector('#main > .k-top img.koin')&&/[0-9]/.test(document.querySelector('.k-top b').textContent)") && await ev("!document.querySelector('.nav-btn[data-nav=wallet]')"));
+    ok('Studio: the coin picture loads', await until("[...document.querySelectorAll('img.koin')].every(i=>i.complete&&i.naturalWidth>0)"));
+    await shot('15-wallet');
+    const b = await (await fetch(API + '/v1/koins/buy', { method: 'POST', headers: H, body: JSON.stringify({ item: 'frame.gold', request: 'studio_test_buy_1' }) })).json();
+    await go('#/store'); await until("!!document.querySelector('.k-card, .k-grid')");
+    ok('Studio: the Koin Store sees what the account owns', b.wallet?.balance === w.wallet.balance - 15 && await until(`document.querySelector('.k-top b').textContent===${JSON.stringify(b.wallet.balance.toLocaleString('en-US'))}`), b);
+    ok('Studio: the Koins chip is lit in the shop', await ev("document.querySelector('.k-top').classList.contains('on')"));
+    await shot('16-store');
+    await go('#/wallet'); await until("/Gold frame|frame/i.test(document.querySelector('.k-recs')?.innerText||'')");
+    ok('Studio: the buy is on record right away', /−15|-15/.test(await ev("document.querySelector('.k-recs').innerText")), await ev("document.querySelector('.k-recs').innerText"));
+  }
   await go('#/earnings'); ok('Earnings is locked, with no figures', /Locked/.test(await text()) && !/\$/.test(await text()));
   const sums = await ev(`(()=>{const e=ST.earnings,d=e.example(['W']),m=e.summary(d.sales,d.payouts);return d.sales.every(s=>s.creator+s.koru===s.net&&s.net===s.gross-s.refund-s.chargeback-s.fee-s.tax&&Number.isInteger(s.creator))&&m.eligible===m.pending+m.approved&&m.available===m.approved-m.paid-m.processing&&m.available>=0&&e.split({gross:1000,fee:50,tax:30,refund:20}).creator===540&&e.split({gross:101}).creator+e.split({gross:101}).koru===101})()`);
   ok('the sums are right to the cent: shares add up to net, pending is never available', sums === true, sums);

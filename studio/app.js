@@ -10,8 +10,8 @@
   const WS = { team: ['Team Workspace', 'users', 'Team'], creator: ['Creator Workspace', 'pencil', 'Creator'] }, KEY = 'koru-studio-ws:' + ST.server;
   const has = () => ST.me?.workspaces || { team: false, creator: true, start: 'creator' };
   const home = w => w === 'team' ? 'staff/home' : has().team ? 'overview' : K.data.settings.studioStart || 'overview';
-  // which one an address belongs to; Settings is in both
-  const wsOf = a => a === 'staff' ? 'team' : a === 'settings' ? null : 'creator';
+  // which one an address belongs to; Settings and the wallet (Koins) are in both
+  const wsOf = a => a === 'staff' ? 'team' : ['settings', 'wallet', 'store'].includes(a) ? null : 'creator';
   ST.workspace = () => ws;
   function place(a) {
     const h = has(), want = wsOf(a) || ws || h.start, next = h[want] ? want : h.team ? 'team' : 'creator', was = ws; ws = next;
@@ -50,11 +50,12 @@
       if (soon && K.data.settings.studioHideSoon) continue;
       nav.append(el('a.nav-btn' + (soon ? '.soon' : '') + (id === here ? '.on' : ''), { href: '#/' + id, dataset: { nav: id }, title: label + (soon ? ' (locked)' : ''), ...(id === here ? { 'aria-current': 'page' } : {}) }, icon(ic), el('span', { text: label }), soon ? el('i.nav-lock', icon('lock')) : null));
     }
+    K.koins?.paintChip();   // your Koins at the top right; a click opens the wallet (reader/js/koins.js)
     movePill();
   };
   function movePill() {
     const pill = $('.nav-pill'), on = $('.nav-btn.on');
-    if (!on || K.theme.current().sideMin) { pill.style.opacity = 0; return; }
+    if (!on || !on.offsetWidth || K.theme.current().sideMin) { pill.style.opacity = 0; return; }
     pill.style.opacity = 1; pill.style.width = on.offsetWidth + 'px'; pill.style.height = on.offsetHeight + 'px'; pill.style.transform = `translate(${on.offsetLeft}px, ${on.offsetTop}px)`;
   }
   K.movePill = movePill;
@@ -71,7 +72,7 @@
   const P = () => ST.pages;
   // ---------- pages ----------
   const parts = () => (location.hash.replace(/^#\/?/, '') || home(ws || has().start)).split('/').filter(Boolean).map(decodeURIComponent);
-  const section = () => { const [a, b] = parts(); return a === 'staff' ? 'staff/' + (b || 'home') : a === 'contracts' ? 'rights' : a === 'insights' ? 'dashboard' : a; };
+  const section = () => { const [a, b] = parts(); return a === 'staff' ? 'staff/' + (b || 'home') : a === 'contracts' ? 'rights' : a === 'insights' ? 'dashboard' : a === 'store' ? 'wallet' : a; };
   function page(path) {
     const [a0, b, c, d] = path, a = a0 === 'insights' ? 'dashboard' : a0, P = ST.pages;
     if (a === 'staff') return b === 'works' && c && has().team ? P.work(c, d, true) : b === 'contracts' && c && has().team ? P.contract(c, true) : P.staff(b, c);
@@ -80,6 +81,7 @@
     if (a === 'works' && b) return P.work(b, c);
     if (a === 'contracts' && b) return P.contract(b);
     if (a === 'create') return P.forge(b);
+    if (a === 'wallet' || a === 'store') return P.koins(a);
     if (ST.LOCKED.includes(a)) return P.locked(a);
     return (P[['dashboard', 'works', 'submissions', 'rights', 'profile', 'settings'].includes(a) ? a : 'overview'])();
   }

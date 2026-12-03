@@ -20,6 +20,7 @@ import { catalogue } from './catalogue.js';
 import { recruitPublic } from './recruit.js';
 import { countOpen } from './active.js';
 import { passwordAuth, myPassword, hasPassword } from './password.js';
+import { koins, koinsPublic } from './koins.js';
 import { friends, friendsOf, ensureDm, areFriends, openCard, unfriend, crewsToFriends } from './friends.js';
 import { googleOn, googleStart, googlePoll, googleUser, isGoogleDevice, GOOGLE_LOGIN } from './google.js';
 import {
@@ -207,7 +208,8 @@ async function route(req, env, ctx) {
     return res;
   }
   if (path === '/memes' && M === 'GET') return memes(env, url, origin, ctx);
-  if (path === '/count/open' && M === 'POST') return countOpen(req, env);   // how many people use Koru, nothing about them
+  if (path === '/count/open' && M === 'POST') return countOpen(req, env);
+  if (path.startsWith('/koins/') && M === 'GET' && (path === '/koins/rates' || path === '/koins/items')) return koinsPublic({ env, path, M, ctx });   // Koins: prices and currency rates   // how many people use Koru, nothing about them
   if (/^\/v1\/recruit(\/|$)/.test(url.pathname)) return recruitPublic({ env, req, path, M });   // joining the team: closed unless RECRUIT=1
 
   // ---- GitHub device sign-in ----
@@ -312,6 +314,7 @@ async function route(req, env, ctx) {
     const r = await studio({ env, req, path, M, me, url, ctx, h: { one, all, run, audit, notify, body, isAdmin, vault, sniff: (b, t) => sniff(b.subarray(0, 16), t) } });
     return r || err(404, 'Not found');
   }
+  if (path.startsWith('/koins/')) { const r = await koins({ env, req, path, M, me, url, h: { audit, blocked, tellAll: id => ctx.waitUntil(tellAll(env, id)) } }); return r || err(404, 'Not found'); }   // Koins (koins.js)
   if (path === '/auth/signout' && M === 'POST') { await run(env, 'DELETE FROM sessions WHERE hash = ?', me.s_hash); return json({ ok: true }); }
   if (path === '/ws-ticket' && M === 'POST') {
     if (!env.TICKET_SECRET) return err(503, 'Tickets aren\'t set up on the server yet.');

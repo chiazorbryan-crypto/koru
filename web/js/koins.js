@@ -1,0 +1,383 @@
+// Koins (Koru-plans/11-koin-store-and-prices.md): the wallet, its records, the Koin Shop and how Koins show.
+// Everything here only asks the server (koru-api koins.js) and shows its answer: balances, prices and what you own
+// live there, so a changed app can't give itself Koins. The same account means the same wallet in Reader and Studio.
+'use strict';
+(function () {
+  const { el, icon } = K;
+  const T = () => K.together;
+  const signedIn = () => !!T()?.signedIn?.();
+  K.views ||= {};   // Studio has no page list of its own like the Reader's
+  const S = { wallet: null, owned: {}, look: null, records: [], more: true, rates: null, ratesAt: 0, items: null, filter: 'all', loaded: 0 };
+
+  // ---------- the coin ----------
+  K.koin = (size = 18, cls = '') => el('img.koin' + cls, { src: K.koinImg || 'img/koin.svg', alt: '', width: size, height: size, draggable: false, 'aria-hidden': 'true' });
+  const fmt = n => Number(n || 0).toLocaleString();
+  const short = n => { try { return new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 }).format(n); } catch { return fmt(n); } };   // 1.2K, 1B: for the sidebar
+  const amountEl = (n, size = 16, sign) => el('span.k-amt', K.koin(size), el('b', { text: (sign && n > 0 ? '+' : '') + fmt(n) }));
+
+  // ---------- what Koins are worth, in the money you pick ----------
+  const POPULAR = ['USD', 'NGN', 'EUR', 'GBP', 'CAD', 'AUD', 'GHS', 'KES', 'ZAR', 'INR', 'JPY', 'BRL', 'PHP', 'MXN', 'EGP', 'IDR'];
+  const cur = () => K.data.settings.koinCurrency || 'USD';
+  async function rates(force) {
+    if (S.rates && !force && Date.now() - S.ratesAt < 3600e3) return S.rates;
+    try { S.rates = await T().api('/v1/koins/rates'); S.ratesAt = Date.now(); } catch { S.rates ||= { rates: { USD: 1 }, perKoin: 0.1 }; }
+    return S.rates;
+  }
+  function money(koins) {
+    const r = S.rates, c = cur(), rate = r?.rates?.[c] ?? (c === 'USD' ? 1 : null);
+    if (rate == null) return '';
+    const v = Math.abs(koins) * (r?.perKoin || 0.1) * rate;
+    try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: c, currencyDisplay: 'narrowSymbol', maximumFractionDigits: v >= 1000 ? 0 : 2 }).format(v); }
+    catch { return v.toFixed(2) + ' ' + c; }
+  }
+  const curName = c => { try { return new Intl.DisplayNames(undefined, { type: 'currency' }).of(c); } catch { return c; } };
+  function currencyPick(onChange) {
+    const have = Object.keys(S.rates?.rates || { USD: 1 }), rest = have.filter(c => !POPULAR.includes(c)).sort();
+    const sel = el('select.k-cur', { title: 'Show the value in', 'aria-label': 'Show the value in', onchange: () => { K.data.settings.koinCurrency = sel.value; K.save('settings'); onChange?.(); } },
+      el('optgroup', { label: 'Popular' }, ...POPULAR.filter(c => have.includes(c) || c === 'USD').map(c => el('option', { value: c, text: c + ' · ' + curName(c), selected: c === cur() }))),
+      rest.length ? el('optgroup', { label: 'All' }, ...rest.map(c => el('option', { value: c, text: c + ' · ' + curName(c), selected: c === cur() }))) : null);
+    return sel;
+  }
+
+  // ---------- talking to the server ----------
+  async function load() {
+    const j = await T().api('/v1/koins/wallet');
+    Object.assign(S, { wallet: j.wallet, owned: j.owned || {}, look: j.look, records: j.records || [], more: (j.records || []).length >= 20, loaded: Date.now(), koruId: j.koruId || S.koruId, gifts: j.gifts || S.gifts });
+    if (j.bonus) K.toast(`Welcome gift: ${j.bonus} Koins`, 'ok');
+    // gifts that came in since you last looked
+    const seen = K.data.settings.koinSeen, newest = Math.max(0, ...S.records.map(r => r.at));
+    const got = seen ? S.records.filter(r => r.kind === 'gift' && r.amount > 0 && r.at > seen) : [];
+    if (got.length === 1) K.toast(`${got[0].note.split(':')[0]}: ${fmt(got[0].amount)} Koins`, 'ok');
+    else if (got.length > 1) K.toast(`${got.length} gifts: ${fmt(got.reduce((t, r) => t + r.amount, 0))} Koins`, 'ok');
+    if (newest && newest !== seen) { K.data.settings.koinSeen = newest; K.save('settings'); }
+    paintChip();
+    return j;
+  }
+  async function more() {
+    const last = S.records.at(-1); if (!last) return;
+    const j = await T().api('/v1/koins/history?limit=50&before=' + last.at);
+    S.records.push(...j.records.filter(r => !S.records.some(x => x.id === r.id))); S.more = j.more;
+  }
+  const reqId = () => 'r' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
+
+  // ---------- the record of every Koin ----------
+  const KIND = {
+    bonus: ['sparkle', r => 'Welcome gift'],
+    grant: ['sparkle', r => r.note || 'From the Koru team'],
+    gift: ['send', r => (r.note || (r.amount > 0 ? 'Gift received' : 'Gift sent')).split(':')[0]],
+    buy: ['coin', r => 'Bought: ' + (r.itemName || r.note || 'an item')],
+    spend: ['coin', r => r.note || 'Spent'],
+    hold: ['lock', r => r.note || 'Held for an order'],
+    release: ['check', r => r.amount > 0 ? (r.note || 'Order paid to you') : (r.note || 'Order paid out')],
+    refund: ['undo', r => r.note || 'Order cancelled: Koins back'],
+    fee: ['coin', r => 'Koru fee'],
+    correction: ['pencil', r => r.note || 'Correction by the Koru team']
+  };
+  const when = at => new Date(at).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const POTS = [['promo', 'Free Koins', 'From the welcome gift, gifts and the Koru team. Spend them anywhere in Koru; they can\'t be sent on or cashed out.'], ['earned', 'Earned', 'From other people in Market (when it opens).'], ['bought', 'Bought', 'Bought with money (not open yet).']];
+  function recordRow(r) {
+    const [ic, title] = KIND[r.kind] || ['coin', () => r.kind];
+    const detail = el('div.k-rec-more', { hidden: true },
+      el('dl', ...[
+        ['Record', r.id], ['When', new Date(r.at).toLocaleString(undefined, { dateStyle: 'full', timeStyle: 'medium' })], ['Type', r.kind],
+        ...POTS.filter(([k]) => r[k]).map(([k, n]) => [n, (r[k] > 0 ? '+' : '') + fmt(r[k])]),
+        ['Balance after', fmt(r.balance) + ' Koins'], r.amount ? ['Worth about', money(r.amount)] : null,
+        r.itemName ? ['Item', r.itemName] : null, r.note && r.note !== title(r) ? ['Note', r.note] : null, r.ref ? ['Related', r.ref] : null, r.by && r.kind === 'grant' ? ['Given by', 'The Koru team'] : null
+      ].filter(Boolean).flatMap(([a, b]) => [el('dt', { text: a }), el('dd', { text: b })])),
+      el('button.btn.small', { onclick: e => { e.stopPropagation(); navigator.clipboard?.writeText(r.id); K.toast('Record number copied', 'ok'); } }, icon('copy'), 'Copy record number'));
+    const amt = r.amount;
+    return el('div.k-rec', { onclick: () => { detail.hidden = !detail.hidden; } },
+      el('div.k-rec-row',
+        el('span.k-rec-ic.' + r.kind, icon(ic)),
+        el('div.k-rec-t', el('b', { text: title(r) }), el('small.muted', { text: when(r.at) + ' · ' + r.id })),
+        el('div.k-rec-n', amt ? el('b.' + (amt > 0 ? 'in' : 'out'), { text: (amt > 0 ? '+' : '−') + fmt(Math.abs(amt)) }) : el('b.zero', { text: '0' }),
+          el('small.muted', { text: 'Balance ' + fmt(r.balance) }))),
+      detail);
+  }
+  const FILTERS = [['all', 'All'], ['in', 'Received'], ['out', 'Spent'], ['held', 'Held']];
+  const pass = r => S.filter === 'all' || (S.filter === 'in' ? r.amount > 0 : S.filter === 'out' ? r.amount < 0 && r.kind !== 'hold' : r.kind === 'hold' || r.kind === 'release' && !r.amount || r.kind === 'refund');
+  function csv() {
+    const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+    const rows = [['Record', 'When', 'Type', 'What', 'Koins', 'Free', 'Earned', 'Bought', 'Balance after', 'Worth (' + cur() + ')', 'Related'],
+      ...S.records.map(r => [r.id, new Date(r.at).toISOString(), r.kind, (KIND[r.kind]?.[1] || (() => r.kind))(r), r.amount, r.promo, r.earned, r.bought, r.balance, money(r.amount), r.ref || ''])];
+    const a = el('a', { href: URL.createObjectURL(new Blob([rows.map(x => x.map(q).join(',')).join('\r\n')], { type: 'text/csv' })), download: 'koru-koins-records.csv' });
+    document.body.append(a); a.click(); a.remove();
+  }
+
+  // ---------- the wallet ----------
+  K.views.wallet = async function (root, r, alive) {
+    root.append(el('div.head', el('div', el('h1', { text: 'Koru Wallet' }), el('div.sub', { text: 'Your Koins, with every one on record.' }))));
+    if (!signedIn()) return root.append(el('div.empty', K.koin(64), el('h3', { text: 'Sign in to use Koins' }), el('p', { text: 'Koins belong to your Koru account, the same in Koru Reader and Koru Studio. New accounts get 25 Koins as a welcome gift.' }), el('a.btn.primary', { href: '#/settings' }, 'Sign in')));
+    const box = el('div', el('div.spinner'));
+    root.append(box);
+    try { await Promise.all([load(), rates()]); } catch (e) { if (alive()) box.replaceChildren(K.errorBox(e)); return; }
+    if (!alive()) return;
+    const list = el('div.k-recs'), moreBox = el('div');
+    const paintList = () => {
+      const shown = S.records.filter(pass);
+      list.replaceChildren(...(shown.length ? shown.map(recordRow) : [el('p.muted.k-none', { text: S.records.length ? 'No records of this kind yet.' : 'No records yet.' })]));
+      moreBox.replaceChildren(...(S.more ? [el('button.btn', { onclick: async e => { e.currentTarget.disabled = true; try { await more(); } catch (er) { K.toast(er.message, 'error'); } paintList(); } }, icon('refresh'), 'Show older records')] : []));
+    };
+    const w = S.wallet, worth = el('div.k-worth');
+    const paintWorth = () => worth.replaceChildren(el('span', { text: '≈ ' + money(w.balance) }), currencyPick(() => { paintWorth(); paintList(); chart?.redraw(); conv?.paint(); }));
+    paintWorth();
+    const hero = el('div.k-hero.glass',
+      el('div.k-hero-coin', K.koin(84, '.spin')),
+      el('div.k-hero-t', el('small', { text: 'Your Koins' }), el('div.k-big', { text: fmt(w.balance) }), worth,
+        el('small.muted.k-fine', { text: 'Worth at the price Koins sell for (1 Koin = $0.10). Koins are for spending in Koru; they can\'t be turned into money yet.' })),
+      el('div.k-pots', ...POTS.map(([k, n, about]) => el('div.k-pot', { title: about }, el('small', { text: n }), el('b', { text: fmt(w[k]) }))),
+        el('div.k-pot', { title: 'Reserved for Market orders until they\'re approved or cancelled.' }, el('small', { text: 'Held' }), el('b', { text: fmt(w.held) }))));
+    const seg = el('div.seg.k-filter', ...FILTERS.map(([k, n]) => el('button' + (S.filter === k ? '.on' : ''), { onclick: e => { S.filter = k; seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); paintList(); } }, n)));
+    const chart = chartCard(), conv = converter();
+    box.replaceChildren(hero,
+      el('div.row.k-acts', el('a.btn.primary', { href: '#/store' }, K.koin(18), 'Koin Shop'), el('button.btn', { onclick: () => sendKoins(() => { root.replaceChildren(); K.views.wallet(root, r, alive); }) }, icon('send'), 'Send'), el('button.btn', { onclick: getKoins }, icon('plus'), 'Get Koins')),
+      S.koruId ? el('div.k-myid', el('small.muted', { text: 'Your Koru ID, for getting gifts' }), el('b.mono', { text: S.koruId }),
+        el('button.btn.small', { onclick: () => navigator.clipboard?.writeText(S.koruId).then(() => K.toast('Koru ID copied', 'ok'), () => {}) }, icon('copy'), 'Copy')) : null,
+      el('div.k-charts', chart, conv),
+      el('div.section', el('h2', { text: 'Records' }), el('span.sp'), el('button.btn.small', { onclick: csv, title: 'Download these records as a spreadsheet (CSV)' }, icon('download'), 'Download')),
+      seg, list, moreBox);
+    paintList();
+  };
+
+  // ---------- your Koins over time (from your records) and a converter ----------
+  // Every record keeps the balance after it, so the line is exact: it steps at each record and is flat in between.
+  const RANGES = [['1W', 7], ['1M', 30], ['3M', 90], ['1Y', 365], ['All', 0]];
+  async function allRecords() {
+    if (S.all && S.allAt === S.loaded) return S.all;
+    const got = [...S.records]; let more = S.more;
+    for (let i = 0; more && i < 10; i++) {   // up to about 2,000 records back
+      const last = got.at(-1); if (!last) break;
+      const j = await T().api('/v1/koins/history?limit=200&before=' + last.at);
+      got.push(...j.records.filter(x => !got.some(y => y.id === x.id))); more = j.more;
+    }
+    S.all = got.sort((a, b) => a.at - b.at); S.allAt = S.loaded;
+    return S.all;
+  }
+  const shortDate = (t, long) => new Date(t).toLocaleDateString(undefined, long ? { day: 'numeric', month: 'short', year: 'numeric' } : { day: 'numeric', month: 'short' });
+  function chartCard() {
+    const range = () => K.data.settings.koinRange || '1M';
+    const big = el('div.k-ch-big'), change = el('div.k-ch-change'), plot = el('div.k-ch-plot', el('div.spinner')), axis = el('div.k-ch-axis');
+    const seg = el('div.seg.k-ch-seg', ...RANGES.map(([k]) => el('button' + (k === range() ? '.on' : ''), { onclick: e => { K.data.settings.koinRange = k; K.save('settings'); seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); draw(); } }, k)));
+    const card = el('div.k-chart.glass', el('div.k-ch-head', el('div', el('small.muted', { text: 'Your Koins over time' }), big, change), seg), plot, axis);
+    let recs = null;
+    async function draw() {
+      if (!recs) { try { recs = await allRecords(); } catch (e) { plot.replaceChildren(el('p.muted', { text: 'The chart didn\'t load: ' + e.message })); return; } }
+      const now = Date.now(), days = RANGES.find(x => x[0] === range())?.[1] ?? 30, first = recs[0]?.at ?? now;
+      const from = days ? now - days * 864e5 : Math.min(first, now - 864e5);
+      const before = [...recs].reverse().find(x => x.at < from), start = before ? before.balance : 0;
+      const pts = [{ t: from, v: start }, ...recs.filter(x => x.at >= from).map(x => ({ t: x.at, v: x.balance, r: x })), { t: now, v: S.wallet?.balance ?? recs.at(-1)?.balance ?? 0 }];
+      const vals = pts.map(p => p.v), lo = Math.min(...vals), hi = Math.max(...vals), pad = (hi - lo) * .1 || Math.max(1, hi * .1);
+      const y0 = Math.max(0, lo - pad), y1 = hi + pad, W = 600, H = 200;
+      const X = t => (t - from) / (now - from || 1) * W, Y = v => H - (v - y0) / (y1 - y0 || 1) * H;
+      let d = `M0 ${Y(pts[0].v).toFixed(1)}`;
+      for (let i = 1; i < pts.length; i++) d += ` H${X(pts[i].t).toFixed(1)} V${Y(pts[i].v).toFixed(1)}`;
+      const up = pts.at(-1).v >= start;
+      const svg = `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="kchg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="currentColor" stop-opacity=".32"/><stop offset="1" stop-color="currentColor" stop-opacity="0"/></linearGradient></defs>`
+        + `<path d="${d} V${H} H0 Z" fill="url(#kchg)"/><path d="${d}" fill="none" stroke="currentColor" stroke-width="2.2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>`;
+      const line = el('i.k-ch-line', { hidden: true }), dot = el('i.k-ch-dot', { hidden: true }), tip = el('div.k-ch-tip', { hidden: true });
+      const area = el('div.k-ch-area.' + (up ? 'up' : 'down'), { innerHTML: svg });
+      area.append(line, dot, tip, el('span.k-ch-y.top', { text: fmt(Math.round(y1)) }), el('span.k-ch-y.bot', { text: fmt(Math.round(y0)) }));
+      const at = t => { let v = pts[0].v, r = null; for (const p of pts) { if (p.t > t) break; v = p.v; r = p.r || r; } return { v, r }; };
+      const show = e => {
+        const box = area.getBoundingClientRect(), fx = Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)), t = from + fx * (now - from), { v, r } = at(t);
+        line.hidden = dot.hidden = tip.hidden = false;
+        line.style.left = dot.style.left = fx * 100 + '%'; dot.style.top = Y(v) / H * 100 + '%';
+        tip.replaceChildren(el('b', { text: fmt(v) + ' Koins' }), el('span', { text: (money(v) ? '≈ ' + money(v) + ' · ' : '') + shortDate(t, true) }), r ? el('small.muted', { text: (KIND[r.kind]?.[1] || (() => r.kind))(r) }) : null);
+        tip.style.left = Math.min(Math.max(fx * 100, 18), 82) + '%';
+      };
+      area.addEventListener('pointermove', show); area.addEventListener('pointerdown', show);
+      area.addEventListener('pointerleave', () => { line.hidden = dot.hidden = tip.hidden = true; });
+      plot.replaceChildren(area);
+      const mid = from + (now - from) / 2;
+      axis.replaceChildren(el('span', { text: shortDate(from, days >= 365 || !days) }), el('span', { text: shortDate(mid, days >= 365 || !days) }), el('span', { text: 'Now' }));
+      const bal = pts.at(-1).v, diff = bal - start;
+      big.replaceChildren(el('b', { text: fmt(bal) + ' Koins' }), money(bal) ? el('span', { text: ' = ' + money(bal) }) : null);
+      change.className = 'k-ch-change ' + (diff > 0 ? 'in' : diff < 0 ? 'out' : '');
+      change.textContent = (diff > 0 ? '+' : diff < 0 ? '−' : '') + fmt(Math.abs(diff)) + ' Koins' + (money(diff) && diff ? ' (' + money(diff) + ')' : '') + ' ' + ({ '1W': 'this week', '1M': 'this month', '3M': 'in 3 months', '1Y': 'this year', All: 'since you joined' })[range()];
+    }
+    draw();
+    card.redraw = draw;
+    return card;
+  }
+  // Koins ⇄ your money, at the price Koins sell for
+  function converter() {
+    const r = () => S.rates?.rates?.[cur()] ?? (cur() === 'USD' ? 1 : null), per = () => (S.rates?.perKoin || 0.1);
+    const k = el('input.txt', { type: 'number', min: 0, step: 1, value: 100, 'aria-label': 'Koins' });
+    const m = el('input.txt', { type: 'number', min: 0, step: 'any', 'aria-label': 'Money' });
+    const one = el('small.muted'), sym = el('span.k-cv-cur');
+    const round = v => Math.round(v * 100) / 100;
+    const fromK = () => { const v = Number(k.value) || 0, x = r(); m.value = x == null ? '' : round(v * per() * x); };
+    const fromM = () => { const v = Number(m.value) || 0, x = r(); k.value = x ? Math.round(v / (per() * x)) : ''; };
+    const paint = () => { sym.textContent = cur(); one.textContent = `1 Koin = ${money(1) || '$0.10'}` + (S.rates?.updated ? ' · rates from ' + shortDate(S.rates.updated, true) : ''); fromK(); };
+    k.oninput = fromK; m.oninput = fromM;
+    paint();
+    const box = el('div.k-conv.glass', el('small.muted', { text: 'Convert (pick the money at the top)' }),
+      el('div.k-cv-row', el('label.k-cv-f', el('span.k-cv-cur', K.koin(16), 'Koins'), k), el('span.k-cv-eq', { text: '⇄' }), el('label.k-cv-f', sym, m)),
+      one);
+    box.paint = paint;
+    return box;
+  }
+
+  // ---------- small dialogs ----------
+  function dialog(kids) {
+    const close = () => { wrap.classList.add('out'); setTimeout(() => wrap.remove(), 180); removeEventListener('keydown', esc); };
+    const esc = e => { if (e.key === 'Escape') close(); };
+    const wrap = el('div.k-dlg', { onclick: e => { if (e.target === wrap) close(); } }, el('div.k-dlg-box.glass', ...kids(close)));
+    document.body.append(wrap); addEventListener('keydown', esc);
+    return close;
+  }
+  // ---------- sending Koins as a gift, to someone's Koru ID ----------
+  // Only Koins you bought or earned can be sent, up to a limit a day; they arrive as free Koins (koru-api koins.js gift).
+  // Paying for things (Market, services) goes through escrow, never through gifts.
+  function sendKoins(after) {
+    const w = S.wallet || {}, g = S.gifts || { max: 500, day: 1000, left: 1000 }, can = Math.min(w.sendable || 0, g.max, g.left);
+    const id = el('input.txt', { placeholder: 'KR-XXXX-XXXX', maxLength: 14, autocomplete: 'off', spellcheck: false });
+    const n = el('input.txt', { type: 'number', min: 1, max: Math.max(1, can), step: 1, placeholder: 'How many' });
+    const note = el('input.txt', { placeholder: 'A note (optional)', maxLength: 140 });
+    const out = el('p.err', { hidden: true });
+    const say = t => { out.hidden = !t; out.textContent = t || ''; };
+    dialog(close => [el('div.k-dlg-coin', K.koin(56, '.spin')), el('h3', { text: 'Send Koins' }),
+      el('p.muted', { text: `Send a gift to anyone's Koru ID. Only Koins you bought or earned can be sent, up to ${fmt(g.max)} at a time and ${fmt(g.day)} a day. They arrive as free Koins: for spending, not for sending on.` }),
+      el('div.k-dlg-sum', el('span', { text: 'You can send' }), amountEl(Math.max(0, can)), el('span', { text: 'Left today' }), amountEl(g.left)),
+      el('label.k-field', el('span', { text: 'Their Koru ID' }), id), el('label.k-field', el('span', { text: 'Koins' }), n), el('label.k-field', el('span', { text: 'Note' }), note), out,
+      el('div.row', { style: { justifyContent: 'flex-end', gap: '8px' } }, el('button.btn', { onclick: close }, 'Cancel'),
+        el('button.btn.primary', { onclick: async e => {
+          const b = e.currentTarget, amount = Number(n.value), to = id.value.trim().toUpperCase();
+          if (!/^KR-[0-9A-Z]{4}-[0-9A-Z]{4}$/.test(to)) return say('A Koru ID looks like KR-XXXX-XXXX.');
+          if (!(Number.isInteger(amount) && amount > 0)) return say('Say how many Koins, as a whole number.');
+          if (amount > can) return say(can > 0 ? `You can send up to ${fmt(can)} Koins right now.` : 'You don\'t have Koins you can send. Free Koins (the welcome gift and gifts) are for spending.');
+          say(''); b.disabled = true; b.textContent = 'Checking…';
+          let who; try { who = await T().api('/v1/koins/gift/check', { method: 'POST', body: { to } }); } catch (er) { b.disabled = false; b.textContent = 'Next'; return say(er.message); }
+          close(); confirmSend(who, amount, note.value.trim(), after);
+        } }, 'Next'))]);
+    setTimeout(() => id.focus(), 60);
+  }
+  function confirmSend(who, amount, note, after) {
+    const request = reqId();   // the same request can't send twice, even if the button is pressed again
+    dialog(close => [el('div.k-dlg-to', who.avatar ? el('img', { src: who.avatar, alt: '', referrerpolicy: 'no-referrer' }) : el('b', { text: (who.name || '?').charAt(0).toUpperCase() }),
+        el('div', el('b', { text: who.name }), el('small.muted.mono', { text: who.koruId }))),
+      el('h3', { text: `Send ${fmt(amount)} Koins to ${who.name}?` }),
+      el('div.k-dlg-sum', el('span', { text: 'Sending' }), amountEl(amount), el('span', { text: 'Worth about' }), el('b', { text: money(amount) }), note ? el('span', { text: 'Note' }) : null, note ? el('b', { text: note }) : null),
+      el('p.muted', { text: 'Gifts can\'t be taken back. Check it\'s the right person.' }),
+      el('div.row', { style: { justifyContent: 'flex-end', gap: '8px' } }, el('button.btn', { onclick: close }, 'Cancel'),
+        el('button.btn.primary', { onclick: async e => {
+          const b = e.currentTarget; b.disabled = true; b.textContent = 'Sending…';
+          try {
+            const j = await T().api('/v1/koins/gift', { method: 'POST', body: { to: who.koruId, amount, note, request } });
+            S.wallet = j.wallet; if (j.record && !S.records.some(r => r.id === j.record.id)) S.records.unshift(j.record);
+            if (S.gifts) S.gifts.left = Math.max(0, S.gifts.left - (j.again ? 0 : amount));
+            paintChip(); close(); K.toast(`Sent ${fmt(amount)} Koins to ${who.name}`, 'ok'); after?.();
+          } catch (er) { K.toast(er.message, 'error'); b.disabled = false; b.textContent = 'Send'; }
+        } }, icon('send'), 'Send'))]);
+  }
+  const PACKS = [[50, 5], [100, 10], [250, 25], [500, 50]];
+  function getKoins() {
+    dialog(close => [el('h3', { text: 'Get Koins' }),
+      el('p.muted', { text: 'Buying Koins isn\'t open yet. For now Koins come as gifts: 25 when you join, and more from Koru events later.' }),
+      el('div.k-packs', ...PACKS.map(([n, usd]) => el('div.k-pack', K.koin(30), el('b', { text: fmt(n) + ' Koins' }), el('small.muted', { text: '$' + usd + (cur() !== 'USD' && money(n) ? ' · ≈ ' + money(n) : '') }), el('span.tag', { text: 'Soon' })))),
+      el('div.row', { style: { justifyContent: 'flex-end' } }, el('button.btn', { onclick: close }, 'Close'))]);
+  }
+  function confirmBuy(it, after) {
+    const bal = S.wallet?.balance || 0, left = bal - it.price;
+    dialog(close => [el('div.k-dlg-coin', K.koin(56, '.spin')), el('h3', { text: it.name }), el('p.muted', { text: it.about }),
+      el('div.k-dlg-sum', el('span', { text: 'Price' }), amountEl(it.price), el('span', { text: 'You have' }), amountEl(bal), el('span', { text: 'After' }), left >= 0 ? amountEl(left) : el('b.bad', { text: 'Not enough' })),
+      el('div.row', { style: { justifyContent: 'flex-end', gap: '8px' } }, el('button.btn', { onclick: close }, 'Cancel'),
+        el('button.btn.primary', { disabled: left < 0, onclick: async e => {
+          const b = e.currentTarget; b.disabled = true; b.textContent = 'Buying…';
+          try {
+            const j = await T().api('/v1/koins/buy', { method: 'POST', body: { item: it.id, request: reqId() } });
+            Object.assign(S, { wallet: j.wallet, owned: j.owned }); if (j.record) S.records.unshift(j.record);
+            paintChip(); close(); K.toast(`${it.name}: yours`, 'ok'); after?.();
+          } catch (er) { K.toast(er.message, 'error'); b.disabled = false; b.textContent = 'Buy'; }
+        } }, 'Buy'))]);
+  }
+
+  // ---------- premium themes: sent by the server to owners only ----------
+  async function applyTheme(id) {
+    const j = await T().api('/v1/koins/theme/' + encodeURIComponent(id)), t = j.theme;
+    K.theme.set({ colors: structuredClone(t.colors), accentGlow: t.accentGlow, coverGlow: t.coverGlow, textGlow: t.textGlow ?? 0, transition: t.transition, fx: t.fx, premium: id });
+    await setLook({ theme: id }).catch(() => {});
+    K.toast(j.name + ' is on', 'ok');
+  }
+  async function setLook(patch) {
+    const j = await T().api('/v1/koins/look', { method: 'POST', body: patch });
+    S.look = j.look; T()?.refresh?.().catch?.(() => {});
+    return j.look;
+  }
+  // a theme preview without the theme itself (that only comes to owners)
+  const PREVIEW = {
+    'theme.sakura-night': ['#12040d', '#ff5fa8', '#ffc2dc', 'petals'],
+    'theme.neon-rain': ['#02030f', '#00e5ff', '#ff2bd6', 'rain'],
+    'theme.golden-hour': ['#160a02', '#ffb347', '#ffe2a1', 'rays']
+  };
+
+  // ---------- the store ----------
+  const SECTIONS = [['theme', 'Premium themes', 'The whole app in a new look, with its own moving background. Others see it on your profile too.'],
+    ['bundle', 'Bundles', ''], ['frame', 'Frames', 'A frame around your picture in chat, on your profile and in friends lists.'],
+    ['name', 'Name effects', 'How your name shows in chat and on your profile.'], ['restore', 'Streaks', 'More restores for missed days, on top of the 5 free ones each month.']];
+  K.views.store = async function (root, r, alive) {
+    root.append(el('div.head', el('div', el('h1', { text: 'Koin Shop' }), el('div.sub', { text: 'Themes, frames and more, paid with Koins.' }))));
+    if (!signedIn()) return root.append(el('div.empty', K.koin(64), el('h3', { text: 'Sign in to use the Koin Shop' }), el('p', { text: 'Koins belong to your Koru account.' }), el('a.btn.primary', { href: '#/settings' }, 'Sign in')));
+    const box = el('div', el('div.spinner')); root.append(box);
+    let items;
+    try { const j = await T().api('/v1/koins/store'); items = j.items; Object.assign(S, { owned: j.owned || {}, wallet: j.wallet, look: j.look }); await rates(); } catch (e) { if (alive()) box.replaceChildren(K.errorBox(e)); return; }
+    if (!alive()) return;
+    const me = T().me?.() || {};
+    const paint = () => {
+      paintChip();
+      const cur = K.theme.current().premium;
+      const card = it => {
+        const own = S.owned[it.id], using = it.kind === 'theme' ? cur === it.id : it.kind === 'frame' ? S.look?.frame === it.id : it.kind === 'name' ? S.look?.name === it.id : false;
+        const pv = it.kind === 'theme' || it.kind === 'bundle' ? (() => { const ids = it.gives || [it.id]; return el('div.k-pv.theme', ...ids.map(id => { const [bg, a, b, fx] = PREVIEW[id] || ['#111', '#888', '#ccc', '']; return el('i', { dataset: { fx }, style: { '--bg': bg, '--a': a, '--b': b } }); })); })()
+          : it.kind === 'frame' ? el('div.k-pv', el('span.k-face.lk-' + it.id.replace('.', '-'), me.avatar ? el('img', { src: me.avatar, alt: '', referrerpolicy: 'no-referrer' }) : el('b', { text: (me.name || '?').charAt(0).toUpperCase() })))
+          : it.kind === 'name' ? el('div.k-pv', el('b.k-nameprev.lk-' + it.id.replace('.', '-'), { text: me.name || 'Your name' }))
+          : el('div.k-pv', el('span.k-restore', icon('refresh')), own ? el('span.tag', { text: own + ' left' }) : null);
+        const act = it.uses ? el('button.btn.primary.small', { onclick: () => confirmBuy(it, paint) }, K.koin(16), fmt(it.price))
+          : own ? (it.kind === 'bundle' ? el('span.tag.ok', { text: 'Owned' })
+            : el('button.btn.small' + (using ? '.on' : ''), { onclick: async e => {
+              e.currentTarget.disabled = true;
+              try {
+                if (it.kind === 'theme') { if (using) { K.theme.usePreset(K.theme.PRESETS[0]); await setLook({ theme: null }); K.toast('Back to the free looks', 'ok'); } else await applyTheme(it.id); }
+                else await setLook({ [it.kind]: using ? null : it.id });
+              } catch (er) { K.toast(er.message, 'error'); }
+              paint();
+            } }, using ? (it.kind === 'theme' ? 'Using · stop' : 'Showing · take off') : (it.kind === 'theme' ? 'Use theme' : 'Show it')))
+          : el('button.btn.primary.small', { onclick: () => confirmBuy(it, paint) }, K.koin(16), fmt(it.price));
+        return el('div.k-item.glass' + (own && !it.uses ? '.own' : ''), pv, el('div.k-item-t', el('b', { text: it.name }), el('small.muted', { text: it.about }), el('small.k-worth2', { text: '≈ ' + money(it.price) })), act);
+      };
+      box.replaceChildren(...SECTIONS.map(([k, n, sub]) => { const list = items.filter(i => i.kind === k); return list.length ? el('div.k-sec', el('div.section', el('h2', { text: n }), sub ? el('span.muted', { text: sub }) : null), el('div.k-grid', ...list.map(card))) : null; }).filter(Boolean),
+        el('p.muted.k-fine', { text: 'Bought items stay on your account, in Koru Reader and Koru Studio. Prices are set by Koru and can change; what you bought stays yours.' }));
+    };
+    paint();
+  };
+
+  // ---------- how Koins show elsewhere ----------
+  // the frame and name effect someone shows (from their profile; set only through the server, which checks they own it)
+  K.koinLook = {
+    face: p => p?.look?.frame ? '.lk-' + p.look.frame.replace('.', '-') : '',   // a class for K.el specs
+    name: p => p?.look?.name ? '.lk-' + p.look.name.replace('.', '-') : ''
+  };
+  // ---------- your Koins at the top right of every page (not while reading); a tap opens the wallet ----------
+  // On a phone it sits in the top bar (android.js); in Studio it's at the top of its pages.
+  const top = el('a.k-top', { href: '#/wallet' });
+  const topNum = n => n < 1e5 ? fmt(n) : short(n);   // 12,345 in full, 1.2M and 1B shortened
+  function paintChip() {
+    // on a PC's Library it sits just under Check updates; everywhere else at the top right
+    const lib = !document.documentElement.classList.contains('android') && [...document.querySelectorAll('.lib-check')].find(b => !b.closest('.view.leave'))?.parentNode;
+    const home = document.querySelector('.an-top .an-acts') || lib || document.querySelector('.main, #main');
+    if (home && top.parentNode !== home) home.prepend(top);
+    const n = signedIn() && S.wallet ? S.wallet.balance : null;
+    top.replaceChildren(K.koin(20), el('b', { text: n === null ? 'Koins' : topNum(n) }));
+    top.title = n === null ? 'Your Koru Wallet' : `Your Koru Wallet: ${fmt(n)} Koins`;
+    top.setAttribute('aria-label', top.title);
+    const r = location.hash.replace(/^#\/?/, '').split(/[/?]/)[0];
+    top.classList.toggle('on', r === 'wallet' || r === 'store');
+  }
+  // streak restores bought with Koins (lively.js asks before using the free ones up)
+  K.koinRestores = { left: () => S.owned?.restore || 0, use: async n => { for (let i = 0; i < n; i++) { const j = await T().api('/v1/koins/use', { method: 'POST', body: { item: 'restore' } }); S.owned = j.owned; } } };
+  K.koins = { load, rates, money, fmt, state: S, applyTheme, setLook, amountEl, paintChip };
+  // keep the balance fresh after sign-in, when you come back to Koru and as you move between pages
+  const quiet = () => { if (!signedIn()) { S.wallet = null; return paintChip(); } if (!S.loaded || Date.now() - S.loaded > 60e3) load().catch(() => {}); else paintChip(); };
+  addEventListener('focus', quiet); addEventListener('hashchange', quiet); document.addEventListener('koru-ready', () => setTimeout(quiet, 800));
+  setTimeout(quiet, 2500); setTimeout(paintChip, 300);
+})();

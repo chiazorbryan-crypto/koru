@@ -26,10 +26,13 @@ export const AUDIO_TYPES = ['audio/webm', 'audio/ogg', 'audio/mp4', 'audio/mpeg'
 export const MAX_MEDIA = 14 * 1024 * 1024;
 
 export const prof = u => { try { return JSON.parse(u.profile || '{}') || {}; } catch { return {}; } };
+// the Koin store's frame, name effect and premium theme someone shows (set only through koins.js, which checks they own it)
+const LOOK_RE = { frame: /^frame\.[a-z-]{1,30}$/, name: /^name\.[a-z-]{1,30}$/, theme: /^theme\.[a-z-]{1,30}$/ };
+const lookOf = l => { const o = {}; if (l && typeof l === 'object') for (const k of Object.keys(LOOK_RE)) if (typeof l[k] === 'string' && LOOK_RE[k].test(l[k])) o[k] = l[k]; return Object.keys(o).length ? o : null; };
 // how someone shows up in lists
 export const person = u => {
   const p = prof(u);
-  return { id: u.id, login: u.login, name: u.nick || u.name || u.login, avatar: p.avatar || u.avatar || null, status: STATUSES.includes(p.status) ? p.status : 'online', custom: p.custom || '', color: p.color || null };
+  return { id: u.id, login: u.login, name: u.nick || u.name || u.login, avatar: p.avatar || u.avatar || null, status: STATUSES.includes(p.status) ? p.status : 'online', custom: p.custom || '', color: p.color || null, ...(lookOf(p.look) ? { look: lookOf(p.look) } : {}) };
 };
 // the full profile card
 export const card = u => { const p = prof(u); return { ...person(u), bio: p.bio || '', pronouns: p.pronouns || '', banner: p.banner || null, theme: p.theme || null, joined: u.joined || null, stats: p.stats || null }; };

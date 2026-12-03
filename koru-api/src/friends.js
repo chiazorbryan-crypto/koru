@@ -8,7 +8,7 @@ export const pair = (a, b) => (a < b ? [a, b] : [b, a]);
 export const dmKey = (a, b) => pair(a, b).join(':');
 
 // What anyone signed in may see. Status, custom status and what they read are for friends (and people in the same crew).
-const open = u => { const p = person(u); return { id: p.id, login: p.login, name: p.name, avatar: p.avatar, color: p.color }; };
+const open = u => { const p = person(u); return { id: p.id, login: p.login, name: p.name, avatar: p.avatar, color: p.color, ...(p.look ? { look: p.look } : {}) }; };   // look: the Koin frame, name effect and theme, meant to be seen
 export function openCard(u) {
   const c = card(u), s = c.stats;
   return { ...open(u), bio: c.bio, pronouns: c.pronouns, banner: c.banner, theme: c.theme, joined: c.joined, stats: s ? { streak: s.streak, chapters: s.chapters, hours: s.hours, badges: s.badges } : null };
