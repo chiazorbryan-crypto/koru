@@ -26,7 +26,7 @@ import java.util.regex.Pattern;
  *   GET  /k/info                    app version, platform ("android"), downloads folder
  *   GET  /k/fetch?u=&lt;url&gt;&amp;accept=  a site request (only the allowed sites), returned as-is
  *   GET  /k/store/&lt;key&gt;, PUT        saved JSON (library, history, settings)
- *   POST /k/dl/start|cancel|delete, GET /k/dl/queue|list, GET /k/dl/file/&lt;series&gt;/&lt;chapter&gt;/&lt;file&gt;, GET /k/dl/cbz?...
+ *   POST /k/dl/start|cancel|pause|resume|delete, GET /k/dl/queue|list, GET /k/dl/file/&lt;series&gt;/&lt;chapter&gt;/&lt;file&gt;, GET /k/dl/cbz?...
  *   POST /k/dl/share?(same as cbz)  Android only: writes the .cbz to the external cache and opens the share sheet
  *   GET  /k/gpu, PUT /k/gpu         fixed answer (the WebView always draws with the GPU)
  *   POST /k/open-external {url}, /k/open-downloads, /k/window-icon, /k/fullscreen, /k/relaunch
@@ -185,6 +185,8 @@ public final class KoruBackend {
 
     if (p.equals("/k/dl/start") && method.equals("POST")) return downloads.start(Js.parseBody(body));
     if (p.equals("/k/dl/cancel") && method.equals("POST")) return downloads.cancel(Js.parseBody(body));
+    if (p.equals("/k/dl/pause") && method.equals("POST")) return downloads.pause(Js.parseBody(body), true);
+    if (p.equals("/k/dl/resume") && method.equals("POST")) return downloads.pause(Js.parseBody(body), false);
     if (p.equals("/k/dl/queue") && method.equals("GET")) return downloads.queueView();
     if (p.equals("/k/dl/list") && method.equals("GET")) return downloads.list();
     if (p.equals("/k/dl/delete") && method.equals("POST")) return downloads.delete(Js.parseBody(body));

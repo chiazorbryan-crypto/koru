@@ -25,6 +25,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -98,8 +99,13 @@ final class Downloads {
     volatile String state = "queued";
     volatile String error;
     volatile boolean cancelled;
+    volatile boolean paused;          // pause asked for: stops after the pages in flight, keeps the rest for later
     volatile long finishedAt;
+    String[] files;                   // pages saved so far (kept while paused, so it carries on from there)
+    final AtomicLong bytes = new AtomicLong();
+    final AtomicBoolean running = new AtomicBoolean();
   }
+  private static boolean live(Job j) { return "queued".equals(j.state) || "downloading".equals(j.state) || "paused".equals(j.state); }
 
   private static JSONObject jobView(Job j) {
     return Js.obj("id", j.id, "seriesTitle", j.seriesTitle, "chapterName", j.chapterName, "provider", j.provider, "seriesSlug", j.seriesSlug,
@@ -111,7 +117,7 @@ final class Downloads {
     long now = System.currentTimeMillis();
     for (Iterator<Job> it = queue.iterator(); it.hasNext(); ) {
       Job j = it.next();
-      if (j.finishedAt > 0 && now - j.finishedAt > KEEP_FINISHED_MS && !"queued".equals(j.state) && !"downloading".equals(j.state)) it.remove();
+      if (j.finishedAt > 0 && now - j.finishedAt > KEEP_FINISHED_MS && !live(j)) it.remove();
     }
   }
 
@@ -133,7 +139,7 @@ final class Downloads {
     synchronized (queue) {
       prune();
       boolean active = false;
-      for (Job j : queue) if (j.id.equals(id) && ("queued".equals(j.state) || "downloading".equals(j.state))) { active = true; break; }
+      for (Job j : queue) if (j.id.equals(id) && live(j)) { active = true; break; }
       if (!active) {
         final Job job = new Job();
         job.id = id;
@@ -159,11 +165,31 @@ final class Downloads {
       for (Job j : queue) {
         if (j.id.equals(id) || "*".equals(id)) {
           j.cancelled = true;
-          if ("queued".equals(j.state)) { j.state = "cancelled"; j.finishedAt = System.currentTimeMillis(); }
+          if ("paused".equals(j.state)) { final File part = new File(chapterDir(j.provider, j.seriesSlug, j.chapterSlug).getPath() + ".part"); io.execute(() -> Js.deleteRecursive(part)); j.files = null; }
+          if ("queued".equals(j.state) || "paused".equals(j.state)) { j.state = "cancelled"; j.finishedAt = System.currentTimeMillis(); }
         }
       }
     }
     return Res.ok();
+  }
+
+  /** Pause or resume a series' downloads ({series: "provider:slug"} or "*"), or one chapter ({id}). */
+  Res pause(JSONObject b, boolean pause) {
+    String id = b.optString("id", ""), series = b.optString("series", "");
+    synchronized (queue) {
+      for (final Job j : queue) {
+        boolean pick = !id.isEmpty() ? j.id.equals(id) : "*".equals(series) || (j.provider + ":" + j.seriesSlug).equals(series);
+        if (!pick || j.cancelled) continue;
+        if (pause && ("queued".equals(j.state) || "downloading".equals(j.state))) { j.paused = true; if ("queued".equals(j.state)) j.state = "paused"; }
+        else if (!pause && ("paused".equals(j.state) || j.paused)) {
+          j.paused = false;
+          if ("paused".equals(j.state)) { j.state = "queued"; if (!j.running.get()) runner.execute(() -> run(j)); }
+        }
+      }
+      JSONArray jobs = new JSONArray();
+      for (Job j : queue) jobs.put(jobView(j));
+      return json200("ok", true, "jobs", jobs);
+    }
   }
 
   Res queueView() {
@@ -176,14 +202,16 @@ final class Downloads {
   }
 
   private void run(Job job) {
-    if (job.cancelled || !"queued".equals(job.state)) return;
+    if (job.cancelled || !"queued".equals(job.state) || job.paused) return;
+    if (!job.running.compareAndSet(false, true)) return;   // already running (resumed twice quickly)
     try {
       runJob(job);
     } catch (Throwable t) {
       job.state = job.cancelled ? "cancelled" : "failed";
       job.error = job.cancelled ? null : "Some pages wouldn't download. Try again.";
     } finally {
-      job.finishedAt = System.currentTimeMillis();
+      job.running.set(false);
+      if (!live(job)) job.finishedAt = System.currentTimeMillis();
     }
   }
 
@@ -216,18 +244,21 @@ final class Downloads {
     saveCover(job);
     File dir = chapterDir(job.provider, job.seriesSlug, job.chapterSlug);
     final File part = new File(dir.getPath() + ".part");
-    Js.deleteRecursive(part);
-    if (!part.mkdirs() && !part.isDirectory()) throw new IOException("Couldn't create the folder");
     final int n = job.pages.size();
-    final String[] files = new String[n];
-    final AtomicLong bytes = new AtomicLong();
+    if (job.files == null) { Js.deleteRecursive(part); job.files = new String[n]; job.bytes.set(0); job.done.set(0); }   // a fresh start; a resumed one keeps its pages
+    if (!part.mkdirs() && !part.isDirectory()) throw new IOException("Couldn't create the folder");
+    final String[] files = job.files;
+    final AtomicLong bytes = job.bytes;
     final AtomicInteger next = new AtomicInteger();
     final AtomicReference<Exception> fail = new AtomicReference<>();
     try {
+     for (;;) {   // again if it was resumed while the last pages were still finishing
+      next.set(0);
       List<Future<?>> workers = new ArrayList<>();
       for (int w = 0; w < Math.min(3, n); w++) workers.add(io.submit(() -> {
-        while (!job.cancelled && fail.get() == null) {
+        while (!job.cancelled && !job.paused && fail.get() == null) {
           int i = next.getAndIncrement();
+          while (i < n && files[i] != null) i = next.getAndIncrement();
           if (i >= n) break;
           Exception last = null;
           for (int attempt = 0; attempt < 3 && !job.cancelled; attempt++) {
@@ -260,7 +291,11 @@ final class Downloads {
       for (Future<?> f : workers) f.get();
       if (job.cancelled) throw new IOException("cancelled");
       if (fail.get() != null) throw fail.get();
-      for (String f : files) if (f == null) throw new IOException("missing page");
+      if (job.paused) { job.state = "paused"; return; }
+      boolean all = true;
+      for (String f : files) if (f == null) { all = false; break; }
+      if (all) break;
+     }
       JSONArray fa = new JSONArray();
       for (String f : files) fa.put(f);
       SimpleDateFormat iso = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US);
@@ -276,6 +311,7 @@ final class Downloads {
       job.state = "done";
     } catch (Exception e) {
       Js.deleteRecursive(part);
+      job.files = null;
       job.state = job.cancelled ? "cancelled" : "failed";
       job.error = job.cancelled ? null : "Some pages wouldn't download. Try again.";
     }

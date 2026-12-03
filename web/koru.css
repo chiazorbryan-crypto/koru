@@ -325,6 +325,7 @@ html.title-grad .head h1, html.title-grad .hero h1, html.title-grad .section h2,
 .dlbtn svg.ring circle { fill: none; stroke-width: 3; }
 .dlbtn svg.ring .tr { stroke: rgba(255,255,255,.12); }
 .dlbtn svg.ring .pr { stroke: var(--accent-solid); stroke-linecap: round; transition: stroke-dashoffset var(--t); }
+.dlbtn.paused svg.ring .pr { stroke: var(--muted); }
 .selbar { position: sticky; bottom: 10px; display: flex; align-items: center; gap: 10px; padding: 10px 14px; margin-top: 14px; z-index: 5; animation: rise-in var(--t) var(--ease); }
 
 /* downloads */
@@ -564,6 +565,8 @@ html.plain .nav-btn .dotb, html.plain .card .newb { box-shadow: none; }
 .card:hover .dlcount { opacity: 0; }
 .qgroup { display: flex; gap: 14px; padding: 14px; margin-bottom: 12px; }
 .qgroup .th { width: 64px; height: 90px; border-radius: 10px; overflow: hidden; flex: none; background: var(--glass); }
+.qgroup.paused .bar i { background: color-mix(in srgb, var(--muted) 70%, transparent); } .qgroup.paused .th { opacity: .7; }
+.qgroup .qbody > .row .btn.small { flex: none; }
 .qgroup .th img { width: 100%; height: 100%; object-fit: cover; }
 .qgroup .qbody { flex: 1; min-width: 0; display: grid; gap: 8px; align-content: start; }
 .qrow { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; font-size: .9em; }

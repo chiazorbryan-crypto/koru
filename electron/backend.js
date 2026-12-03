@@ -8,6 +8,8 @@
 //   PUT  /k/store/<key>          save JSON
 //   POST /k/dl/start             queue a chapter download {provider, seriesSlug, seriesTitle, cover, chapterSlug, chapterName, number, pages:[url]}
 //   POST /k/dl/cancel {id}       stop a queued or running download
+//   POST /k/dl/pause {series}|{id}   pause a series' downloads ("provider:slug", or "*" for all); pages already saved are kept
+//   POST /k/dl/resume {series}|{id}  carry on from where they stopped
 //   POST /k/dl/delete {id}|{series}  remove a downloaded chapter, or a whole series
 //   GET  /k/dl/queue             what is downloading now
 //   GET  /k/dl/list              everything downloaded
@@ -169,6 +171,8 @@ export function createBackend({ dataDir, downloadsDir, version = '0.0.0', platfo
   // ---------- downloads ----------
   const queue = [];          // jobs waiting or running, in order
   let running = null;
+  const live = j => j.state === 'queued' || j.state === 'downloading' || j.state === 'paused';   // still in the queue
+  const seriesKey = j => j.provider + ':' + j.seriesSlug;
 
   function jobView(j) {
     return { id: j.id, seriesTitle: j.seriesTitle, chapterName: j.chapterName, provider: j.provider, seriesSlug: j.seriesSlug,
@@ -192,16 +196,20 @@ export function createBackend({ dataDir, downloadsDir, version = '0.0.0', platfo
     await writeAtomic(metaFile, JSON.stringify(meta));
   }
 
+  // A paused chapter keeps its .part folder and the pages it has (job.files), and carries on from there.
   async function runJob(job) {
     job.state = 'downloading';
     await saveCover(job);
     const dir = chapterDir(job.provider, job.seriesSlug, job.chapterSlug);
     const part = dir + '.part';
+    if (!job.files) { await fsp.rm(part, { recursive: true, force: true }).catch(() => {}); job.files = new Array(job.pages.length); job.bytes = 0; job.done = 0; }
     await fsp.mkdir(part, { recursive: true });
-    const files = new Array(job.pages.length);
-    let bytes = 0, next = 0;
+    const files = job.files;
+    let next = 0;
     async function worker() {
-      while (next < job.pages.length && !job.cancelled) {
+      while (!job.cancelled && !job.paused) {
+        while (next < job.pages.length && files[next]) next++;
+        if (next >= job.pages.length) break;
         const i = next++;
         let lastErr;
         for (let attempt = 0; attempt < 3 && !job.cancelled; attempt++) {
@@ -213,7 +221,7 @@ export function createBackend({ dataDir, downloadsDir, version = '0.0.0', platfo
             const buf = Buffer.from(await r.arrayBuffer());
             const name = String(i + 1).padStart(4, '0') + '.' + ext;
             await fsp.writeFile(path.join(part, name), buf);
-            files[i] = name; bytes += buf.length; job.done++;
+            files[i] = name; job.bytes += buf.length; job.done++;
             lastErr = null;
             break;
           } catch (e) { lastErr = e; await new Promise(r => setTimeout(r, 800 * (attempt + 1))); }
@@ -222,18 +230,24 @@ export function createBackend({ dataDir, downloadsDir, version = '0.0.0', platfo
       }
     }
     try {
-      await Promise.all([worker(), worker(), worker()]);
-      if (job.cancelled) throw new Error('cancelled');
+      for (;;) {   // again if it was resumed while the last pages were still finishing
+        next = 0;
+        await Promise.all([worker(), worker(), worker()]);
+        if (job.cancelled) throw new Error('cancelled');
+        if (job.paused) { job.state = 'paused'; return; }
+        if (files.every(Boolean)) break;
+      }
       await writeAtomic(path.join(part, 'chapter.json'), JSON.stringify({
         id: job.id, provider: job.provider, seriesSlug: job.seriesSlug, seriesTitle: job.seriesTitle,
         chapterSlug: job.chapterSlug, chapterName: job.chapterName, number: job.number ?? null,
-        files, bytes, savedAt: new Date().toISOString(), auto: !!job.auto
+        files, bytes: job.bytes, savedAt: new Date().toISOString(), auto: !!job.auto
       }));
       await fsp.rm(dir, { recursive: true, force: true });
       await fsp.rename(part, dir);
       job.state = 'done';
     } catch (e) {
       await fsp.rm(part, { recursive: true, force: true }).catch(() => {});
+      job.files = null;
       job.state = job.cancelled ? 'cancelled' : 'failed';
       job.error = job.cancelled ? null : 'Some pages wouldn\'t download. Try again.';
     }
@@ -247,7 +261,7 @@ export function createBackend({ dataDir, downloadsDir, version = '0.0.0', platfo
     try { await runJob(job); } finally {
       running = null;
       // Finished jobs stay visible for a minute so the Downloads page can show them.
-      setTimeout(() => { const i = queue.indexOf(job); if (i >= 0 && job.state !== 'queued' && job.state !== 'downloading') queue.splice(i, 1); }, 60000);
+      if (!live(job)) setTimeout(() => { const i = queue.indexOf(job); if (i >= 0 && !live(job)) queue.splice(i, 1); }, 60000);
       pump();
     }
   }
@@ -403,7 +417,7 @@ export function createBackend({ dataDir, downloadsDir, version = '0.0.0', platfo
         const pages = Array.isArray(b.pages) ? b.pages.map(unwrap).filter(allowedUrl) : [];
         if (!b.provider || !b.seriesSlug || !b.chapterSlug || !pages.length) return json(400, { error: 'Nothing to download.' });
         const id = dlId(b.provider, b.seriesSlug, b.chapterSlug);
-        if (!queue.some(j => j.id === id && (j.state === 'queued' || j.state === 'downloading'))) {
+        if (!queue.some(j => j.id === id && live(j))) {
           queue.push({ id, provider: String(b.provider), seriesSlug: String(b.seriesSlug), seriesTitle: String(b.seriesTitle || b.seriesSlug),
             cover: b.cover || null, chapterSlug: String(b.chapterSlug), chapterName: String(b.chapterName || b.chapterSlug),
             number: b.number ?? null, pages, done: 0, state: 'queued', auto: !!b.auto });
@@ -413,8 +427,26 @@ export function createBackend({ dataDir, downloadsDir, version = '0.0.0', platfo
       }
       if (p === '/k/dl/cancel' && method === 'POST') {
         const { id } = JSON.parse(req.body || '{}');
-        for (const j of queue) if (j.id === id || id === '*') { j.cancelled = true; if (j.state === 'queued') j.state = 'cancelled'; }
+        for (const j of queue) if (j.id === id || id === '*') {
+          j.cancelled = true;
+          if (j.state === 'queued' || j.state === 'paused') {
+            if (j.state === 'paused') fsp.rm(chapterDir(j.provider, j.seriesSlug, j.chapterSlug) + '.part', { recursive: true, force: true }).catch(() => {});
+            j.state = 'cancelled'; j.files = null;
+            setTimeout(() => { const i = queue.indexOf(j); if (i >= 0 && !live(j)) queue.splice(i, 1); }, 60000);
+          }
+        }
         return json(200, { ok: true });
+      }
+      if ((p === '/k/dl/pause' || p === '/k/dl/resume') && method === 'POST') {
+        const b = JSON.parse(req.body || '{}'), pick = j => b.id ? j.id === b.id : b.series === '*' || seriesKey(j) === b.series;
+        const pause = p === '/k/dl/pause';
+        for (const j of queue) {
+          if (!pick(j) || j.cancelled) continue;
+          if (pause && (j.state === 'queued' || j.state === 'downloading')) { j.paused = true; if (j.state === 'queued') j.state = 'paused'; }
+          if (!pause && (j.state === 'paused' || j.paused)) { j.paused = false; if (j.state === 'paused') j.state = 'queued'; }
+        }
+        if (!pause) pump();
+        return json(200, { ok: true, jobs: queue.map(jobView) });
       }
       if (p === '/k/dl/queue' && method === 'GET') return json(200, { jobs: queue.map(jobView) });
       if (p === '/k/dl/list' && method === 'GET') {
