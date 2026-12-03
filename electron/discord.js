@@ -5,7 +5,7 @@ import net from 'node:net';
 
 // Koru's applications on discord.com/developers (public numbers, not secrets). Empty = not set up.
 export const DISCORD_ID = { reader: '1577056755517493268', studio: '1577057482918854717' };
-const LINK = 'https://github.com/chiazorbryan-crypto/koru/releases/latest';
+const LINK = 'https://koru-reader.github.io/';   // Koru's website (downloads), not a personal GitHub page
 const ICON = 'https://raw.githubusercontent.com/chiazorbryan-crypto/koru/main/build/icon.png';   // Koru's own picture, when there's no cover
 const PIPES = Array.from({ length: 10 }, (_, i) => `\\\\?\\pipe\\discord-ipc-${i}`);
 const text = (s, max = 128) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > max ? t.slice(0, max - 1) + '…' : t.length === 1 ? t + ' ' : t; };   // Discord wants 2 to 128 letters

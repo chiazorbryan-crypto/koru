@@ -352,11 +352,22 @@
       const own = phone && site(i);
       const u = own ? '/k/fetch?u=' + encodeURIComponent(own) + '&accept=' + encodeURIComponent(ACCEPT) + (K.incognito() ? '' : '&img=1')
         : /^(\/|koru:)/.test(url) ? url : '/k/fetch?u=' + encodeURIComponent(url) + '&accept=' + encodeURIComponent(ACCEPT);
-      const r = await fetch(u);
-      if (!r.ok) throw new Error('Page answered ' + r.status);
-      const b = await r.blob();
-      files.set(i, b);
-      return b;
+      // a shaky connection or a busy image server: tried up to 3 times (after 1 s, then 3 s) before "tap to retry".
+      // A page the site says isn't there (404, 403) isn't asked for again.
+      for (let tries = 0; ; tries++) {
+        try {
+          const r = await fetch(u);
+          if (!r.ok) throw Object.assign(new Error('Page answered ' + r.status), { status: r.status });
+          const b = await r.blob();
+          if (!b.size) throw new Error('Empty page');
+          files.set(i, b);
+          return b;
+        } catch (e) {
+          const again = tries < 2 && !(e.status >= 400 && e.status < 500 && e.status !== 408 && e.status !== 429);
+          if (!again || state !== s) throw e;
+          await new Promise(res => setTimeout(res, tries ? 3000 : 1000));
+        }
+      }
     };
     const failed = i => { imgs[i].parentElement.classList.remove('prev'); const ph = imgs[i].nextSibling; ph.textContent = 'Page didn\'t load · tap to retry'; ph.style.fontSize = '14px'; ph.style.cursor = 'pointer'; };
     const ambFrom = (i, src, w, h) => {
@@ -500,7 +511,13 @@
         im.classList.add('ready'); st[i] = 'ready';
         dims[i] = [im.naturalWidth, im.naturalHeight]; onDims(i);
       });
-      im.addEventListener('error', () => { if (!im.getAttribute('src') || st[i] !== 'loading') return; st[i] = ''; failed(i); });
+      im.addEventListener('error', () => {
+        if (!im.getAttribute('src') || st[i] !== 'loading') return;
+        // page mode: asked again twice (after 1 s, then 3 s) before "tap to retry"
+        const n = im._tries = (im._tries || 0) + 1, src = im.getAttribute('src');
+        if (n <= 2) { setTimeout(() => { if (st[i] === 'loading' && im.getAttribute('src') === src) { im.removeAttribute('src'); im.src = src; } }, n === 1 ? 1000 : 3000); return; }
+        im._tries = 0; st[i] = ''; failed(i);
+      });
       const ph = el('div.ph', { text: String(i + 1) });
       ph.onclick = () => { if (st[i]) return; ph.textContent = String(i + 1); ph.style.fontSize = ''; ph.style.cursor = ''; files.delete(i); load(i); };
       const wrap = el('div.pg', { dataset: { i } }, im, ph);

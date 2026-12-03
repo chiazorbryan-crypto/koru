@@ -18,7 +18,10 @@ import java.util.regex.Pattern;
  * release's .apk and hands it to Android's installer. Only .apk files attached to this repo's releases are used.
  */
 final class Updater {
-  static final String REPO = "chiazorbryan-crypto/koru";
+  // Koru's repo is moving to the Koru-reader organization: the new address is asked first, the old one is the fallback
+  // (GitHub also redirects it once it has moved). .apk files are taken from either.
+  static final String[] REPOS = { "Koru-reader/koru", "chiazorbryan-crypto/koru" };
+  static final String REPO = REPOS[0];
   private static final String KEY_NAME = "update-key";
   private static final Pattern KEY_RE = Pattern.compile("^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$");
 
@@ -40,9 +43,15 @@ final class Updater {
   }
 
   static String api() { return KoruBackend.GH_API + "/repos/" + REPO; }
+  static String api(String repo) { return KoruBackend.GH_API + "/repos/" + repo; }
+  static boolean fromKoru(String url) {
+    if (url == null) return false;
+    for (String r : REPOS) if (url.startsWith(api(r) + "/releases/assets/")) return true;
+    return false;
+  }
 
   private static final class Info {
-    String version, name, notes, url, assetName, assetApi;
+    String version, name, notes, url, assetName, assetApi, assetSha;
     long assetSize;
     boolean hasAsset;
   }
@@ -88,7 +97,10 @@ final class Updater {
     }
     String k = key();
     GitHub.Answer r;
-    try { r = GitHub.call(api() + "/releases/latest", "GET", null, k, "application/vnd.github+json", 30000); }
+    try {
+      r = null;
+      for (String repo : REPOS) { r = GitHub.call(api(repo) + "/releases/latest", "GET", null, k, "application/vnd.github+json", 30000); if (r.status != 404) break; }
+    }
     catch (IOException e) { throw new Exception("Couldn't reach GitHub. Check your connection and try again."); }
     if (r.status == 404 || r.status == 401) throw new KeyError(k != null ? "That GitHub key can't read the Koru repo. Check its access, or make a new one." : "Your Koru repo is private, so Koru needs a read-only GitHub key to see new versions.");
     if (!r.ok()) throw new Exception(r.status == 403 ? "GitHub is busy, try again in a bit." : "Couldn't reach GitHub (" + r.status + ").");
@@ -102,6 +114,8 @@ final class Updater {
       String n = a.optString("name", "");
       if (n.toLowerCase(java.util.Locale.ROOT).endsWith(".apk")) {
         info.hasAsset = true; info.assetName = n; info.assetSize = a.optLong("size", 0); info.assetApi = a.optString("url", "");
+        String dg = a.optString("digest", "");
+        info.assetSha = dg.matches("^sha256:[0-9a-f]{64}$") ? dg.substring(7) : null;
         break;
       }
     }
@@ -146,7 +160,8 @@ final class Updater {
   }
 
   private File download(Info info, Job j) throws Exception {
-    if (!info.hasAsset || info.assetApi == null || !info.assetApi.startsWith(api() + "/releases/assets/")) throw new Exception("No installer found in that release.");
+    if (!info.hasAsset || !fromKoru(info.assetApi)) throw new Exception("No installer found in that release.");
+    java.security.MessageDigest sha = java.security.MessageDigest.getInstance("SHA-256");
     if (!cacheDir.isDirectory() && !cacheDir.mkdirs() && !cacheDir.isDirectory()) throw new Exception("Couldn't save the update.");
     File file = new File(cacheDir, "Koru-update.apk");
     File part = new File(cacheDir, "Koru-update.apk.part");
@@ -156,6 +171,7 @@ final class Updater {
       int n;
       while ((n = in.read(buf)) != -1) {
         out.write(buf, 0, n);
+        sha.update(buf, 0, n);
         j.done += n;
         if (j.done > info.assetSize) break;
       }
@@ -170,6 +186,16 @@ final class Updater {
       //noinspection ResultOfMethodCallIgnored
       part.delete();
       throw new Exception("The download was incomplete. Try again.");
+    }
+    // the .apk must be exactly the one GitHub has on record for this release (its sha256 fingerprint)
+    if (info.assetSha != null) {
+      StringBuilder hex = new StringBuilder();
+      for (byte b : sha.digest()) hex.append(String.format(java.util.Locale.ROOT, "%02x", b));
+      if (!hex.toString().equals(info.assetSha)) {
+        //noinspection ResultOfMethodCallIgnored
+        part.delete();
+        throw new Exception("The download didn't match the release, so it wasn't installed. Try again.");
+      }
     }
     //noinspection ResultOfMethodCallIgnored
     file.delete();

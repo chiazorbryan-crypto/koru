@@ -10,9 +10,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import https from 'node:https';
+import crypto from 'node:crypto';
 
-const REPO = 'chiazorbryan-crypto/koru';
-const API = `https://api.github.com/repos/${REPO}`;
+// Koru's repo is moving to the Koru-reader organization: the new address is asked first and the old one is
+// the fallback (GitHub also redirects the old one once it has moved). Installers are taken from either.
+const REPOS = ['Koru-reader/koru', 'chiazorbryan-crypto/koru'];
+const APIS = REPOS.map(r => `https://api.github.com/repos/${r}`);
+const fromKoru = url => APIS.some(a => String(url || '').startsWith(a + '/releases/assets/'));
 const ASSET = /^Koru-Setup-(\d+\.\d+\.\d+)\.exe$/;
 const KEYFILE = () => path.join(app.getPath('userData'), 'update-key.bin');
 
@@ -33,7 +37,8 @@ const headers = (extra = {}) => { const k = getKey(); return { 'User-Agent': 'Ko
 
 async function check(force) {
   if (latest && !force && Date.now() - checkedAt < 30 * 60e3) return latest;
-  const r = await net.fetch(API + '/releases/latest', { headers: headers({ Accept: 'application/vnd.github+json' }) });
+  let r;
+  for (const api of APIS) { r = await net.fetch(api + '/releases/latest', { headers: headers({ Accept: 'application/vnd.github+json' }) }); if (r.status !== 404) break; }
   if (r.status === 404 || r.status === 401) throw Object.assign(new Error(getKey() ? 'That GitHub key can\'t read the Koru repo. Check its access, or make a new one.' : 'Your Koru repo is private, so Koru needs a read-only GitHub key to see new versions.'), { code: 'key' });
   if (!r.ok) throw new Error(r.status === 403 ? 'GitHub is busy, try again in a bit.' : 'Couldn\'t reach GitHub (' + r.status + ').');
   const rel = await r.json();
@@ -41,7 +46,7 @@ async function check(force) {
   const version = (rel.tag_name || '').replace(/^v/, '');
   latest = {
     version, name: rel.name || 'Koru ' + version, notes: String(rel.body || '').slice(0, 4000), url: rel.html_url,
-    asset: asset ? { name: asset.name, size: asset.size, api: asset.url } : null
+    asset: asset ? { name: asset.name, size: asset.size, api: asset.url, sha: /^sha256:([0-9a-f]{64})$/.exec(asset.digest || '')?.[1] || null } : null
   };
   checkedAt = Date.now();
   return latest;
@@ -67,22 +72,24 @@ export async function fetchAsset(apiUrl, hdrs) {
 
 async function download(info) {
   const a = info.asset;
-  if (!a || !a.api.startsWith(API + '/releases/assets/')) throw new Error('No installer found in that release.');
+  if (!a || !fromKoru(a.api)) throw new Error('No installer found in that release.');
   const file = path.join(os.tmpdir(), a.name);
   job = { state: 'downloading', done: 0, total: a.size };
   const r = await fetchAsset(a.api, headers());
   if (!r.ok || !r.body) throw new Error('Download failed (' + r.status + ').');
   const out = fs.createWriteStream(file + '.part');
-  const reader = r.body.getReader();
+  const reader = r.body.getReader(), hash = crypto.createHash('sha256');
   try {
     for (;;) {
       const { done, value } = await reader.read();
       if (done) break;
-      job.done += value.length;
+      job.done += value.length; hash.update(value);
       if (!out.write(Buffer.from(value))) await new Promise(res => out.once('drain', res));
     }
   } finally { await new Promise(res => out.end(res)); }
   if (job.done !== a.size) { fs.rmSync(file + '.part', { force: true }); throw new Error('The download was incomplete. Try again.'); }
+  // the installer must be exactly the one GitHub has on record for this release (its sha256 fingerprint)
+  if (a.sha && hash.digest('hex') !== a.sha) { fs.rmSync(file + '.part', { force: true }); throw new Error('The download didn\'t match the release, so it wasn\'t installed. Try again.'); }
   fs.renameSync(file + '.part', file);
   return file;
 }
