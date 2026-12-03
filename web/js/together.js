@@ -5,7 +5,8 @@
 //  - Friends (friends.js): search a username, send a request, and once it's accepted the two of you have a direct chat.
 //    Servers without friends (the old one) still show crews instead, where the owner adds people by GitHub username.
 //  - Reader: "Read together" shares where you are; friends tap "Read with them" and their Koru follows your page
-//    as you scroll, into the next chapter too. Touching the pages yourself pauses following; "Catch up" jumps back.
+//    as you scroll, into the next chapter too. Both can turn the pages: whoever scrolls moves everyone (the one who
+//    started can switch that off, then touching the pages yourself pauses following and "Catch up" jumps back).
 //  - Chat: replies, emoji reactions, edit/delete, pins, bookmarks, reminders, forward, search, emoji picker,
 //    meme stickers, pictures and GIFs, voice messages. Messages travel over one live WebSocket: they show the
 //    moment they're sent, a dead connection is noticed within seconds and re-opened, and anything missed while
@@ -334,9 +335,10 @@
     } else if (m.t === 'pos') {
       const key = String(m.user);
       if (m.user === meId()) return;   // your other device
+      if (m.pos?.drive) { driven(m); return; }   // someone reading with you turned the page
       const was = !!T.rt[key];
       if (m.pos) T.rt[key] = { name: m.name, pos: m.pos, at: m.at }; else delete T.rt[key];
-      if (T.follow === key) { if (m.pos) { if (!T.paused) K.readerGoto?.(m.pos); } else { K.toast(m.name + ' stopped reading together'); stopFollow(true); } }
+      if (T.follow === key) { if (m.pos) { if (!T.paused && !driving()) { quietUntil = Date.now() + 700; K.readerGoto?.(m.pos); } } else { K.toast(m.name + ' stopped reading together'); stopFollow(true); } }
       else if (m.pos && !was) invite(key);
       paintReading(); paintPill(); if (isDm()) K.friends?.paint();
     } else if (m.t === 'typing') {
@@ -407,11 +409,15 @@
   T.joinFriend = joinFriend;
 
   // ---------- reading together ----------
-  let posT = 0, lastSent = '';
+  let posT = 0, lastSent = '', driveUntil = 0, quietUntil = 0, drove = false, driveT = 0;
+  const both = () => cfg().both !== false;   // both can turn the pages (the one who started decides)
+  const driving = () => Date.now() < driveUntil;   // you're scrolling yourself right now
   function sharePos(force) {
     if (!T.hosting) return;
-    const p = K.readerPos?.();
-    if (!p) return;   // a chapter is loading: keep sharing the last spot (stopping is only ever on purpose)
+    if (!force && Date.now() < quietUntil) return;   // you were just moved by them: don't send it back
+    const r = K.readerPos?.();
+    if (!r) return;
+    const p = { ...r, both: both() };   // a chapter is loading: keep sharing the last spot (stopping is only ever on purpose)
     const s = JSON.stringify(p);
     if (!force && s === lastSent) return;
     if (dms()) { lastSent = s; for (const l of T.links.values()) if (l.ws?.readyState === 1) l.ws.send(JSON.stringify({ t: 'pos', pos: p })); return; }
@@ -431,7 +437,11 @@
         if (l.hello) { l.hello = false; ws.send(JSON.stringify({ t: 'send', kind: 'together', text: 'started reading together', data: p, nonce: nonce() })); }
         ws.send(JSON.stringify({ t: 'pos', pos: p }));
       };
-      ws.onmessage = e => { if (e.data !== 'pong' && /^\{"t":"closed","closed":true/.test(e.data)) unlink(conv); };
+      ws.onmessage = e => {
+        if (e.data === 'pong') return;
+        if (/^\{"t":"closed","closed":true/.test(e.data)) { unlink(conv); return; }
+        if (/^\{"t":"pos"/.test(e.data)) { try { const m = JSON.parse(e.data); if (m.pos?.drive && m.user !== meId()) driven(m); } catch {} }
+      };
       ws.onclose = () => { clearInterval(l.ping); if (l.stop) return; l.retry = setTimeout(go, Math.min(15000, 500 * 2 ** ++l.tries)); };
     };
     go();
@@ -478,10 +488,33 @@
     paintPill();
   }
   T.followUser = follow;
-  function stopFollow(quiet) { if (!T.follow) return; T.follow = null; T.paused = false; paintPill(); if (!quiet) K.toast('Stopped following'); }
-  const pause = e => { if (T.follow && !T.paused && e.target?.closest?.('.reader .pages')) { T.paused = true; paintPill(); } };
+  function stopFollow(quiet) { if (!T.follow) return; T.follow = null; T.paused = false; clearInterval(driveT); driveT = 0; if (drove) { drove = false; send({ t: 'pos', pos: null }); } paintPill(); if (!quiet) K.toast('Stopped following'); }
+  // can the person you follow be moved by you? (they started with both turning the pages)
+  const shared = () => !!(T.follow && T.rt[T.follow]?.pos?.both);
+  // you scrolled, tapped or pressed a key in the pages
+  const touched = () => {
+    if (T.hosting) { driveUntil = Date.now() + 1500; return; }   // their page turns wait while you scroll
+    if (!T.follow || T.paused) return;
+    if (!shared()) { T.paused = true; paintPill(); return; }
+    driveUntil = Date.now() + 1500;
+    if (!driveT) driveT = setInterval(() => {   // while you scroll, everyone comes along
+      const r = K.readerPos?.();
+      if (r && T.follow) { const s = JSON.stringify(r); if (s !== lastSent) { lastSent = s; if (send({ t: 'pos', pos: { ...r, drive: 1 } })) drove = true; } }
+      if (!driving()) { clearInterval(driveT); driveT = 0; }
+    }, 150);
+  };
+  const pause = e => { if (e.target?.closest?.('.reader .pages')) touched(); };
   for (const ev of ['wheel', 'touchstart', 'pointerdown']) document.addEventListener(ev, pause, { passive: true, capture: true });
-  document.addEventListener('keydown', e => { if (T.follow && !T.paused && document.documentElement.classList.contains('reading') && /Arrow|Page|Space|^ $/.test(e.key + e.code)) { T.paused = true; paintPill(); } }, true);
+  document.addEventListener('keydown', e => { if (document.documentElement.classList.contains('reading') && /Arrow|Page|Space|^ $/.test(e.key + e.code)) touched(); }, true);
+  // someone reading with you turned the page: come along, unless you're scrolling yourself right now
+  function driven(m) {
+    const key = String(m.user);
+    if (T.hosting) {
+      if (!both() || driving()) return;
+      quietUntil = Date.now() + 700; lastSent = '';
+      K.readerGoto?.(m.pos);
+    } else if (T.follow === key && !T.paused && !driving()) { quietUntil = Date.now() + 700; K.readerGoto?.(m.pos); }
+  }
   window.addEventListener('hashchange', () => setTimeout(() => {
     if (document.documentElement.classList.contains('reading')) return;
     if (T.hosting) T.toggleHost();
@@ -492,9 +525,11 @@
     if (!T.hosting && !T.follow) { pill?.remove(); return; }
     if (!pill) { pill = el('div.tg-pill.glass'); document.body.append(pill); }
     const others = T.members.filter(m => m.online && m.id !== meId()).map(m => m.name);
-    if (T.hosting && dms()) pill.replaceChildren(el('i.tg-live'), el('span', { text: 'Reading together with ' + [...T.links.values()].map(l => l.name).join(', ') }), el('button.btn.small', { onclick: () => T.toggleHost() }, 'Stop'));
+    const bothBtn = () => el('button.btn.small.tg-both' + (both() ? '.on' : ''), { title: both() ? 'Both of you can turn the pages. Click so only you can.' : 'Only you turn the pages. Click so both of you can.', 'aria-pressed': String(both()), onclick: () => { setCfg({ both: !both() }); sharePos(true); paintPill(); K.toast(both() ? 'Both of you can turn the pages' : 'Only you turn the pages now', 'ok'); } }, icon('users'), both() ? 'Both turn pages' : 'Only me');
+    if (T.hosting && dms()) pill.replaceChildren(el('i.tg-live'), el('span', { text: 'Reading together with ' + [...T.links.values()].map(l => l.name).join(', ') }), bothBtn(), el('button.btn.small', { onclick: () => T.toggleHost() }, 'Stop'));
     else if (T.hosting) pill.replaceChildren(el('i.tg-live'), el('span', { text: 'Reading together' + (others.length ? ' · ' + others.join(', ') + ' online' : '') }),
-      el('button.btn.small', { onclick: () => T.toggleHost() }, 'Stop'));
+      bothBtn(), el('button.btn.small', { onclick: () => T.toggleHost() }, 'Stop'));
+    else if (shared() && !T.paused) pill.replaceChildren(el('i.tg-live'), el('span', { text: 'Reading with ' + nameOf(T.follow) + ' · you both turn the pages' }), el('button.btn.small', { onclick: () => stopFollow() }, 'Stop'));
     else pill.replaceChildren(...[el('i.tg-live' + (T.paused ? '.off' : '')), el('span', { text: (T.paused ? 'Paused · ' : 'Following ') + nameOf(T.follow) }),
       T.paused ? el('button.btn.small.primary', { onclick: () => { T.paused = false; const r = T.rt[T.follow]; if (r?.pos) K.readerGoto?.(r.pos); paintPill(); } }, 'Catch up') : null,
       el('button.btn.small', { onclick: () => stopFollow() }, 'Stop')].filter(Boolean));

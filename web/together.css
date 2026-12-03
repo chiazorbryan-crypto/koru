@@ -308,3 +308,4 @@ html.lite .tg-compose, html.lite div.tg-side { backdrop-filter: none; }
   .tg-fbtns .btn { min-height: 40px; }
 }
 .tg-again { margin: 0 0 12px; padding: 12px 14px; border-radius: 12px; background: color-mix(in srgb, var(--accent-solid) 18%, transparent); }
+.tg-pill .tg-both { gap: 6px; } .tg-pill .tg-both.on { background: var(--accent-solid, #7c6cff); color: #fff; border-color: transparent; } .tg-pill .tg-both svg { width: 15px; height: 15px; }

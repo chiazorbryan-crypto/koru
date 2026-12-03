@@ -79,17 +79,25 @@
   };
 
   // ---------- Explore: the creators you subscribed to ----------
+  let seen = 0;
   function row() {
+    if (Date.now() - seen > 10 * 60e3) { seen = Date.now(); setTimeout(check, 300); }   // opening Explore fetches their latest pictures too (at most every 10 minutes)
     const all = Object.entries(list()).sort((a, b) => (b[1].fresh || 0) - (a[1].fresh || 0) || a[1].name.localeCompare(b[1].name)); if (!all.length) return null;
     return el('div.csubs', el('div.muted', { text: 'Subscribed' }), el('div.crow', all.map(([id, c]) => el('a.csub', { href: '#/creator/' + id, title: c.fresh ? c.name + ' added something new' : c.name }, face(c), el('span', { text: c.name }), c.fresh ? el('i.dotb') : null))));
   }
   // new works and chapters from them: looked at after start, then every three hours
+  let checking = false;
   async function check() {
-    if (off() || document.visibilityState !== 'visible') return; const news = [];
+    if (checking) return; checking = true; try { await checkNow(); } finally { checking = false; }
+  }
+  async function checkNow() {
+    if (off() || document.visibilityState !== 'visible') return; const news = []; let looks = false;
     for (const [id, c] of Object.entries(list()).slice(0, 80)) {
-      try { const d = await ask('/creators/' + id); if (!list()[id]) continue; const now = works(d), old = c.works || {}, fresh = (d.works || []).filter(w => !(w.id in old) || (w.latest ?? 0) > old[w.id]); if (fresh.length) { c.fresh = (c.fresh || 0) + fresh.length; news.push([c.name, fresh[0], !(fresh[0].id in old)]); } c.works = { ...old, ...now }; c.name = d.name; c.avatar = d.avatar; }
+      try { const d = await ask('/creators/' + id); if (!list()[id]) continue; const now = works(d), old = c.works || {}, fresh = (d.works || []).filter(w => !(w.id in old) || (w.latest ?? 0) > old[w.id]); if (fresh.length) { c.fresh = (c.fresh || 0) + fresh.length; news.push([c.name, fresh[0], !(fresh[0].id in old)]); } c.works = { ...old, ...now }; if (c.name !== d.name || c.avatar !== d.avatar) looks = true; c.name = d.name; c.avatar = d.avatar; }
       catch (e) { if (e.status !== 404) break; }
     }
+    if (looks && !news.length) K.save('settings');   // a new picture or name shows without opening their page
+    if (looks || news.length) for (const old of document.querySelectorAll('.csubs')) { const fresh = row(); if (fresh) old.replaceWith(fresh); }
     if (news.length) { K.save('settings'); const [name, w, isNew] = news[0]; K.toast(news.length > 1 ? `${news.length} creators you subscribed to added something` : isNew ? `${name} has a new work: ${w.title}` : `${name}: ${w.title}, chapter ${w.latest}`, 'ok'); }
   }
   K.fans = { like, author, row, check, start() { setTimeout(check, 9000); setInterval(check, 3 * 36e5); } };
