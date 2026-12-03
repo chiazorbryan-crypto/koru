@@ -10,6 +10,7 @@
     ['stats', 'Stats', 'chart'],
     ['chat', 'Chat', 'chat'],
     ['music', 'Music', 'music'],
+    ['wallet', 'Wallet', 'coin'],
     ['settings', 'Settings', 'settings']
   ];
 
@@ -40,7 +41,7 @@
   function movePill() {
     const pill = $('.nav-pill'), on = $('.nav-btn.on');
     if (!pill) return;
-    if (!on || K.theme.current().sideMin) { pill.style.opacity = 0; return; }
+    if (!on || !on.offsetWidth || K.theme.current().sideMin) { pill.style.opacity = 0; return; }
     pill.style.opacity = 1;
     pill.style.width = on.offsetWidth + 'px';
     pill.style.height = on.offsetHeight + 'px';
@@ -76,7 +77,7 @@
     if (r.name === 'read') { K.openReader(r.parts[0], r.parts[1], r.parts[2]); return; }
     K.closeReader?.(true);
     const render = K.views[r.name] || K.views.library;
-    const navId = r.name === 'series' || r.name === 'creator' ? (sessionStorage.getItem('koru-from') || 'library') : r.name === 'local' ? 'downloads' : r.name === 'wrapped' ? 'stats' : r.name;
+    const navId = r.name === 'series' || r.name === 'creator' ? (sessionStorage.getItem('koru-from') || 'library') : r.name === 'local' ? 'downloads' : r.name === 'wrapped' ? 'stats' : r.name === 'store' ? 'wallet' : r.name;
     if (r.name !== 'series' && r.name !== 'creator') sessionStorage.setItem('koru-from', r.name === 'local' ? 'downloads' : K.views[r.name] ? r.name : 'library');
     $$('.nav-btn').forEach(b => b.classList.toggle('on', b.dataset.nav === navId));
     movePill();

@@ -568,7 +568,7 @@
   const hue = id => (Number(id) * 137.508) % 360;
   const PRESENCE = { online: 'Online', idle: 'Idle', dnd: 'Do Not Disturb', offline: 'Offline', invisible: 'Invisible' };
   function face(p, size = '', withDot) {
-    const f = el('span.tg-face' + size, { style: { '--h': hue(p.id) }, title: p.name, onclick: e => { e.stopPropagation(); showProfile(p.id, e.currentTarget); } },
+    const f = el('span.tg-face' + size + (K.koinLook?.face(p) || ''), { style: { '--h': hue(p.id) }, title: p.name, onclick: e => { e.stopPropagation(); showProfile(p.id, e.currentTarget); } },
       p.avatar ? el('img', { src: p.avatar, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : el('b', { text: (p.name || '?').trim().charAt(0).toUpperCase() }));
     if (withDot) f.append(el('i.tg-dot.' + (p.presence || 'offline'), { title: PRESENCE[p.presence || 'offline'] }));
     return f;
@@ -640,7 +640,7 @@
       first ? face(who, '.big') : el('time.tg-side', { text: timeOf(m.at || Date.now()) }),
       el('div.tg-col',
         quote,
-        first ? el('div.tg-who', el('b', { text: who.name || m.name, onclick: e => showProfile(m.user, e.currentTarget) }), el('time', { text: (dayOf(m.at || Date.now()) === 'Today' ? '' : dayOf(m.at) + ' ') + timeOf(m.at || Date.now()) })) : null,
+        first ? el('div.tg-who', el('b' + (K.koinLook?.name(who) || ''), { text: who.name || m.name, onclick: e => showProfile(m.user, e.currentTarget) }), el('time', { text: (dayOf(m.at || Date.now()) === 'Today' ? '' : dayOf(m.at) + ' ') + timeOf(m.at || Date.now()) })) : null,
         m.fwd ? el('div.tg-fwd', icon('forward'), 'Forwarded from ' + m.fwd) : null,
         el('div.tg-body', ...body.filter(Boolean), m.edited && !m.deleted ? el('small.tg-edited', { text: '(edited)' }) : null, m.pinned ? el('small.tg-pintag', icon('pin'), 'pinned') : null),
         reacts),

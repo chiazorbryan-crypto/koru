@@ -79,15 +79,18 @@
     while (missed.length < 8 && !kept(days, m) && !isPaused(day(m))) { missed.push(day(m)); m.setDate(m.getDate() - 1); }
     let before = 0; { const b = new Date(m); while (before < 5000 && (kept(days, b) || isPaused(day(b)))) { if (kept(days, b)) before++; b.setDate(b.getDate() - 1); } }
     const left = Math.max(0, RESTORES - (keepAll().used[monthKey()] || 0));
-    const canRestore = missed.length > 0 && missed.length <= 7 && before > 0 && missed.length <= left;
-    return { n, today, paused: pausedNow, missed, lost: before, left, canRestore };
+    const bought = K.koinRestores?.left() || 0;   // streak restores bought with Koins, used after the free ones
+    const canRestore = missed.length > 0 && missed.length <= 7 && before > 0 && missed.length <= left + bought;
+    return { n, today, paused: pausedNow, missed, lost: before, left, bought, canRestore };
   }
-  function restoreStreak() {
+  async function restoreStreak() {
     const s = streak();
-    if (!s.canRestore) { K.toast(s.missed.length > s.left ? `You'd need ${s.missed.length} restores, and you have ${s.left} left this month.` : 'Nothing to restore.', 'error'); return; }
+    if (!s.canRestore) { K.toast(s.missed.length > s.left + s.bought ? `You'd need ${s.missed.length} restores, and you have ${s.left + s.bought}. More are in the Koin Store.` : 'Nothing to restore.', 'error'); return; }
+    const free = Math.min(s.left, s.missed.length), paid = s.missed.length - free;
+    if (paid) { try { await K.koinRestores.use(paid); } catch (e) { K.toast(e.message, 'error'); return; } }   // the server counts them down first
     const k = keep();
     for (const d of s.missed) k.restored[d] = true;
-    k.used[monthKey()] = (k.used[monthKey()] || 0) + s.missed.length;
+    k.used[monthKey()] = (k.used[monthKey()] || 0) + free;
     K.save('stats');
     const now = streak();
     K.toast(`Streak restored: ${now.n} ${now.n === 1 ? 'day' : 'days'} 🔥 (${now.left} ${now.left === 1 ? 'restore' : 'restores'} left this month)`, 'ok');
@@ -108,7 +111,8 @@
   function streakMenu(ev) {
     const s = streak();
     K.popMenu(ev, s.n ? `${s.n}-day streak` : 'Streak', [
-      s.canRestore ? ['refresh', `Restore streak (uses ${s.missed.length} of ${s.left} left this month)`, restoreStreak] : null,
+      s.canRestore ? ['refresh', s.missed.length <= s.left ? `Restore streak (uses ${s.missed.length} of ${s.left} left this month)` : `Restore streak (${s.left} free + ${s.missed.length - s.left} bought)`, restoreStreak] : null,
+      !s.canRestore && s.missed.length && s.lost ? ['coin', 'Get more restores in the Koin Shop', () => K.go('/store')] : null,
       s.paused ? ['play', 'Resume streak', () => pauseStreak(false)] : ['pause', 'Pause streak', () => pauseStreak(true)],
       !s.canRestore ? ['refresh', `${s.left} of ${RESTORES} restores left this month`, () => {}, 'muted'] : null
     ]);

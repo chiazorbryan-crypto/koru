@@ -194,6 +194,7 @@
     root.dataset.sideStyle = t.sideStyle;
     root.classList.toggle('side-min', !!t.sideMin);
     root.classList.toggle('side-labels', !!t.sideLabels);
+    if (t.fx) root.dataset.fx = t.fx; else delete root.dataset.fx;   // a premium theme's moving background (koins.js, koins.css)
     const meta = document.querySelector('meta[name=theme-color]');
     if (meta) meta.content = t.colors.bg[0];
     iconSoon(t);
@@ -375,6 +376,6 @@
   K.theme = { COLORS, SLIDERS, TOGGLES, TRANSITIONS, FONTS, PRESETS, BASE, BG_TYPES, ACCENT_TYPES, FEELS, DEVICE_KEYS, current, apply, set, setSynced, rgba, hexRgb,
     myLooks, saveLook, useLook, deleteLook, setWallpaper, hasWallpaper: () => !!wallUrl, dynLight,
     // Looks only change colours and glows; layout, sidebar, style and everything else stay as you set them.
-    reset: () => { const c = current(); set({ ...structuredClone(BASE), side: c.side, sideStyle: c.sideStyle, sideMin: c.sideMin, glassUi: c.glassUi }); },
-    usePreset: p => { const t = p.theme; set({ colors: structuredClone(t.colors), accentGlow: t.accentGlow, coverGlow: t.coverGlow, textGlow: t.textGlow }); } };
+    reset: () => { const c = current(); set({ ...structuredClone(BASE), side: c.side, sideStyle: c.sideStyle, sideMin: c.sideMin, glassUi: c.glassUi, fx: null, premium: null }); },
+    usePreset: p => { const t = p.theme; set({ colors: structuredClone(t.colors), accentGlow: t.accentGlow, coverGlow: t.coverGlow, textGlow: t.textGlow, fx: null, premium: null }); } };
 })();

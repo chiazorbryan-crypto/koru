@@ -351,7 +351,7 @@
     K.setNavBadge('library', false);
     const hour = new Date().getHours();
     const hello = hour < 5 ? 'Late night reading' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
-    const refresh = el('button.btn', { title: 'Check for new chapters', onclick: async () => {
+    const refresh = el('button.btn.lib-check', { title: 'Check for new chapters', onclick: async () => {
       refresh.disabled = true; refresh.querySelector('.ic').style.animation = 'spin 1s linear infinite';
       // A first manual check is a good moment to ask for desktop notifications (only matters in a browser;
       // the Koru app allows them already). checkUpdates shows its own result.
@@ -359,6 +359,7 @@
       try { await K.checkUpdates(true); } finally { refresh.disabled = false; refresh.querySelector('.ic').style.animation = ''; }
     } }, icon('refresh'), 'Check updates');
     root.append(el('div.head', el('div', el('h1', { text: 'Library' }), el('div.sub', el('span', { text: hello }), K.lively?.streakChip?.() || '')), el('div.sp'), refresh));
+    requestAnimationFrame(() => K.koins?.paintChip());   // your Koins sit just under Check updates here (koins.js)
     const pick = el('div.lv-pickslot');
     const body = el('div');
     root.append(pick, body);
