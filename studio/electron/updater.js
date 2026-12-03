@@ -6,7 +6,9 @@ import os from 'node:os';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 
-const API = 'https://api.github.com/repos/chiazorbryan-crypto/koru', TAG = /^studio-v(\d+\.\d+\.\d+)$/, ASSET = /^Koru-Studio-Setup-(\d+\.\d+\.\d+)\.exe$/;
+// Koru's repo is moving to the Koru-reader organization: the new address is asked first, the old one is the fallback
+// (GitHub also redirects it once it has moved). Installers are taken from either.
+const APIS = ['https://api.github.com/repos/Koru-reader/koru', 'https://api.github.com/repos/chiazorbryan-crypto/koru'], TAG = /^studio-v(\d+\.\d+\.\d+)$/, ASSET = /^Koru-Studio-Setup-(\d+\.\d+\.\d+)\.exe$/;
 const parse = v => String(v || '').split('.').map(n => parseInt(n, 10) || 0);
 export const newer = (a, b) => { const x = parse(a), y = parse(b); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i]; return false; };
 // the newest Studio among the releases
@@ -14,7 +16,7 @@ export function pick(list) {
   let best = null;
   for (const r of Array.isArray(list) ? list : []) {
     const v = TAG.exec(r?.tag_name || '')?.[1]; if (!v || r.draft || r.prerelease) continue;
-    const a = (r.assets || []).find(x => ASSET.exec(x.name || '')?.[1] === v && String(x.url || '').startsWith(API + '/releases/assets/')); if (!a) continue;
+    const a = (r.assets || []).find(x => ASSET.exec(x.name || '')?.[1] === v && APIS.some(api => String(x.url || '').startsWith(api + '/releases/assets/'))); if (!a) continue;
     if (!best || newer(v, best.version)) best = { version: v, name: String(r.name || 'Koru Studio ' + v).slice(0, 80), notes: String(r.body || '').slice(0, 4000), asset: { name: a.name, size: a.size, api: a.url, sha: /^sha256:([0-9a-f]{64})$/.exec(a.digest || '')?.[1] || null } };
   }
   return best;
@@ -24,7 +26,7 @@ export function createUpdater({ app, fetchImpl, can }) {
   const H = { 'User-Agent': 'Koru-Studio', 'X-GitHub-Api-Version': '2022-11-28' }; let last = null, at = 0, job = null;
   async function check(force) {
     if (at && !force && Date.now() - at < 30 * 60e3) return last;
-    const r = await fetchImpl(API + '/releases?per_page=40', { headers: { ...H, Accept: 'application/vnd.github+json' }, credentials: 'omit' });
+    let r; for (const api of APIS) { r = await fetchImpl(api + '/releases?per_page=40', { headers: { ...H, Accept: 'application/vnd.github+json' }, credentials: 'omit' }); if (r.status !== 404) break; }
     if (!r.ok) throw new Error(r.status === 403 || r.status === 429 ? 'GitHub is busy, try again in a bit.' : 'Couldn\'t reach GitHub (' + r.status + ').');
     last = pick(await r.json()); at = Date.now(); return last;
   }
