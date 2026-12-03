@@ -74,6 +74,7 @@
     setCfg({ api2: 'koruId' in j || Array.isArray(j.friends), dms: Array.isArray(j.friends) });
     if (dms()) takeFriends(j);
     T.koruId = j.koruId || null; T.team = Array.isArray(j.team) ? j.team : null;   // only the new server knows teams
+    T.password = j.password === true;   // the account can sign in with its Koru ID and a password
     setCfg({ user: j.user });
     // a crew you weren't in before: someone added you
     const had = T.crews ? new Set(T.crews.map(x => x.id)) : null;

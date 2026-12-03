@@ -191,3 +191,7 @@ html.android .upd-ready { right: 12px; left: 12px; width: auto; bottom: calc(76p
 .si-code p { margin: 0; }
 .si-code .row { flex-wrap: wrap; }
 .si-h { display: flex; align-items: center; gap: 10px; }
+
+.acct-koru { display: grid; gap: 10px; margin-top: 6px; } .acct-koru[hidden] { display: none; } .acct-koru .txt.txt { width: 100%; min-width: 0; } .acct-koru .row, .acct-team .row { flex-wrap: wrap; gap: 8px; }
+.acct-newid { font-family: ui-monospace, Consolas, monospace; font-size: 1.6em; font-weight: 700; letter-spacing: .06em; user-select: all; } details.acct-team[open] { display: grid; gap: 8px; } details.acct-team .txt.txt { width: 100%; min-width: 0; }
+.pw-wrap { position: relative; display: block; } .pw-wrap .txt.txt { width: 100%; padding-right: 46px; } .pw-eye { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 9px; background: none; color: inherit; opacity: .7; cursor: pointer; } .pw-eye:hover, .pw-eye:focus-visible { opacity: 1; background: rgba(127, 127, 127, .15); } .pw-eye svg { width: 18px; height: 18px; }

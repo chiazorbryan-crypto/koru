@@ -73,6 +73,68 @@
     if (p.named) { K.sync?.start(); K.sync?.now(true).catch(() => {}); }
     after();
   }
+
+  // ---- a Koru ID and a password: no Google or GitHub needed ----
+  const pw = (ph, auto) => el('input.txt', { type: 'password', placeholder: ph, maxLength: 200, autocomplete: auto, spellcheck: false, 'aria-label': ph });
+  const eye = i => { const b = el('button.pw-eye', { type: 'button', 'aria-label': 'Show password', title: 'Show password', onclick: () => { const show = i.type === 'password'; i.type = show ? 'text' : 'password'; b.replaceChildren(icon(show ? 'eyeoff' : 'eye')); b.title = b.ariaLabel = show ? 'Hide password' : 'Show password'; i.focus(); } }, icon('eye')); return el('span.pw-wrap', i, b); };   // the little eye: show or hide what's typed
+  const say = () => el('small.muted', { role: 'status' });
+  const busy = (b, msg, fn) => async () => { if (b.disabled) return; b.disabled = true; msg.textContent = ''; try { await fn(); } catch (e) { msg.textContent = e.message; } b.disabled = false; };
+  const label = () => K.native?.() ? (K.info?.platform === 'android' ? 'Koru Reader for Android' : 'Koru Reader for Windows') : 'Koru';
+  // signed in with a Koru ID (new or not): the same as after a button
+  async function koruIn(p, done) { await done(p, 'koru'); if (p.named) { T().setCfg({ named: true }); repaint(); } }   // a name picked before isn't asked again
+  function koruBox(done) {
+    const wrap = el('div.acct-koru'), show = what => wrap.replaceChildren(...what());
+    const start = () => [el('p.muted', { text: 'Or use a Koru ID and a password. No Google or GitHub needed.' }), el('div.row', el('button.btn', { type: 'button', onclick: () => show(signInForm) }, icon('lock'), 'Sign in with Koru ID'), el('button.btn', { type: 'button', onclick: () => show(registerForm) }, icon('plus'), 'Register a Koru ID'))];
+    function signInForm() {
+      const id = el('input.txt', { type: 'text', placeholder: 'KR-XXXX-XXXX', maxLength: 20, autocomplete: 'username', spellcheck: false, 'aria-label': 'Koru ID' }), p = pw('Password', 'current-password'), msg = say();
+      const b = el('button.btn.primary', { type: 'button' }, icon('lock'), 'Sign in');
+      b.onclick = busy(b, msg, async () => {
+        if (!id.value.trim()) { id.focus(); throw new Error('Type your Koru ID.'); } if (!p.value) { p.focus(); throw new Error('Type your password.'); }
+        const r = await T().api('/auth/koru', { method: 'POST', body: { koruId: id.value, password: p.value, label: label() } });
+        await koruIn(r, done);
+      });
+      for (const i of [id, p]) i.addEventListener('keydown', e => { if (e.key === 'Enter') b.click(); });
+      setTimeout(() => id.focus(), 50);
+      return [el('b', { text: 'Sign in with Koru ID' }), id, eye(p), el('div.row', b, el('button.btn', { type: 'button', onclick: () => show(start) }, 'Back')), msg, el('small.muted', { text: 'Forgot your password? There\'s no email to reset it with. If you\'re still signed in somewhere, change it there under Your Koru account.' })];
+    }
+    function registerForm() {
+      const p = pw('Pick a password', 'new-password'), p2 = pw('The same password again', 'new-password'), age = el('input', { type: 'checkbox' }), msg = say();
+      const b = el('button.btn.primary', { type: 'button' }, icon('plus'), 'Register');
+      b.onclick = busy(b, msg, async () => {
+        if (p.value.length < 8) { p.focus(); throw new Error('Use at least 8 characters.'); }
+        if (p.value !== p2.value) { p2.focus(); throw new Error('The two passwords aren\'t the same.'); }
+        if (!age.checked) throw new Error('You need to be 13 or over for a Koru account.');
+        const r = await T().api('/auth/register', { method: 'POST', body: { password: p.value, adult: true, label: label() } });
+        show(() => made(r));
+      });
+      setTimeout(() => p.focus(), 50);
+      return [el('b', { text: 'Register a Koru ID' }), el('small.muted', { text: 'Koru gives you a Koru ID. You sign in with it and the password you pick here, on any device, in Koru Reader and Koru Studio.' }), eye(p), eye(p2),
+        el('label.acct-tgl', age, el('span', el('span', { text: 'I\'m 13 or over and agree to the ' }), el('a', { href: '#', onclick: e => { e.preventDefault(); openLink('https://koru-reader.github.io/terms.html'); } }, 'terms'), el('span', { text: '.' }))),
+        el('div.row', b, el('button.btn', { type: 'button', onclick: () => show(start) }, 'Back')), msg];
+    }
+    function made(r) {
+      const copy = () => navigator.clipboard?.writeText(r.koruId).then(() => K.toast('Koru ID copied', 'ok'), () => {});
+      return [el('b', { text: 'Your Koru ID' }), el('div.acct-newid', { text: r.koruId }),
+        el('p.muted', { text: 'Write it down with your password. You need both to sign in, and there\'s no email to get them back. Your Koru ID isn\'t secret: friends can use it. Your password is.' }),
+        el('div.row', el('button.btn', { type: 'button', onclick: copy }, icon('copy'), 'Copy'), el('button.btn.primary', { type: 'button', onclick: async () => { await koruIn(r, done); } }, icon('check'), 'Continue'))];
+    }
+    show(start);
+    return wrap;
+  }
+  // signed in: set a password, so the Koru ID signs in too, or change it
+  function passBox() {
+    const has = T().password, cur = pw('Current password', 'current-password'), p = pw(has ? 'New password' : 'Pick a password', 'new-password'), p2 = pw('The same password again', 'new-password'), msg = say();
+    const b = el('button.btn', { type: 'button' }, icon('lock'), has ? 'Change password' : 'Set password');
+    b.onclick = busy(b, msg, async () => {
+      if (p.value.length < 8) { p.focus(); throw new Error('Use at least 8 characters.'); }
+      if (p.value !== p2.value) { p2.focus(); throw new Error('The two passwords aren\'t the same.'); }
+      const r = await T().api('/me/password', { method: 'POST', body: { password: p.value, current: has ? cur.value : undefined } });
+      T().password = true; K.toast(r.changed ? 'Password changed. Your other devices were signed out.' : 'Password set. You can now sign in with your Koru ID.', 'ok'); repaint();
+    });
+    return el('details.acct-team', el('summary.muted', { text: has ? 'Change your password' : 'Sign in with your Koru ID too' }),
+      el('small.muted', { text: has ? 'Changing it signs out your other devices.' : 'Set a password, then sign in anywhere with your Koru ID and that password, without Google or GitHub.' }),
+      ...(has ? [eye(cur)] : []), eye(p), eye(p2), b, msg);
+  }
   // already signed in: add the Team ID to this account
   const teamBox = () => el('details.acct-team', el('summary.muted', { text: 'On the Koru team?' }), ...idBox('Join', async id => { await T().api('/v1/studio/team/join', { method: 'POST', body: { id } }); await T().refresh(); K.toast('Welcome to the Koru team', 'ok'); repaint(); }));
 
@@ -86,14 +148,15 @@
       const team = el('div.acct-team', el('p.muted', { text: 'On the Koru team? Sign in with your Team ID instead. No Google or GitHub needed.' }), ...idBox('Sign in with Team ID', id => teamIn(id, after || (() => {}))));
       const pick = by => el('button.si-btn.si-' + by, { type: 'button', onclick: async () => {
         const my = ++turn;
-        list.style.display = note.style.display = team.style.display = 'none';
+        list.style.display = note.style.display = team.style.display = 'none'; box.querySelector('.acct-koru')?.setAttribute('hidden', '');
         try { const p = await signIn(code, by); if (p && my === turn) return await done(p, by); }
         catch (e) { if (my === turn) K.toast(e.message, 'error'); }
-        if (my === turn) { code.replaceChildren(); list.style.display = note.style.display = team.style.display = ''; }   // (not if another was started since)
+        if (my === turn) { code.replaceChildren(); list.style.display = note.style.display = team.style.display = ''; box.querySelector('.acct-koru')?.removeAttribute('hidden'); }   // (not if another was started since)
       } }, logo(by), el('span', { text: 'Continue with ' + WHO[by][0] }));
-      new MutationObserver(() => { if (!code.firstChild) list.style.display = note.style.display = team.style.display = ''; }).observe(code, { childList: true });   // Back
+      new MutationObserver(() => { if (!code.firstChild) { list.style.display = note.style.display = team.style.display = ''; box.querySelector('.acct-koru')?.removeAttribute('hidden'); } }).observe(code, { childList: true });   // Back
       list.append(pick('github'));
-      box.replaceChildren(list, code, note, team);
+      const koru = koruBox(done);
+      box.replaceChildren(list, code, note, koru, team);
       if (await offersGoogle() && box.isConnected) {
         list.prepend(pick('google'));
         note.textContent = 'Both are free, and Koru never sees your password or email. Use the same one every time: Google and GitHub make separate Koru accounts.';
@@ -138,7 +201,7 @@
         } catch (e) { K.toast(e.message, 'error'); save.disabled = false; }
       } }, icon('check'), 'Save');
       input.addEventListener('keydown', e => { if (e.key === 'Enter') save.click(); });
-      body.replaceChildren(el('p', { text: `Signed in${T().cfg().by === 'google' ? ' with Google' : T().cfg().team ? ' with your Team ID' : ' as @' + me?.login}. Pick your name: it's what friends see in Chat.` }), el('div.lookbar', input, save));
+      body.replaceChildren(el('p', { text: `Signed in${T().cfg().by === 'google' ? ' with Google' : T().cfg().by === 'koru' ? ' with your Koru ID' : T().cfg().team ? ' with your Team ID' : ' as @' + me?.login}. Pick your name: it's what friends see in Chat.` }), el('div.lookbar', input, save));
       setTimeout(() => input.focus(), 50);
     }
     function paintIn() {
@@ -159,8 +222,9 @@
         T().signOut(); K.toast(owned ? 'Signed out. Your library is saved in your account and cleared from this device.' : 'Signed out. Your library stays on this device.', 'ok'); paint();
       } }, icon('logout'), el('span', { text: 'Sign out' }));
       body.replaceChildren(
-        el('div.acct-me', me.avatar ? el('img.acct-ava', { src: me.avatar, alt: '' }) : el('span.acct-ava'), el('div', el('b', { text: me.name || me.login || '' }), el('small.muted', { text: /^google\./.test(me.login || '') ? 'Signed in with Google' : '@' + (me.login || '') + (me.id >= 9e11 ? ' · Team ID' : ' · GitHub') }))),
+        el('div.acct-me', me.avatar ? el('img.acct-ava', { src: me.avatar, alt: '' }) : el('span.acct-ava'), el('div', el('b', { text: me.name || me.login || '' }), el('small.muted', { text: /^google\./.test(me.login || '') ? 'Signed in with Google' : (me.id >= 905e9 ? 'Signed in with Koru ID' : '@' + (me.login || '') + (me.id >= 9e11 ? ' · Team ID' : ' · GitHub')) }))),
         ...(T().koruId ? [el('div.acct-id', el('span', 'Koru ID ', el('b', { text: T().koruId })), el('button.btn.small', { type: 'button', onclick: () => navigator.clipboard?.writeText(T().koruId).then(() => K.toast('Koru ID copied', 'ok'), () => {}) }, icon('copy'), 'Copy'), ...(T().team || []).map(r => el('span.tag', { text: TEAM[r] || r })))] : []),
+        ...(T().koruId ? [passBox()] : []),
         ...(T().team && !T().team.length ? [teamBox()] : []),
         state,
         el('label.acct-tgl', el('input', { type: 'checkbox', checked: on, onchange: e => { K.data.settings.acctSync = e.target.checked; K.save('settings'); if (e.target.checked) { K.sync?.start(); K.sync?.now(true).catch(() => {}); } paint(); } }),
