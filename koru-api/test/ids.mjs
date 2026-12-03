@@ -14,7 +14,7 @@ const S = (u, p, b) => api(u.token, '/v1/studio' + p, b), join = (u, id) => S(u,
 async function tests() {
   const lead = await signIn(['lead']), rev = await signIn(['reviewer']), a = await signIn(), b = await signIn(), c = await signIn();
   const m1 = await api(lead.token, '/v1/me'), m2 = await api(lead.token, '/v1/me'), mb = await api(rev.token, '/v1/me');
-  ok('team members have a Koru ID, always the same, different for each person; others have none', (await api(a.token, '/v1/me')).koruId === null && (await S(a, '/account')).koruId === null && /^KR-[2-9A-HJKMNP-TV-Z]{4}-[2-9A-HJKMNP-TV-Z]{4}$/.test(m1.koruId) && m1.koruId === m2.koruId && m1.koruId !== mb.koruId, [m1.koruId, m2.koruId]);
+  ok('everyone has a Koru ID, always the same, different for each person', (await (async () => { const x = (await api(a.token, '/v1/me')).koruId; return /^KR-/.test(x) && x === (await S(a, '/account')).koruId && x !== m1.koruId; })()) && /^KR-[2-9A-HJKMNP-TV-Z]{4}-[2-9A-HJKMNP-TV-Z]{4}$/.test(m1.koruId) && m1.koruId === m2.koruId && m1.koruId !== mb.koruId, [m1.koruId, m2.koruId]);
   ok('Reader and Studio get the same one', (await S(lead, '/account')).koruId === m1.koruId && m1.team.join() === 'lead');
   const lg = await signIn(['legal']), many = await Promise.all(Array.from({ length: 8 }, () => api(lg.token, '/v1/me'))); ok('asked for eight times at once: still one', new Set(many.map(x => x.koruId)).size === 1, many.map(x => x.koruId));
   ok('a Koru ID gives nothing', (await join(a, mb.koruId)).status === 400);

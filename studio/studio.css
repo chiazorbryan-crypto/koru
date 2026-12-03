@@ -196,3 +196,7 @@ html[data-ws=team] .ws-tag { color: var(--accent); border-color: currentColor; }
 
 /* fields that follow the chat profile look locked, so nobody tries to type in them */
 .f input[readonly], .f textarea[readonly] { opacity: .6; cursor: not-allowed; border-style: dashed; }
+
+.koru-in form { display: grid; gap: 10px; } .koru-in .row { flex-wrap: wrap; gap: 8px; } .koru-in .tick { display: flex; gap: 10px; align-items: flex-start; } .koru-in .tick input { margin-top: 4px; } .koru-in .err { color: #ff9bb3; min-height: 1.2em; margin: 0; }
+.acc-pass { margin-top: 12px; } .acc-pass[open] form { margin-top: 10px; }
+.pw-wrap { position: relative; display: block; } .pw-wrap .txt { width: 100%; padding-right: 46px; } .pw-eye { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 9px; background: none; color: inherit; opacity: .7; cursor: pointer; } .pw-eye:hover, .pw-eye:focus-visible { opacity: 1; background: rgba(127, 127, 127, .15); } .pw-eye svg { width: 18px; height: 18px; }

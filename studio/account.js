@@ -7,7 +7,19 @@
   ST.face = face;
   const KINDS = [['look', 'palette', 'Themes and looks', 'Between Studio and Reader, both ways.'], ['library', 'book', 'Library and history', 'Saved by Koru Reader. Studio can\'t open it.'], ['streaks', 'chart', 'Streaks and stats', 'Saved by Koru Reader.'], ['sources', 'folder', 'Your sources', 'Saved by Koru Reader.']];
   const signOut = async () => { await ST.api('/auth/signout', { method: 'POST' }).catch(() => {}); ST.forgetPics?.(); ST.me = null; ST.enter(null); ST.render(); };
-  const kind = a => /^google\./.test(a.user.login) ? 'Google account' : a.github === false ? 'Team ID account' : 'GitHub account';
+  const kind = a => /^google\./.test(a.user.login) ? 'Google account' : a.user.id >= 905e9 ? 'Koru ID account' : a.github === false ? 'Team ID account' : 'GitHub account';
+  const eye = i => { const b = el('button.pw-eye', { type: 'button', 'aria-label': 'Show password', title: 'Show password', onclick: e => { e.preventDefault(); const show = i.type === 'password'; i.type = show ? 'text' : 'password'; b.replaceChildren(icon(show ? 'eyeoff' : 'eye')); b.title = b.ariaLabel = show ? 'Hide password' : 'Show password'; i.focus(); } }, icon('eye')); return el('span.pw-wrap', i, b); };   // the little eye: show or hide what's typed
+  const passForm = (a, redraw) => {
+    const has = a.password, pw = auto => el('input.txt', { type: 'password', maxLength: 200, autocomplete: auto, spellcheck: false }), cur = pw('current-password'), p = pw('new-password'), p2 = pw('new-password');
+    return el('details.acc-pass', el('summary.muted', { text: has ? 'Change your password' : 'Sign in with your Koru ID too' }), ST.form([...(has ? [ST.field('Current password', eye(cur))] : []),
+      ST.field(has ? 'New password' : 'Pick a password', eye(p), has ? 'Changing it signs out your other devices.' : 'Then you can sign in anywhere with your Koru ID and this password, without Google or GitHub.'), ST.field('The same password again', eye(p2))], async () => {
+      if (p.value.length < 8) throw new Error('use at least 8 characters.');
+      if (p.value !== p2.value) throw new Error('the two passwords are different.');
+      const r = await ST.api('/me/password', { method: 'POST', body: { password: p.value, current: has ? cur.value : undefined } });
+      setTimeout(redraw, 1500); return r.changed ? 'Changed. Your other devices were signed out.' : 'Set. You can now sign in with your Koru ID.';
+    }, has ? 'Change password' : 'Set password'));
+  };
+
   const ago = t => t ? K.ago(t) : 'not yet';
 
   // the name people see, the same in Reader, Chat and Studio
@@ -53,10 +65,11 @@
       K.setUI.panel('users', 'Your Koru account', '',
         el('div.acc-me', face(a.user), el('div.grow', el('b', { text: a.user.name }), el('div.muted', { text: `@${a.user.login} · ${kind(a)}` })), ST.tag(reader.length ? ['Linked with Koru Reader', 'ok'] : ['Koru Reader not linked yet', 'warn'])),
         a.koruId ? el('div.idline', el('div.grow', el('div.cap', { text: 'Koru ID' }), el('b.mono', { text: a.koruId }), el('small.muted', { text: 'The same in Reader and Studio. Safe to share: it isn\'t a password.' })), el('button.btn.small', { type: 'button', onclick: () => navigator.clipboard?.writeText(a.koruId).then(() => K.toast('Koru ID copied', 'ok'), () => {}) }, icon('copy'), 'Copy')) : null,
+        a.koruId ? passForm(a, redraw) : null,
         ST.nameForm(a.user, redraw),
         el('div.row', ST.act('Sign out', signOut))),
       teamPanel(a, redraw),
-      K.setUI.panel('refresh', 'What\'s linked', reader.length ? 'Reader and Studio use this one account.' : 'An account made in Studio is already a Koru account. In Koru Reader, sign in with the same ' + (kind(a) === 'Team ID account' ? 'Team ID' : kind(a)) + ' (Settings → Library & sync) and these link by themselves.',
+      K.setUI.panel('refresh', 'What\'s linked', reader.length ? 'Reader and Studio use this one account.' : 'An account made in Studio is already a Koru account. In Koru Reader, sign in with the same ' + (kind(a) === 'Team ID account' ? 'Team ID' : kind(a) === 'Koru ID account' ? 'Koru ID and password' : kind(a)) + ' (Settings → Library & sync) and these link by themselves.',
         el('ul.list.acc-kinds', KINDS.map(row)),
         el('div.row', ST.act('Sync now', async () => { await ST.look.sync(true); redraw(); }), el('small.muted', { text: ST.look.state() }))),
       K.setUI.panel('folder', 'Devices that save here', '',

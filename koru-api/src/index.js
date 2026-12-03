@@ -19,6 +19,7 @@ import { koruId, teamOf, teamLogin } from './ids.js';
 import { catalogue } from './catalogue.js';
 import { recruitPublic } from './recruit.js';
 import { countOpen } from './active.js';
+import { passwordAuth, myPassword, hasPassword } from './password.js';
 import { friends, friendsOf, ensureDm, areFriends, openCard, unfriend, crewsToFriends } from './friends.js';
 import { googleOn, googleStart, googlePoll, googleUser, isGoogleDevice, GOOGLE_LOGIN } from './google.js';
 import {
@@ -254,6 +255,14 @@ async function route(req, env, ctx) {
     await run(env, 'INSERT INTO sessions (hash, user_id, label, created, last, expires, via) VALUES (?, ?, ?, ?, ?, ?, \'team\')', await sha256(token), r.user.id, r.label || null, t, t, nextExpiry(t, t));
     return json({ token, user: person(r.user), named: !!r.user.nick, koruId: await koruId(env, r.user), team: teamOf(r.user) }, 200, { 'Cache-Control': 'no-store' });
   }
+  // ---- a Koru ID and a password (password.js): register, or sign in ----
+  if ((path === '/auth/register' || path === '/auth/koru') && M === 'POST') {
+    const r = await passwordAuth({ env, req, path, h: { one, body }, koruId });
+    if (r.error) return r.error;
+    const token = rand(40), t = Date.now();
+    await run(env, "INSERT INTO sessions (hash, user_id, label, created, last, expires, via) VALUES (?, ?, ?, ?, ?, ?, 'koru')", await sha256(token), r.user.id, r.label || null, t, t, nextExpiry(t, t));
+    return json({ token, user: person(r.user), named: !!r.user.nick, koruId: await koruId(env, r.user), team: teamOf(r.user), made: !!r.made }, 200, { 'Cache-Control': 'no-store' });
+  }
 
   // ---- test sign-in: ONLY on the test server (ENVIRONMENT=dev plus the TEST_LOGIN_KEY secret). Makes fake people
   // "testerN" with ids from 9,000,000,000 up. The live server has neither setting, so this answers 404 there. ----
@@ -321,7 +330,8 @@ async function route(req, env, ctx) {
   }
 
   // ---- you ----
-  if (path === '/me' && M === 'GET') return json({ user: person(me), profile: card(me), ...(await friendsOf(H, env, me)), crews: await convsFor(env, me.id), admin: isAdmin(env, me) || undefined, koruId: studioOn(env) ? await koruId(env, me) : undefined, team: studioOn(env) ? teamOf(me) : undefined });
+  if (path === '/me' && M === 'GET') return json({ user: person(me), profile: card(me), ...(await friendsOf(H, env, me)), crews: await convsFor(env, me.id), admin: isAdmin(env, me) || undefined, koruId: studioOn(env) ? await koruId(env, me) : undefined, team: studioOn(env) ? teamOf(me) : undefined, password: await hasPassword(env, me) });
+  if (path === '/me/password' && M === 'POST') return myPassword({ env, req, me, h: { one, body, koruId } });
   if (path === '/me/sessions' && M === 'GET') {
     const rows = await all(env, 'SELECT hash, label, created, last FROM sessions WHERE user_id = ? ORDER BY last DESC', me.id);
     return json({ sessions: rows.map(r => ({ id: r.hash.slice(0, 12), label: r.label, created: r.created, last: r.last, current: r.hash === me.s_hash })) });

@@ -162,8 +162,49 @@
       } catch (e) { if (mine !== turn) return; box.replaceChildren(el('p.err', { role: 'alert', text: e.message })); start.disabled = google.disabled = false; }
     };
     start.onclick = () => go('github'); google.onclick = () => go('google');
-    show(el('div.login', el('div.panel.glass', el('div.side-logo', K.fox()), el('h1', { text: 'Koru Studio' }), el('p', { text: 'Make your comics, keep your rights on record and send work for review. Use the same account as Koru Reader.' }), el('p.muted.fine', { text: 'For creators aged 18 or over. Payments and signed contracts aren\'t open yet.' }), el('div.row.mid', start, google), box, teamIn())));
+    show(el('div.login', el('div.panel.glass', el('div.side-logo', K.fox()), el('h1', { text: 'Koru Studio' }), el('p', { text: 'Make your comics, keep your rights on record and send work for review. Use the same account as Koru Reader.' }), el('p.muted.fine', { text: 'For creators aged 18 or over. Payments and signed contracts aren\'t open yet.' }), el('div.row.mid', start, google), box, koruIn(), teamIn())));
     document.title = 'Koru Studio'; last = '';
+  }
+
+
+  // a Koru ID and a password: the same account in Koru Reader, no Google or GitHub needed
+  const eye = i => { const b = el('button.pw-eye', { type: 'button', 'aria-label': 'Show password', title: 'Show password', onclick: e => { e.preventDefault(); const show = i.type === 'password'; i.type = show ? 'text' : 'password'; b.replaceChildren(icon(show ? 'eyeoff' : 'eye')); b.title = b.ariaLabel = show ? 'Hide password' : 'Show password'; i.focus(); } }, icon('eye')); return el('span.pw-wrap', i, b); };   // the little eye: show or hide what's typed
+  function koruIn() {
+    const box = el('div.team-in.koru-in'), label = ST.inApp ? 'Koru Studio for Windows' : 'Koru Studio';
+    const enter = p => { ST.dirty = false; ST.me = null; ST.enter(p.token); ST.render(); };
+    const pw = auto => el('input.txt', { type: 'password', maxLength: 200, autocomplete: auto, spellcheck: false });
+    const show = f => box.replaceChildren(el('div.tg-or', { text: 'or with a Koru ID' }), ...f());
+    const start = () => [el('div.row', el('button.btn', { type: 'button', onclick: () => show(signInForm) }, icon('lock'), 'Sign in with Koru ID'), el('button.btn', { type: 'button', onclick: () => show(registerForm) }, icon('plus'), 'Register a Koru ID'))];
+    const back = () => el('button.btn', { type: 'button', onclick: () => show(start) }, 'Back');
+    function signInForm() {
+      const id = el('input.txt.mono', { type: 'text', placeholder: 'KR-XXXX-XXXX', maxLength: 20, autocomplete: 'username', spellcheck: false }), p = pw('current-password');
+      setTimeout(() => id.focus(), 50);
+      return [ST.form([ST.field('Koru ID', id), ST.field('Password', eye(p), 'Forgot it? There\'s no email to reset it with. If you\'re still signed in somewhere, change it there.')], async () => {
+        if (!id.value.trim()) throw new Error('Type your Koru ID.'); if (!p.value) throw new Error('Type your password.');
+        enter(await ST.api('/auth/koru', { method: 'POST', body: { koruId: id.value, password: p.value, label } })); return 'Signed in';
+      }, 'Sign in with Koru ID'), el('div.row', back())];
+    }
+    function registerForm() {
+      const p = pw('new-password'), p2 = pw('new-password'), age = el('input', { type: 'checkbox' }), line = el('p.err', { role: 'alert' }), go = el('button.btn.primary', { type: 'submit' }, icon('plus'), 'Register');
+      setTimeout(() => p.focus(), 50);
+      const f = el('form', { noValidate: true, onsubmit: async e => {
+        e.preventDefault(); if (go.disabled) return; line.textContent = '';
+        try {
+          if (p.value.length < 8) throw new Error('Use at least 8 characters.');
+          if (p.value !== p2.value) throw new Error('The two passwords aren\'t the same.');
+          if (!age.checked) throw new Error('You need to be 13 or over for a Koru account.');
+          go.disabled = true;
+          const r = await ST.api('/auth/register', { method: 'POST', body: { password: p.value, adult: true, label } });
+          box.replaceChildren(el('div.tg-or', { text: 'Your Koru ID' }), el('div.code', { text: r.koruId }),
+            el('p.muted', { text: 'Write it down with your password. You need both to sign in, in Koru Studio and Koru Reader, and there\'s no email to get them back. Your Koru ID isn\'t secret: friends can use it. Your password is.' }),
+            el('div.row.mid', el('button.btn', { type: 'button', onclick: () => navigator.clipboard?.writeText(r.koruId).then(() => K.toast('Koru ID copied', 'ok'), () => {}) }, icon('copy'), 'Copy'), el('button.btn.primary', { type: 'button', onclick: () => enter(r) }, icon('check'), 'Continue')));
+        } catch (x) { line.textContent = x.message; go.disabled = false; }
+      } }, el('p.muted.fine', { text: 'Koru gives you a Koru ID. You sign in with it and the password you pick here, on any device.' }), ST.field('Pick a password', eye(p)), ST.field('The same password again', eye(p2)),
+        el('label.tick', age, el('span', { text: 'I\'m 13 or over and agree to the terms (koru-reader.github.io/terms.html). Making comics in Studio is for people aged 18 or over.' })), el('div.row', go, back()), line);
+      return [f];
+    }
+    show(start);
+    return box;
   }
 
   // the Koru team's own sign-in: no GitHub, just the Team ID

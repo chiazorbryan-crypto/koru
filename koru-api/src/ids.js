@@ -1,6 +1,6 @@
 // Koru IDs and Team IDs.
-// For the Koru team only: ordinary readers and creators have neither.
-//  - Koru ID (KR-XXXX-XXXX): a team member's number. Public; knowing one gives no access to anything.
+//  - Koru ID (KR-XXXX-XXXX): every account's number. Public: friends use it. On its own it opens nothing; with the account's password it
+//    signs in (password.js).
 //  - Team ID (TEAM-XXXX-XXXX-XXXX-XXXX): a sign-in of its own for the Koru team, no GitHub or Google needed. The first time it's used it makes
 //    that person's Koru account (or joins the account they're signed in to); after that it opens that one account in Reader and Studio, on
 //    any of their devices. Made by a team lead, must first be used within 7 days, and can be taken back, which also signs those devices out.
@@ -16,9 +16,8 @@ const groups = s => s.match(/.{4}/g).join('-');
 export const normal = t => { const s = clean(t, 60).toUpperCase().replace(/[^0-9A-Z]/g, '').replace(/^TEAM/, ''); return /^[2-9A-HJKMNP-TV-Z]{16}$/.test(s) ? s : ''; };
 export const hashOf = s => sha256('koru-team-id|' + s);
 
-// a team member's Koru ID, made the first time it's asked for
+// an account's Koru ID, made the first time it's asked for. Everyone has one since Koru ID sign-in (password.js), 3 December 2026
 export async function koruId(env, me) {
-  if (!teamOf(me).length) return null;
   if (me.koru_id) return me.koru_id;
   for (let i = 0; i < 5; i++) {
     try { await env.DB.prepare('UPDATE users SET koru_id = ? WHERE id = ? AND koru_id IS NULL').bind('KR-' + groups(code(8)), me.id).run(); } catch { continue; }   // taken: try another
