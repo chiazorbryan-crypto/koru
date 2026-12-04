@@ -23,6 +23,9 @@ html.reading .k-top { display: none; }
 .k-big { font-family: var(--title-font); font-weight: 800; font-size: clamp(34px, 6vw, 54px); line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
 .k-worth { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 1.05em; } .k-worth > span { font-weight: 700; }
 .k-cur { max-width: 220px; padding: 4px 8px; border-radius: 10px; background: var(--glass-fill); color: var(--text); border: 1px solid var(--edge); font: inherit; font-size: .85em; }
+/* the list itself is drawn by Windows: give it dark rows with white text (light rows with dark text on a light theme) */
+.k-cur { color-scheme: dark; } .k-cur option, .k-cur optgroup { background: #1b1c2e; color: #fff; } .k-cur optgroup { color: #a9a6c9; }
+html.light .k-cur { color-scheme: light; } html.light .k-cur option { background: #fff; color: #1b1c2e; } html.light .k-cur optgroup { background: #fff; color: #6b6890; }
 .k-fine { font-size: .8em; line-height: 1.4; max-width: 46em; }
 .k-pots { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 10px; }
 .k-pot { display: grid; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.06); } .k-pot small { opacity: .75; font-size: .78em; } .k-pot b { font-variant-numeric: tabular-nums; font-size: 1.1em; }
