@@ -28,7 +28,7 @@ app.on('second-instance', () => { if (!win) return; if (win.isMinimized()) win.r
 
 // only GitHub's sign-in page and Koru's own site are opened, and only in your normal browser
 function openOutside(u) {
-  try { const x = new URL(u); if (x.protocol === 'https:' && ['github.com', 'koru-reader.github.io'].includes(x.hostname)) shell.openExternal(x.href); } catch {}
+  try { const x = new URL(u); if (x.protocol === 'https:' && ['github.com', 'koru-reader.github.io', 'checkout.paystack.com'].includes(x.hostname)) shell.openExternal(x.href); } catch {}
 }
 
 if (first) app.whenReady().then(async () => {

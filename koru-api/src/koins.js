@@ -47,16 +47,16 @@ const st = (env, sql, ...a) => env.DB.prepare(sql).bind(...a);
 const recId = () => 'K' + rand(11).toUpperCase();
 const REQ_RE = /^[A-Za-z0-9_-]{8,64}$/;
 
-async function walletOf(env, uid) {
+export async function walletOf(env, uid) {
   await st(env, 'INSERT OR IGNORE INTO koin_wallets (user_id, updated) VALUES (?, ?)', uid, Date.now()).run();
   return one(env, 'SELECT * FROM koin_wallets WHERE user_id = ?', uid);
 }
-const view = w => ({ balance: w.promo + w.earned + w.bought, promo: w.promo, earned: w.earned, bought: w.bought, held: w.held, sendable: w.earned + w.bought });
-const row = r => ({ id: r.id, kind: r.kind, amount: r.promo + r.earned + r.bought, promo: r.promo, earned: r.earned, bought: r.bought, balance: r.balance, item: r.item, itemName: ITEMS[r.item]?.name || null, ref: r.ref, note: r.note, by: r.by_user && r.by_user !== r.user_id ? r.by_user : null, at: r.created });
+export const view = w => ({ balance: w.promo + w.earned + w.bought, promo: w.promo, earned: w.earned, bought: w.bought, held: w.held, sendable: w.earned + w.bought });
+export const row = r => ({ id: r.id, kind: r.kind, amount: r.promo + r.earned + r.bought, promo: r.promo, earned: r.earned, bought: r.bought, balance: r.balance, item: r.item, itemName: ITEMS[r.item]?.name || null, ref: r.ref, note: r.note, by: r.by_user && r.by_user !== r.user_id ? r.by_user : null, at: r.created });
 
 // One movement: the balance change and its ledger row, together. `extra` statements run in the same transaction.
 // The wallet row must exist first (walletOf): every caller opens it before moving Koins.
-function moveStmts(env, uid, m, extra = []) {
+export function moveStmts(env, uid, m, extra = []) {
   const t = Date.now(), id = m.id || recId();
   return { id, stmts: [
     st(env, 'UPDATE koin_wallets SET promo = promo + ?, earned = earned + ?, bought = bought + ?, updated = ? WHERE user_id = ?', m.promo || 0, m.earned || 0, m.bought || 0, t, uid),
@@ -66,7 +66,7 @@ function moveStmts(env, uid, m, extra = []) {
   ] };
 }
 // What a D1 failure means for a person
-const why = e => {
+export const why = e => {
   const s = String(e?.message || e);
   if (/CHECK constraint failed/i.test(s) || /NOT NULL constraint failed: koin_wallets/i.test(s)) return 'short';
   if (/koin_ledger\.user_id, koin_ledger\.request|koin_ledger_request|UNIQUE constraint failed: koin_ledger/i.test(s)) return 'again';
@@ -182,7 +182,7 @@ export async function gift(env, { from, to, amount, note, request, blocked }) {
 }
 
 // Currency: what Koins are worth (at the buying price) in the money someone picks. Rates from open.er-api.com, kept 12 hours.
-async function rates(env, ctx) {
+export async function rates(env, ctx) {
   const cache = caches.default, key = new Request('https://koru-koins/rates-v1');
   const hit = await cache.match(key); if (hit) return hit;
   let j = null;
