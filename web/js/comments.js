@@ -1,4 +1,5 @@
-// Comments on a chapter of Koru's own works (koru-api/src/comments.js). At the end of the chapter: "Comments (N)" opens a panel with
+// Comments on a chapter of Koru's own works (koru-api/src/comments.js). In the reader: key C opens them in a side panel; with the
+// Next chapter button style they show by themselves under the end of the chapter; otherwise "Comments (N)" at the end opens the panel, with
 // the newest first. Anyone can read them; writing needs a Koru account with a name. You can reply, edit yours for 15 minutes,
 // delete yours, and report or block someone. The work's creator and the Koru team can remove any comment on it.
 'use strict';
@@ -22,19 +23,30 @@
     return b;
   }
 
+  // the side panel (the button at the end, or key C in the reader)
   function panel(work, chapter, onCount) {
     document.querySelector('.cm-veil')?.remove();
-    const list = el('div.cm-list', el('div.spinner')), more = el('div.cm-more'), compose = el('div.cm-compose'), head = el('h3', { text: 'Comments' });
-    const veil = el('div.cm-veil', { onclick: e => { if (e.target === veil) close(); } }, el('aside.cm-panel.glass', { role: 'dialog', 'aria-label': 'Comments' },
-      el('div.cm-head', head, el('button.btn.icon.small', { type: 'button', title: 'Close', 'aria-label': 'Close', onclick: () => close() }, icon('x'))), compose, list, more));
+    const side = el('aside.cm-panel.glass', { role: 'dialog', 'aria-label': 'Comments' });
+    const veil = el('div.cm-veil', { onclick: e => { if (e.target === veil) close(); } }, side);
     const esc = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
     function close() { veil.remove(); document.removeEventListener('keydown', esc, true); }
     document.addEventListener('keydown', esc, true); document.body.append(veil);
+    fill(side, work, chapter, onCount, close);
+  }
+  // right under the end of a chapter (the reader's Next chapter button style)
+  function inline(work, chapter) {
+    const sec = el('section.cm-inline', { 'aria-label': 'Comments' });
+    fill(sec, work, chapter, null, null);
+    return sec;
+  }
+  function fill(host, work, chapter, onCount, close) {
+    const list = el('div.cm-list', el('div.spinner')), more = el('div.cm-more'), compose = el('div.cm-compose'), head = el('h3', { text: 'Comments' });
+    host.append(el('div.cm-head', head, close ? el('button.btn.icon.small', { type: 'button', title: 'Close', 'aria-label': 'Close', onclick: () => close() }, icon('x')) : null), compose, list, more);
     let total = 0, replyTo = null, oldest = 0;
     const setTotal = x => { total = x; head.textContent = x ? `Comments (${x})` : 'Comments'; onCount?.(x); };
 
     function drawCompose() {
-      if (!signedIn()) { compose.replaceChildren(el('p.muted', { text: 'Sign in to write a comment. Reading them is open to everyone.' }), el('button.btn.small', { type: 'button', onclick: () => { close(); K.closeReader?.(); location.hash = '#/settings'; } }, icon('users'), 'Sign in')); return; }
+      if (!signedIn()) { compose.replaceChildren(el('p.muted', { text: 'Sign in to write a comment. Reading them is open to everyone.' }), el('button.btn.small', { type: 'button', onclick: () => { close?.(); K.closeReader?.(); location.hash = '#/settings'; } }, icon('users'), 'Sign in')); return; }
       const box = el('textarea.txt', { rows: 3, maxLength: 1000, placeholder: replyTo ? `Reply to ${replyTo.user.name}…` : 'Say something about this chapter…', 'aria-label': 'Your comment' }), msg = el('small.muted', { role: 'status' });
       const send = el('button.btn.primary.small', { type: 'button' }, icon('send'), 'Post');
       send.onclick = async () => {
@@ -86,5 +98,5 @@
     }
     drawCompose(); load(true);
   }
-  K.comments = { button, panel };
+  K.comments = { button, panel, inline };
 })();

@@ -42,3 +42,7 @@ html.android .inner:has(> .creator) > .backb, html.android .inner > .backb:has(+
 .cm-more { display: flex; justify-content: center; }
 @keyframes cm-in { from { transform: translateX(30px); opacity: 0; } }
 @media (max-width: 640px) { .cm-veil { align-items: flex-end; } .cm-panel { width: 100%; height: 82%; border-radius: 18px 18px 0 0; } }
+
+/* comments right under the end of a chapter (Next chapter button style, reader.js) */
+.cm-inline { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, .1); text-align: left; }
+.cm-inline .cm-list { overflow: visible; max-height: none; }
