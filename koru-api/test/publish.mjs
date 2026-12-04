@@ -82,6 +82,29 @@ async function tests() {
   ok('and it can\'t be put back until it\'s settled', (await post(pbl, '/staff/publish/' + id)).status === 409);
   await post(rig, '/staff/rights/' + rid, { status: 'documented', evidence: 'settled' }); await post(pbl, '/staff/publish/' + id);
   ok('settled: back in the catalogue', (await pub('/' + id)).status === 200);
+  { // a published work's new chapters go out without review, now or on a date (like Tapas)
+    const n0 = (await pub('/' + id)).chapters.length;
+    const c3 = (await post(a, `/series/${id}/chapters`, { number: 3, title: 'Third' })).chapter, c4 = (await post(a, `/series/${id}/chapters`, { number: 4 })).chapter;
+    const p3 = (await up('role=page&chapter=' + c3.id, 41)).file;
+    const rel = (c, b) => post(a, `/series/${id}/chapters/${c.id}/release`, b), unrel = c => post(a, `/series/${id}/chapters/${c.id}/unrelease`);
+    ok('only the work\'s creator can put chapters out', (await post(rev, `/series/${id}/chapters/${c3.id}/release`)).status === 404);
+    ok('a chapter needs its pages first', (await rel(c4)).status === 400);
+    ok('a date over a year away is refused', (await rel(c3, { at: Date.now() + 400 * 864e5 })).status === 400);
+    const sc = await rel(c3, { at: Date.now() + 36e5 });
+    ok('scheduled: hidden from readers until its time', sc.ok && sc.at > Date.now() && (await pub('/' + id)).chapters.length === n0 && (await pub(`/${id}/${c3.id}`)).status === 404, sc);
+    ok('Studio shows when it comes out', (await get(a, '/series/' + id)).live?.[c3.id] === sc.at);
+    const now3 = await rel(c3); const s3 = await pub('/' + id);
+    ok('Publish now: out at once, no review', now3.ok && s3.chapters.length === n0 + 1 && s3.chapters.at(-1).id === c3.id && s3.latest === 3, s3);
+    const g3 = await pub(`/${id}/${c3.id}`); ok('its page opens for readers', g3.pages?.length === 1 && (await fetch(g3.pages[0].url)).status === 200, g3);
+    await up('role=page&chapter=' + c3.id, 42);
+    ok('a new page waits until Update for readers', (await pub(`/${id}/${c3.id}`)).pages.length === 1);
+    const upd = await rel(c3); ok('Update for readers: the new page is out, the date stays', upd.at === now3.at && (await pub(`/${id}/${c3.id}`)).pages.length === 2, upd);
+    await post(pbl, '/staff/publish/' + id); ok('the team publishing again keeps chapters that went out without review', (await pub('/' + id)).chapters.some(c => c.id === c3.id));
+    ok('Take down: gone from readers', (await unrel(c3)).ok && !(await pub('/' + id)).chapters.some(c => c.id === c3.id) && (await pub(`/${id}/${c3.id}`)).status === 404 && (await fetch(g3.pages[0].url + '?x=7')).status === 404);
+    await post(pbl, `/staff/publications/${id}/status`, { status: 'paused', reason: 'checking' });
+    ok('while the team has it paused, chapters can\'t go out', (await rel(c3)).status === 409);
+    await post(pbl, '/staff/publish/' + id);
+  }
   const led = await signIn(['lead']); ok('what readers can see can\'t be deleted, nor its creator', (await post(led, '/staff/works/' + id + '/delete')).status === 409 && (await post(led, '/staff/creators/' + a.user.id + '/delete')).status === 409);
   ok('the catalogue is read only', (await api(null, '/v1/catalogue/' + id, { method: 'POST', body: {} })).status === 405 && (await api(null, '/v1/catalogue/' + id, { method: 'DELETE' })).status === 405);
   { // creator pages, likes and subscribers

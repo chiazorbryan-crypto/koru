@@ -226,3 +226,9 @@ html[data-ws=team] .ws-tag { color: var(--accent); border-color: currentColor; }
 .mk-rev .row { gap: 8px; flex-wrap: wrap; }
 .mk-rev .row input.txt { flex: 1; min-width: 240px; }
 .mk-teamnote p { margin: 6px 0 0; }
+
+/* a published work's chapters: out now or on a date (pages.js release) */
+.ch-out { display: flex; flex-direction: column; gap: 8px; margin: 8px 0 12px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.ch-out.on { background: color-mix(in srgb, #3ddc97 12%, transparent); }
+.ch-out .row { gap: 8px; flex-wrap: wrap; align-items: center; }
+.ch-out .ch-when { width: auto; min-width: 210px; }

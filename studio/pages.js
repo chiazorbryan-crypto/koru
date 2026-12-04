@@ -65,6 +65,26 @@
       const no = el('input.txt', { type: 'number', min: 0, step: 'any', value: String((d.chapters.at(-1)?.number || 0) + 1) }), ti = val('', { maxLength: 120 });
       // fn answers false when it only wants a second press
       const tool = (ic, title, fn) => el('button', { type: 'button', title, 'aria-label': title, onclick: async e => { const t = e.currentTarget; if (t.disabled) return; t.disabled = true; try { if (await fn() !== false) again(); } catch (x) { toast(x.message, 'error'); } t.disabled = false; } }, K.icon(ic));
+      // a published work's chapters go out from here, now or on a date, without review (koru-api studio.js /release)
+      const canGo = d.mine && pub?.status === 'published', dt = t => new Date(t).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+      const localNow = () => { const x = new Date(Date.now() + 5 * 60e3); x.setMinutes(x.getMinutes() - x.getTimezoneOffset()); return x.toISOString().slice(0, 16); };
+      const release = (c, pages) => {
+        if (!d.mine || d.record) return null;
+        const out = d.live?.[c.id], isOut = out && out <= Date.now();
+        if (!canGo) return out || pub ? null : el('p.muted.fine', { text: 'Once the work is approved and published, its chapters go out from here, now or on a date, without review.' });
+        const go = body => post(`/series/${id}/chapters/${c.id}/release`, body);
+        const when = el('input.txt.ch-when', { type: 'datetime-local', min: localNow(), 'aria-label': `When chapter ${c.number} comes out` });
+        const sched = act(out && !isOut ? 'Change date' : 'Schedule', async () => { if (!when.value) throw new Error('Pick a date and time first.'); const r = await go({ at: new Date(when.value).getTime() }); toast('Comes out ' + dt(r.at), 'ok'); again(); });
+        return el('div.ch-out' + (isOut ? '.on' : out ? '.soon' : ''),
+          el('b', { text: isOut ? `Out for readers since ${dt(out)}` : out ? `Comes out ${dt(out)}` : 'Not out yet' }),
+          el('div.row',
+            !pages ? el('span.muted.fine', { text: 'Add its pages first.' }) : null,
+            pages && !isOut ? act('Publish now', async () => { await go({}); toast(`Chapter ${c.number} is out`, 'ok'); again(); }, '.primary') : null,
+            pages && !isOut ? [when, sched] : null,
+            pages && isOut ? act('Update for readers', async () => { await go({}); toast('Readers now see the pages as they are here', 'ok'); again(); }) : null,
+            out ? sure(isOut ? 'Take down' : 'Cancel', async () => { await post(`/series/${id}/chapters/${c.id}/unrelease`); toast(isOut ? 'Taken down' : 'Not scheduled any more', 'ok'); again(); }) : null),
+          isOut ? el('p.muted.fine', { text: 'Changed pages reach readers when you press Update for readers.' }) : null);
+      };
       const removeTool = (f, i) => { let at = 0; return tool('trash', `Remove page ${i + 1}`, () => { if (Date.now() - at > 4000) { at = Date.now(); toast('Press again to remove this page.'); return false; } return post(`/series/${id}/files/${f.id}/remove`); }); };
       return el('div.panels', d.chapters.length ? d.chapters.map(c => {
         const files = d.files.filter(f => f.chapter_id === c.id), bar = el('progress', { max: 1, value: 0, hidden: true, 'aria-label': 'Upload progress' }), line = el('p.save', { role: 'status' });
@@ -78,7 +98,7 @@
           toast(failed.length ? `${list.length - failed.length} uploaded, ${failed.length} didn't` : `${list.length} ${list.length === 1 ? 'page' : 'pages'} uploaded`);
           if (failed.length) { line.className = 'err'; line.textContent = 'Not uploaded: ' + failed.join(' · ') + '. The pages already there are safe.'; } else again();
         } });
-        return el('div.panel.glass', el('h2', { text: `Chapter ${c.number}${c.title ? ': ' + c.title : ''}` }), el('p.muted.fine', { text: `${files.length} ${files.length === 1 ? 'page' : 'pages'}` }),
+        return el('div.panel.glass', el('h2', { text: `Chapter ${c.number}${c.title ? ': ' + c.title : ''}` }), el('p.muted.fine', { text: `${files.length} ${files.length === 1 ? 'page' : 'pages'}` }), release(c, files.length),
           files.length ? el('div.pages', files.slice(0, 300).map((f, i) => el('div', ST.img(f.id, 'Page ' + (i + 1)), edit ? el('span.pg-tools', i ? tool('back', `Move page ${i + 1} earlier`, () => post(`/series/${id}/files/${f.id}/move`, { by: -1 })) : null, removeTool(f, i), i < files.length - 1 ? tool('next', `Move page ${i + 1} later`, () => post(`/series/${id}/files/${f.id}/move`, { by: 1 })) : null) : null))) : null, 
           edit ? [pick, el('div.row', el('button.btn', { type: 'button', onclick: () => pick.click() }, 'Add pages'), files.length ? sure('Remove all pages', async () => { const r = await post(`/series/${id}/chapters/${c.id}/clear`); toast(`${r.removed} ${r.removed === 1 ? 'page' : 'pages'} removed`); again(); }) : null), el('p.muted.fine', { text: 'Pages go in by file name (1, 2, 3…). Up to 10 MB each.' }), bar, line] : null);
       }) : el('div.panel.glass.empty', el('h2', { text: 'No chapters yet' }), el('p.muted', { text: 'Add one, then add its pages.' })),

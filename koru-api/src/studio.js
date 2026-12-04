@@ -94,6 +94,7 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
   const rightsOf = async id => (await all(env, 'SELECT * FROM rights_records WHERE series_id = ? ORDER BY right_kind, created', id)).map(r => ({ ...r, state: r.status === 'documented' && expired(r) ? 'expired' : r.status }));
   const missingRights = rows => NEEDED.filter(k => !rows.some(r => r.right_kind === k && r.state === 'documented' && (!r.starts || r.starts <= now)) || rows.some(r => r.right_kind === k && r.state === 'disputed'));
   const parse = (t, d) => { try { return JSON.parse(t); } catch { return d; } };
+  const liveOf = d => { const x = typeof d?.data === 'string' ? parse(d.data, {}) : d; return Object.fromEntries((x?.chapters || []).map(c => [c.id, c.at || 0])); };
   const showSeries = ({ layout, view, ...s }) => ({ ...s, format: layout || s.format, reads: readsOf(layout || s.format, s.format), contributors: parse(s.contributors, []) });
 
   const showProfile = ({ pub, pub_id, asked, chat, ...c }) => ({ ...c, chat: parse(chat, null), formats: formatsOf(c.formats), links: parse(c.links, []), shown: profileShown({ ...c, pub, asked }), page: pub_id });
@@ -235,7 +236,8 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
         chapters: await all(env, 'SELECT c.*, (SELECT COUNT(*) FROM studio_files f WHERE f.chapter_id = c.id) AS pages FROM chapters c WHERE c.series_id = ? ORDER BY c.number', s.id),
         files: await all(env, 'SELECT id, chapter_id, role, pos, type, size FROM studio_files WHERE series_id = ? AND pos >= 0 ORDER BY chapter_id, pos', s.id),
         submissions: (await all(env, 'SELECT * FROM submissions WHERE series_id = ? ORDER BY created DESC', s.id)).map(({ snapshot, ...x }) => x),
-        publication: await one(env, 'SELECT status, label, publish_at, first_at, updated, reason FROM publications WHERE series_id = ?', s.id)
+        publication: await one(env, 'SELECT status, label, publish_at, first_at, updated, reason FROM publications WHERE series_id = ?', s.id),
+        live: liveOf(await one(env, 'SELECT data FROM publications WHERE series_id = ?', s.id))   // chapter id -> when it's out for readers
       });
     }
     if (M === 'POST') {
@@ -353,6 +355,40 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
     return json({ submission: await one(env, 'SELECT id, series_id, track, status, updated FROM submissions WHERE id = ?', sub.id) });
   }
   // exactly what was accepted (the work can't change while it's being reviewed)
+  // ---- chapters of a published work: out now or on a date, without review (the owner's choice, 4 December 2026: "like Tapas") ----
+  // The work was approved once; after that its creator puts chapters out themselves. Readers can report, and the team can still
+  // pause or remove the whole work. A chapter already out can be updated (its pages as they are now) or taken down.
+  if ((m = p.match(new RegExp(`^/series/${ID}/chapters/${ID}/(release|unrelease)$`))) && M === 'POST') {
+    const s = await workFor(m[1], true);
+    if (s.owner !== me.id) return err(404, 'Not found');
+    const pub = await one(env, 'SELECT * FROM publications WHERE series_id = ?', s.id);
+    if (!pub) return err(409, 'The work has to be approved and published once first. After that, new chapters go out without review.');
+    if (pub.status !== 'published') return err(409, 'The team paused this work, so chapters can\'t go out right now.');
+    const c = await one(env, 'SELECT id, number, title FROM chapters WHERE id = ? AND series_id = ?', m[2], s.id);
+    if (!c) return err(404, 'Not found');
+    const data = parse(pub.data, { chapters: [] }), list = data.chapters || [], had = list.find(x => x.id === c.id), release = m[3] === 'release';
+    let next, at = null;
+    if (release) {
+      const pages = (await all(env, 'SELECT id FROM studio_files WHERE series_id = ? AND chapter_id = ? AND pos >= 0 ORDER BY pos', s.id, c.id)).map(f => f.id);
+      if (!pages.length) return err(400, 'Add its pages first.');
+      const b = await body(req), want = b.at == null ? now : Number(b.at);
+      if (!Number.isFinite(want) || want > now + 366 * 864e5) return err(400, 'Pick a date within a year.');
+      at = had && had.at <= now ? had.at : Math.max(want, now);   // one already out keeps its date; this updates its pages
+      next = [...list.filter(x => x.id !== c.id), { id: c.id, number: c.number, title: c.title, pages, at }].sort((a, b) => a.number - b.number);
+    } else {
+      if (!had) return err(409, 'That chapter isn\'t out.');
+      next = list.filter(x => x.id !== c.id);
+      if (!next.some(x => x.at <= now)) return err(409, 'Readers would have no chapters left. Put another one out first, or ask the team to take the work down.');
+    }
+    const nd = { ...data, chapters: next }, ids = [nd.cover, ...next.flatMap(x => x.pages)].filter(Boolean);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE publications SET data = ?, updated = ? WHERE series_id = ? AND status = 'published'").bind(JSON.stringify(nd), release && at <= now ? now : pub.updated, s.id),
+      env.DB.prepare('DELETE FROM publication_files WHERE series_id = ?').bind(s.id),
+      env.DB.prepare('INSERT OR IGNORE INTO publication_files (file_id, series_id) SELECT value, ? FROM json_each(?)').bind(s.id, JSON.stringify(ids))
+    ]);
+    ctx.waitUntil(audit(env, me.id, 'studio.chapter.' + (release ? (had ? (had.at <= now ? 'update' : 'reschedule') : at > now ? 'schedule' : 'release') : 'unrelease'), s.id, { chapter: c.id, at }));
+    return json({ ok: true, at, live: liveOf(nd) });
+  }
   async function snapshot(id) {
     const s = await one(env, 'SELECT s.*, c.pen_name FROM series s LEFT JOIN creator_profiles c ON c.user_id = s.owner WHERE s.id = ?', id);
     const files = await all(env, 'SELECT id, chapter_id, role, pos FROM studio_files WHERE series_id = ? AND pos >= 0 ORDER BY pos', id);
@@ -464,10 +500,12 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
     const old = await one(env, 'SELECT * FROM publications WHERE series_id = ?', s.id), before = new Map(old ? parse(old.data, { chapters: [] }).chapters.map(c => [c.id, c.at]) : []);
     if (old && old.status === 'published' && at > now) return err(409, 'It\'s already public. Pause it first to schedule it.');
     const start = Math.max(at, now);
-    const data = { ...snap, chapters: snap.chapters.map(c => ({ ...c, at: before.get(c.id) || start })) };
+    // chapters the creator put out themselves (no review, see /release below) stay when the team publishes a newer approval
+    const direct = old ? (parse(old.data, { chapters: [] }).chapters || []).filter(c => !snap.chapters.some(x => x.id === c.id)) : [];
+    const data = { ...snap, chapters: [...snap.chapters.map(c => ({ ...c, at: Math.min(before.get(c.id) || start, start) })), ...direct].sort((a, b) => a.number - b.number) };
     // the earliest end among the rights it needs (the latest-ending record counts for each right)
     const ends = NEEDED.map(k => { const rs = rights.filter(r => r.right_kind === k && r.state === 'documented'); return rs.some(r => !r.ends) ? Infinity : Math.max(...rs.map(r => r.ends)); });
-    const until = Math.min(...ends), ids = [snap.cover, ...snap.chapters.flatMap(c => c.pages)];
+    const until = Math.min(...ends), ids = [snap.cover, ...data.chapters.flatMap(c => c.pages)];
     const st = [
       env.DB.prepare(`INSERT INTO publications (series_id, submission, status, label, title, data, publish_at, rights_until, first_at, updated, published_by, reason) VALUES (?, ?, 'published', ?, ?, ?, ?, ?, ?, ?, ?, '')
         ON CONFLICT(series_id) DO UPDATE SET submission = excluded.submission, status = 'published', label = excluded.label, title = excluded.title, data = excluded.data, publish_at = excluded.publish_at, rights_until = excluded.rights_until, updated = excluded.updated, published_by = excluded.published_by, reason = ''`)
