@@ -642,7 +642,7 @@
       first ? face(who, '.big') : el('time.tg-side', { text: timeOf(m.at || Date.now()) }),
       el('div.tg-col',
         quote,
-        first ? el('div.tg-who', el('b' + (K.koinLook?.name(who) || ''), { text: who.name || m.name, onclick: e => showProfile(m.user, e.currentTarget) }), el('time', { text: (dayOf(m.at || Date.now()) === 'Today' ? '' : dayOf(m.at) + ' ') + timeOf(m.at || Date.now()) })) : null,
+        first ? el('div.tg-who', el('b' + (K.koinLook?.name(who) || ''), { text: who.name || m.name, style: K.koinLook?.nameVars?.(who) || {}, onclick: e => showProfile(m.user, e.currentTarget) }), K.koinLook?.badge?.(who), el('time', { text: (dayOf(m.at || Date.now()) === 'Today' ? '' : dayOf(m.at) + ' ') + timeOf(m.at || Date.now()) })) : null,
         m.fwd ? el('div.tg-fwd', icon('forward'), 'Forwarded from ' + m.fwd) : null,
         el('div.tg-body', ...body.filter(Boolean), m.edited && !m.deleted ? el('small.tg-edited', { text: '(edited)' }) : null, m.pinned ? el('small.tg-pintag', icon('pin'), 'pinned') : null),
         reacts),
@@ -1248,7 +1248,7 @@
       banner,
       el('div.tg-pav', face({ ...p, id }, '.huge', !dms() || id === meId() || !!member(id) || T.friends.some(f => f.id === id))),   // (not known for people who aren't friends)
       el('div.tg-pbody',
-        el('div.tg-pname', el('b', { text: p.name }), id === meId() && !preview ? el('button.btn.small', { onclick: () => { document.querySelector('.tg-prof')?.remove(); editProfile(); } }, icon('pencil'), 'Edit Profile') : null),
+        el('div.tg-pname', el('b' + (K.koinLook?.name(p) || ''), { text: p.name, style: K.koinLook?.nameVars?.(p) || {} }), K.koinLook?.badge?.(p), id === meId() && !preview ? el('button.btn.small', { onclick: () => { document.querySelector('.tg-prof')?.remove(); editProfile(); } }, icon('pencil'), 'Edit Profile') : null),
         el('div.tg-plogin', el('span', { text: p.login || '' }), p.pronouns ? el('span', { text: ' • ' + p.pronouns }) : null),
         p.custom ? el('div.tg-pcustom', { text: p.custom }) : null,
         id !== meId() && !preview && dms() ? K.friends.actions({ ...p, id }) : null,
