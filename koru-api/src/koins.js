@@ -26,6 +26,7 @@ export const ITEMS = {
   'frame.sakura': { kind: 'frame', name: 'Sakura frame', price: 15, about: 'Pink petals around your picture.' },
   'frame.neon': { kind: 'frame', name: 'Neon frame', price: 20, about: 'A glowing neon ring.' },
   'frame.aurora': { kind: 'frame', name: 'Aurora frame', price: 40, about: 'A slowly turning aurora ring (animated).' },
+  'frame.custom': { kind: 'frame', name: 'Custom colour frame', price: 20, color: true, about: 'A ring in any colour you pick. Change the colour whenever you like.' },
   'name.shimmer': { kind: 'name', name: 'Shimmer name', price: 12, about: 'Your name shimmers in chat and on your profile.' },
   'name.fire': { kind: 'name', name: 'Fire name', price: 15, about: 'Your name burns in warm colours.' },
   'name.rainbow': { kind: 'name', name: 'Rainbow name', price: 15, about: 'Your name in slowly moving rainbow colours.' },
@@ -194,7 +195,12 @@ async function rates(env, ctx) {
 }
 
 const LOOK_KINDS = { frame: 'frame', name: 'name', theme: 'theme' };
-export const cleanLook = l => { const o = {}; if (l && typeof l === 'object') for (const k of Object.keys(LOOK_KINDS)) if (typeof l[k] === 'string' && ITEMS[l[k]]?.kind === LOOK_KINDS[k]) o[k] = l[k]; return Object.keys(o).length ? o : null; };
+const HEX = /^#[0-9a-f]{6}$/i;
+export const cleanLook = l => {
+  const o = {}; if (l && typeof l === 'object') for (const k of Object.keys(LOOK_KINDS)) if (typeof l[k] === 'string' && ITEMS[l[k]]?.kind === LOOK_KINDS[k]) o[k] = l[k];
+  if (o.frame && ITEMS[o.frame].color && HEX.test(l.frameColor || '')) o.frameColor = l.frameColor.toLowerCase();   // the custom frame's colour
+  return Object.keys(o).length ? o : null;
+};
 
 // Public routes (no sign-in): the price list and currency rates
 export async function koinsPublic({ env, path, M, ctx }) {
@@ -283,6 +289,12 @@ export async function koins({ env, req, path, M, me, url, h }) {
       if (b[k] === null) delete next[k];
       else if (ITEMS[b[k]]?.kind === LOOK_KINDS[k] && have[b[k]]) next[k] = b[k];
       else return err(403, 'You don\'t own that.');
+    }
+    // the custom colour frame: any colour, changed as often as you like, once you own it
+    if ('frameColor' in b) {
+      if (!have['frame.custom']) return err(403, 'You don\'t own the custom colour frame.');
+      if (!HEX.test(String(b.frameColor || ''))) return err(400, 'Pick a colour like #ff8800.');
+      next.frameColor = String(b.frameColor).toLowerCase();
     }
     const p = { ...prof(me) }; if (Object.keys(next).length) p.look = next; else delete p.look;
     await st(env, 'UPDATE users SET profile = ? WHERE id = ?', JSON.stringify(p), me.id).run();

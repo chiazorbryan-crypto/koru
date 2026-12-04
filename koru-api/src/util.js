@@ -28,7 +28,7 @@ export const MAX_MEDIA = 14 * 1024 * 1024;
 export const prof = u => { try { return JSON.parse(u.profile || '{}') || {}; } catch { return {}; } };
 // the Koin store's frame, name effect and premium theme someone shows (set only through koins.js, which checks they own it)
 const LOOK_RE = { frame: /^frame\.[a-z-]{1,30}$/, name: /^name\.[a-z-]{1,30}$/, theme: /^theme\.[a-z-]{1,30}$/ };
-const lookOf = l => { const o = {}; if (l && typeof l === 'object') for (const k of Object.keys(LOOK_RE)) if (typeof l[k] === 'string' && LOOK_RE[k].test(l[k])) o[k] = l[k]; return Object.keys(o).length ? o : null; };
+const lookOf = l => { const o = {}; if (l && typeof l === 'object') { for (const k of Object.keys(LOOK_RE)) if (typeof l[k] === 'string' && LOOK_RE[k].test(l[k])) o[k] = l[k]; if (o.frame === 'frame.custom' && /^#[0-9a-f]{6}$/i.test(l.frameColor || '')) o.frameColor = l.frameColor.toLowerCase(); } return Object.keys(o).length ? o : null; };   // the custom frame's colour comes with it
 // how someone shows up in lists
 export const person = u => {
   const p = prof(u);

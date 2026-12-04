@@ -132,6 +132,19 @@ try {
   ok('someone who blocked you can\'t be sent Koins, or even looked up', blk.http === 403 && (await api('/v1/koins/wallet', null, bl)).wallet.bought === 100, blk);
   ok('…the check says no one has that ID', (await api('/v1/koins/gift/check', { to: wd.koruId }, bl)).http === 404);
   }
+  { // the custom colour frame: 20 Koins, then any colour, changed whenever
+    const u = await login(880013); await api('/v1/koins/wallet', null, u);
+    ok('a colour before owning it is refused', (await api('/v1/koins/look', { frameColor: '#ff8800' }, u)).http === 403);
+    const b1 = await api('/v1/koins/buy', { item: 'frame.custom', request: rq() }, u);
+    ok('it costs 20', b1.http === 200 && b1.wallet.balance === 5 && b1.owned['frame.custom'] === 1, b1);
+    const l1 = await api('/v1/koins/look', { frame: 'frame.custom', frameColor: '#FF8800' }, u);
+    ok('show it in your colour', l1.http === 200 && l1.look.frame === 'frame.custom' && l1.look.frameColor === '#ff8800', l1);
+    const l2 = await api('/v1/koins/look', { frameColor: '#12ab34' }, u);
+    ok('change the colour, free', l2.http === 200 && l2.look.frameColor === '#12ab34' && (await api('/v1/koins/wallet', null, u)).wallet.balance === 5, l2);
+    ok('only real colours', (await Promise.all(['red', '#12345', 'url(x)', '#1234567', ''].map(c => api('/v1/koins/look', { frameColor: c }, u)))).every(x => x.http === 400));
+    const l3 = await api('/v1/koins/look', { frame: null }, u);
+    ok('taking the frame off hides the colour too', l3.http === 200 && !l3.look?.frameColor, l3);
+  }
   // the ledger can't be changed
   let changed = 'no error'; try { sql('UPDATE koin_ledger SET promo = 999999 WHERE 1'); } catch (e) { changed = e.message; }
   let deleted = 'no error'; try { sql('DELETE FROM koin_ledger'); } catch (e) { deleted = e.message; }

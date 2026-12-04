@@ -82,7 +82,7 @@ html.light .k-cur { color-scheme: light; } html.light .k-cur option { background
 .k-pv.theme i[data-fx=rain]::after { background: repeating-linear-gradient(100deg, transparent 0 14px, rgba(160,240,255,.45) 14px 15px); animation-duration: 2.4s; }
 .k-pv.theme i[data-fx=rays]::after { background: repeating-conic-gradient(from 0deg at 20% 0%, rgba(255,220,150,.32) 0 6deg, transparent 6deg 18deg); animation: k-turn 30s linear infinite; }
 .k-face { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; position: relative; background: hsl(250 40% 40%); font-weight: 800; font-size: 1.4em; }
-.k-face > img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.k-face > img { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }   /* any picture fills the circle, tall or wide */
 .k-nameprev { font-size: 1.5em; font-family: var(--title-font); }
 .k-restore { width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; background: rgba(255,160,60,.18); color: #ffb35c; } .k-restore .ic { width: 28px; height: 28px; }
 @keyframes k-drift { to { transform: translateY(40%); } } @keyframes k-turn { to { transform: rotate(360deg); } }
@@ -94,6 +94,10 @@ html.light .k-cur { color-scheme: light; } html.light .k-cur option { background
 .k-face.lk-frame-sakura::after { font-size: 22px; right: -8px; top: -12px; }
 .lk-frame-neon { box-shadow: 0 0 0 2px #2ef2ff, 0 0 10px 2px rgba(46,242,255,.7), 0 0 22px rgba(255,79,224,.45); }
 .lk-frame-aurora { animation: lk-aurora 6s linear infinite; }
+.lk-frame-custom { --lk-c: #8b7cff; box-shadow: 0 0 0 2px color-mix(in srgb, var(--lk-c) 45%, #fff), 0 0 0 4px var(--lk-c), 0 0 14px color-mix(in srgb, var(--lk-c) 55%, transparent); }
+.k-pick { display: inline-flex; align-items: center; gap: 8px; font-size: .85em; color: var(--muted); cursor: pointer; margin: 2px 0 8px; }
+.k-pick input[type=color] { width: 34px; height: 26px; padding: 0; border: 1px solid var(--edge); border-radius: 8px; background: none; cursor: pointer; }
+.k-pick input[type=color]::-webkit-color-swatch-wrapper { padding: 2px; } .k-pick input[type=color]::-webkit-color-swatch { border: 0; border-radius: 6px; }
 @keyframes lk-aurora { 0%, 100% { box-shadow: 0 0 0 3px #00ffa3, 0 0 16px rgba(0,255,163,.55); } 33% { box-shadow: 0 0 0 3px #41a8ff, 0 0 16px rgba(65,168,255,.55); } 66% { box-shadow: 0 0 0 3px #b06cff, 0 0 16px rgba(176,108,255,.55); } }
 
 /* name effects */
