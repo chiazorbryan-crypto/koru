@@ -257,7 +257,7 @@ export async function koins({ env, req, path, M, me, url, h }) {
     const b = await body(), it = ITEMS[b.item], request = typeof b.request === 'string' && REQ_RE.test(b.request) ? b.request : null;
     if (MK_ID.test(String(b.item || ''))) {   // something a creator made (market.js): the creator is paid, minus Koru's fee
       if (!request) return err(400, 'Bad request');
-      const r = await mkBuy(env, me, b.item, request);
+      const r = await mkBuy(env, me, b.item, request, b.price == null ? null : Number(b.price));
       if (r.error) return err(r.status || 400, r.error);
       if (!r.again) await h.audit?.(env, me.id, 'koins.buy', b.item);
       return json(r);

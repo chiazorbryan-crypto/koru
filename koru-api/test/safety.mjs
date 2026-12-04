@@ -60,7 +60,7 @@ try {
   await kill(k);
 
   // ---------- what's on where ----------
-  k = await serve(8833, 9283, { OPEN: 1, TEST_LOGIN_KEY: KEY }); ok('live without Studio: nothing of it answers', (await api(null, '/v1/catalogue')).status === 404 && (await api(null, S + '/me')).status === 404 && (await api(null, '/v1/auth/team', { method: 'POST', body: {} })).status === 404); await kill(k);
+  k = await serve(8833, 9283, { OPEN: 1, STUDIO: 0, RECRUIT: 0, TEST_LOGIN_KEY: KEY }); ok('live without Studio: nothing of it answers', (await api(null, '/v1/catalogue')).status === 404 && (await api(null, S + '/me')).status === 404 && (await api(null, '/v1/auth/team', { method: 'POST', body: {} })).status === 404); await kill(k);
   k = await serve(8834, 9284, { OPEN: 1, STUDIO: 1, TEST_LOGIN_KEY: KEY, TICKET_SECRET: 'local-ticket-secret-0123456789abcdef' }); const h = await api(null, '/health'); ok('live with Studio: published works answer', (await api(null, '/v1/catalogue')).status === 200 && h.teamSignIn === true && h.open === true, h); ok('Studio asks for a sign-in', (await api(null, S + '/me')).status === 401);
   ok('the test sign-in is never there, even with its key', (await signIn()).status === 404); const t = await fetch(API + '/v1/catalogue/count', { method: 'POST', headers: { 'X-Test-Key': KEY, 'X-Test-Reader': 'x' }, body: '{}' }); ok('nor its other tricks', t.status !== 500);
 } catch (e) { ok('finished without crashing', false, e.stack); }

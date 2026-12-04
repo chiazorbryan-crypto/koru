@@ -8,7 +8,7 @@ import { dashboard, dayOf } from './stats.js';
 import { isTest } from './cleanup.js';
 import { SHARED, leftTeam } from './workspace.js';
 
-export const TEAM_ROLES = ['reviewer', 'rights', 'legal', 'publisher', 'recruiter', 'member'];
+export const TEAM_ROLES = ['reviewer', 'rights', 'legal', 'publisher', 'recruiter', 'finance', 'member'];   // finance: card payments, refunds, Koin corrections (finance.js)
 const DAY = 864e5, PER = 30;
 const LIVE_NOW = 'p.status = \'published\' AND p.publish_at <= ';
 

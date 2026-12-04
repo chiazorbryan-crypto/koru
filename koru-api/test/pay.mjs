@@ -9,6 +9,7 @@ const ps = http.createServer(async (q, r) => {
   if (q.url === '/rates.json') return send(200, { result: 'success', time_last_update_unix: 1, rates: { USD: 1, NGN: 1532.4 } });
   if (q.headers.authorization !== 'Bearer ' + SECRET) return send(401, { status: false, message: 'Invalid key' });
   if (q.url === '/transaction/initialize' && q.method === 'POST') { started.set(j.reference, j); return send(200, { status: true, data: { authorization_url: 'https://checkout.paystack.com/' + j.reference.toLowerCase(), reference: j.reference } }); }
+  if (q.url.startsWith('/transaction?')) return send(200, { status: true, data: [...verify].filter(([, v]) => v.status === 'success').map(([reference]) => ({ reference, status: 'success' })) });
   const m = q.url.match(/^\/transaction\/verify\/(.+)$/); if (m) { const ref = decodeURIComponent(m[1]), s = started.get(ref), v = verify.get(ref) || {}; return send(200, { status: true, data: { reference: ref, status: v.status || 'ongoing', amount: v.amount ?? s?.amount, ...(v.requested_amount ? { requested_amount: v.requested_amount } : {}), currency: v.currency || s?.currency } }); }
   send(404, { status: false });
 }).listen(8899, '127.0.0.1');
@@ -19,7 +20,7 @@ const rq = () => 'req_' + Math.random().toString(36).slice(2, 12);
 const hook = (ev, secret = SECRET) => { const raw = JSON.stringify(ev); return api('/v1/pay/paystack', raw, null, { 'x-paystack-signature': crypto.createHmac('sha512', secret).update(raw).digest('hex') }); };
 try {
   const mg = spawnSync(process.execPath, [W, 'd1', 'migrations', 'apply', 'koru', '--local', '--persist-to', tmp], { cwd: ROOT, env: { ...process.env, CI: '1' }, encoding: 'utf8', windowsHide: true }); if (mg.status !== 0) throw new Error(mg.stdout + mg.stderr);
-  server = spawn(process.execPath, [W, 'dev', '--local', '--persist-to', tmp, '--port', '8873', '--inspector-port', '9273', '--ip', '127.0.0.1', '--var', 'ENVIRONMENT:dev', '--var', 'TEST_LOGIN_KEY:' + KEY, '--var', 'TICKET_SECRET:local-ticket-secret-0123456789abcdef', '--var', 'PAYSTACK_SECRET:' + SECRET, '--var', 'PAYSTACK_API:' + PS, '--var', 'RATES_API:' + PS + '/rates.json', '--show-interactive-dev-session=false'], { cwd: ROOT, windowsHide: true, stdio: 'ignore' });
+  server = spawn(process.execPath, [W, 'dev', '--local', '--persist-to', tmp, '--port', '8873', '--inspector-port', '9273', '--ip', '127.0.0.1', '--var', 'ENVIRONMENT:dev', '--var', 'TEST_LOGIN_KEY:' + KEY, '--var', 'TICKET_SECRET:local-ticket-secret-0123456789abcdef', '--var', 'PAYSTACK_SECRET:' + SECRET, '--var', 'PAYSTACK_API:' + PS, '--var', 'RATES_API:' + PS + '/rates.json', '--test-scheduled', '--show-interactive-dev-session=false'], { cwd: ROOT, windowsHide: true, stdio: 'ignore' });
   for (let i = 0; i < 120; i++) { if (await fetch(API + '/health').then(r => r.ok, () => false)) break; await sleep(500); }
   const a = await login(890001, ['lead']), b = await login(890002);
   ok('with a test key, only team leads can buy (test cards are free)', (await api('/v1/koins/packs', undefined, b)).mode === null && (await api('/v1/koins/pay', { pack: 'pack.50', email: 'a@b.co' }, b)).http === 503); await api('/v1/koins/wallet', undefined, a); const wb = await api('/v1/koins/wallet', undefined, b);
@@ -67,5 +68,35 @@ try {
   ok('currency rates keep their CORS header when they come from the kept copy', rh.every(([o, n]) => o && n > 1), rh);
   ok('bought Koins can be sent as a gift', (await api('/v1/koins/gift', { to: wb.koruId, amount: 50, request: rq() }, a)).http === 200);
   ok('they can be spent in the shop (free Koins go first)', (await api('/v1/koins/buy', { item: 'theme.neon-rain', request: rq() }, a)).http === 200);
+  // ---- refunds, disputes, the finance team, the nightly check ----
+  const fin = await login(890010, ['finance']), plain = await login(890011);
+  ok('only the finance team sees payments', (await api('/v1/koins/staff/payments', undefined, plain)).http === 403 && (await api('/v1/koins/staff/payments', undefined, fin)).payments?.length > 0);
+  const wa0 = (await api('/v1/koins/wallet', undefined, a)).wallet;
+  ok('a refund webhook needs Paystack\'s signature', (await hook({ event: 'refund.processed', data: { transaction_reference: c4.reference } }, 'sk_test_wrong')).http === 401);
+  await hook({ event: 'refund.processed', data: { transaction_reference: c4.reference } });
+  const wa1 = (await api('/v1/koins/wallet', undefined, a)).wallet;
+  ok('a refund takes the payment\'s Koins back (only what\'s still there)', wa1.bought === Math.max(0, wa0.bought - 500) && wa1.bought < wa0.bought, [wa0, wa1]);
+  await hook({ event: 'refund.processed', data: { transaction_reference: c4.reference } });
+  ok('…only once', (await api('/v1/koins/wallet', undefined, a)).wallet.bought === wa1.bought);
+  const pl = await api('/v1/koins/staff/payments?q=' + c4.reference, undefined, fin);
+  ok('the payment shows as taken back, and what was short is listed', pl.payments[0]?.status === 'refunded' && (wa0.bought >= 500 || pl.problems.some(x => x.reference === c4.reference && x.short === 500 - wa0.bought)), pl);
+  // a dispute on c6's payment (50 bought), after 30 of them were corrected away: 20 taken, 30 short
+  ok('a correction needs a reason', (await api('/v1/koins/staff/correction', { to: (await api('/v1/koins/wallet', undefined, c6)).koruId, pot: 'bought', amount: -30 }, fin)).http === 400);
+  const kid6 = (await api('/v1/koins/wallet', undefined, c6)).koruId;
+  const cor = await api('/v1/koins/staff/correction', { to: kid6, pot: 'bought', amount: -30, note: 'test' }, fin);
+  ok('the finance team can take Koins back with a reason', cor.ok && cor.wallet.bought === 20 && cor.record.kind === 'correction', cor);
+  ok('…but adding sendable Koins needs a lead', (await api('/v1/koins/staff/correction', { to: kid6, pot: 'earned', amount: 10, note: 'x' }, fin)).http === 403 && (await api('/v1/koins/staff/correction', { to: kid6, pot: 'promo', amount: 10, note: 'x' }, fin)).ok);
+  await hook({ event: 'charge.dispute.create', data: { transaction: { reference: p6.reference } } });
+  ok('a dispute takes back what\'s left of that payment', (await api('/v1/koins/wallet', undefined, c6)).wallet.bought === 0);
+  // the nightly check finds a payment Paystack confirmed that nobody checked
+  // (opening the wallet would settle it too, so only the finance list is looked at here)
+  const a7 = await login(890012, ['lead']); await api('/v1/koins/wallet', undefined, a7);
+  const c7 = await api('/v1/koins/pay', { pack: 'pack.50', email: 'buyer@example.com' }, a7); verify.set(c7.reference, { status: 'success' });
+  const st7 = async () => (await api('/v1/koins/staff/payments?q=' + c7.reference, undefined, fin)).payments[0]?.status;
+  const was7 = await st7();
+  const sch = await fetch(API + '/__scheduled?cron=17+2+*+*+*'); for (let i = 0; i < 40 && (await st7()) !== 'paid'; i++) await sleep(250);   // it runs in the background
+  ok('the nightly check settles a payment the app never checked', was7 === 'pending' && sch.ok && (await st7()) === 'paid' && (await api('/v1/koins/wallet', undefined, a7)).wallet.bought === 50, [was7, sch.status]);
+  const ck = await api('/v1/koins/staff/payments', undefined, fin);
+  ok('…and its result is shown: our payments and the ledger agree', ck.checks[0]?.ok === true && !ck.checks[0].mismatch, ck.checks);
 } catch (e) { ok('the tests ran', false, e.stack); }
 stop(); console.log(`${results.filter(Boolean).length} of ${results.length} passed`); process.exit(results.every(Boolean) ? 0 : 1);

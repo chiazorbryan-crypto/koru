@@ -61,9 +61,9 @@ export const FORMATS = { manga: 'p', pages: 'p', dynamic: 'p', splash: 'p', stri
 export async function studio({ env, req, path, M, me, url, ctx, h }) {
   const { one, all, run, audit, notify, body, isAdmin } = h;
   const has = role => isAdmin(env, me) || (me.roles || '').split(' ').includes(role);
-  const staff = { reviewer: has('reviewer'), rights: has('rights'), legal: has('legal'), publisher: has('publisher'), recruiter: has('recruiter'), member: has('member'), lead: has('lead'), admin: isAdmin(env, me) };
+  const staff = { reviewer: has('reviewer'), rights: has('rights'), legal: has('legal'), publisher: has('publisher'), recruiter: has('recruiter'), finance: has('finance'), member: has('member'), lead: has('lead'), admin: isAdmin(env, me) };
   const anyStaff = staff.reviewer || staff.rights || staff.legal || staff.publisher || staff.lead;
-  const onTeam = anyStaff || staff.recruiter || staff.member;   // has the Team Workspace; recruiters and plain members see none of the creators' works there
+  const onTeam = anyStaff || staff.recruiter || staff.finance || staff.member;   // has the Team Workspace; recruiters and plain members see none of the creators' works there
   const need = role => { if (!staff[role]) fail(403, 'Not allowed'); };
   // on your own work: only a lead may (the owner's choice, 1 December 2026), and it's in the audit log as that
   const onOwn = (owner, what, target) => { if (owner !== me.id) return; if (!staff.lead) fail(403, `You can't ${what} your own work. Ask someone else on the team.`.replace('check rights', 'check rights on')); ctx.waitUntil(audit(env, me.id, 'studio.own.' + what.split(' ')[0], target)); };

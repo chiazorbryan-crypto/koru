@@ -75,8 +75,10 @@ export async function comments({ env, req, path, M, me, ctx, h }) {
     if (m[2] === '/report' && M === 'POST') {
       if (c.user_id === me.id) return err(400, 'That\'s your own comment.');
       const reason = clean((await body(req)).reason, 300).trim(); if (reason.length < 3) return err(400, 'Say what\'s wrong in a few words.');
+      if ((await env.DB.prepare('SELECT COUNT(*) AS n FROM comment_reports WHERE user_id = ? AND created > ?').bind(me.id, now - 864e5).first()).n >= 20) return err(429, 'You\'ve reported a lot today. The team will look at them.');
       const r = await env.DB.prepare('INSERT OR IGNORE INTO comment_reports (comment_id, user_id, reason, created) VALUES (?, ?, ?, ?)').bind(c.id, me.id, reason, now).run();
-      if (r.meta.changes) await env.DB.prepare(`UPDATE comments SET reports = reports + 1, hidden_at = CASE WHEN kept = 0 AND reports + 1 >= ${HIDE_AT} THEN ? ELSE hidden_at END WHERE id = ?`).bind(now, c.id).run();
+      // every report reaches the team; only accounts older than 3 days count toward hiding it (new accounts are cheap to make)
+      if (r.meta.changes) await env.DB.prepare(`UPDATE comments SET reports = reports + 1, hidden_at = CASE WHEN kept = 0 AND (SELECT COUNT(*) FROM comment_reports cr JOIN users u ON u.id = cr.user_id WHERE cr.comment_id = ?1 AND u.joined < ?3) >= ${HIDE_AT} THEN ?2 ELSE hidden_at END WHERE id = ?1`).bind(c.id, now, now - 3 * 864e5).run();
       return json({ ok: true });
     }
     if (!m[2] && M === 'DELETE') {

@@ -10,7 +10,8 @@
 // mixed with a server secret (PASSWORD_PEPPER) that isn't in the database, so a copy of the database alone isn't enough to try
 // passwords. Wrong passwords are limited per Koru ID and per network, and new accounts per network per day.
 // There's no email, so a forgotten password can't be reset: the app says so when the account is made.
-import { json, err, clean, sha256 } from './util.js';
+import { json, err, clean, sha256, network } from './util.js';
+import { codeOk } from './twofa.js';
 
 export const PASS_BASE = 905000000000;   // accounts made here have numbers from here up (Team ID ones are 900 to 905 billion, ids.js)
 const ITERS = 20000, MIN = 8, MAX = 200, DAY = 864e5, HOUR = 3600e3;
@@ -49,7 +50,7 @@ async function matches(env, row, password) {
   const got = await derive(env, String(password).slice(0, MAX), unhex(row.salt), row.iters);
   let d = got.length ^ row.hash.length; for (let i = 0; i < got.length; i++) d |= got.charCodeAt(i) ^ row.hash.charCodeAt(i % row.hash.length); return d === 0;
 }
-const netOf = async (env, req, what, slot) => (await sha256([what, slot, env.TICKET_SECRET || '', req.headers.get('CF-Connecting-IP') || ''].join('|'))).slice(0, 24);
+const netOf = async (env, req, what, slot) => (await sha256([what, slot, env.TICKET_SECRET || '', network(req.headers.get('CF-Connecting-IP'))].join('|'))).slice(0, 24);
 async function tries(env, keys, slot) { const r = await env.DB.prepare(`SELECT k, n FROM pass_tries WHERE slot = ? AND k IN (${keys.map(() => '?').join(',')})`).bind(slot, ...keys).all(); return Object.fromEntries(r.results.map(x => [x.k, x.n])); }
 const count = (env, keys, slot) => env.DB.batch([...keys.map(k => env.DB.prepare('INSERT INTO pass_tries (k, slot, n) VALUES (?, ?, 1) ON CONFLICT (k, slot) DO UPDATE SET n = n + 1').bind(k, slot)), env.DB.prepare('DELETE FROM pass_tries WHERE slot < ?').bind(slot - 48)]);
 
@@ -73,12 +74,13 @@ export async function passwordAuth({ env, req, path, h, koruId }) {
     return { user: await one(env, 'SELECT * FROM users WHERE id = ?', id), label, made: true };
   }
   // sign in
-  const kid = normalKoruId(b.koruId), hour = Math.floor(now / HOUR), net = 'net|' + await netOf(env, req, 'koru', hour), idk = 'id|' + kid;
-  const t = await tries(env, kid ? [net, idk] : [net], hour);
-  if ((t[net] || 0) >= PER_NET || (t[idk] || 0) >= PER_ID) return { error: err(429, 'Too many wrong tries. Wait an hour, then try again.') };
+  // wrong tries for an ID are counted per network, so a stranger can't lock the owner out; a higher cap counts every network
+  const kid = normalKoruId(b.koruId), hour = Math.floor(now / HOUR), net = 'net|' + await netOf(env, req, 'koru', hour), idk = 'id|' + kid + '|' + net.slice(4, 16), ida = 'ida|' + kid;
+  const t = await tries(env, kid ? [net, idk, ida] : [net], hour);
+  if ((t[net] || 0) >= PER_NET || (t[idk] || 0) >= PER_ID || (t[ida] || 0) >= PER_ID * 10) return { error: err(429, 'Too many wrong tries. Wait an hour, then try again.') };
   const row = kid ? await one(env, 'SELECT u.id, p.hash, p.salt, p.iters FROM users u JOIN passwords p ON p.user_id = u.id WHERE u.koru_id = ?', kid) : null;
   const ok = row ? await matches(env, row, b.password || '') : (await derive(env, String(b.password || ''), new Uint8Array(16), Number(env.PASS_ITERS) || ITERS), false);   // as slow either way
-  if (!ok) { await count(env, kid ? [net, idk] : [net], hour); return { error: err(400, 'That Koru ID and password don\'t match.') }; }
+  if (!ok) { await count(env, kid ? [net, idk, ida] : [net], hour); return { error: err(400, 'That Koru ID and password don\'t match.') }; }
   return { user: await one(env, 'SELECT * FROM users WHERE id = ?', row.id), label };
 }
 
@@ -91,6 +93,8 @@ export async function myPassword({ env, req, me, h }) {
     if (((await tries(env, [k], hour))[k] || 0) >= PER_ID) return err(429, 'Too many wrong tries. Wait an hour, then try again.');
     if (!(await matches(env, row, b.current || ''))) { await count(env, [k], hour); return err(400, 'Your current password isn\'t right.'); }
   }
+  // adding a first password to a Google or GitHub account: with two-step sign-in on, its code too (a stolen session can't add a way back in)
+  if (!row && !(await codeOk(env, me.id, b.code))) return json({ error: b.code ? 'That code isn\'t right.' : 'Type the 6-digit code from your authenticator app too.', needCode: true }, 403);
   const kid = await h.koruId(env, me), bad = weak(b.password, kid); if (bad) return err(400, bad);
   await env.DB.batch([await store(env, me.id, b.password, now), ...(row ? [env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND hash != ?').bind(me.id, me.s_hash)] : [])]);
   return json({ ok: true, koruId: kid, changed: !!row });

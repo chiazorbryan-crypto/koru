@@ -16,7 +16,7 @@ const S = '/v1/studio', post = (u, p, body = {}) => api(u.token, S + p, { method
 const crcT = Array.from({ length: 256 }, (_, k) => { for (let j = 0; j < 8; j++) k = k & 1 ? 0xedb88320 ^ (k >>> 1) : k >>> 1; return k >>> 0; }), crc = b => { let c = 0xffffffff; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; }, chunk = (t, d) => { const h = Buffer.alloc(8); h.writeUInt32BE(d.length, 0); h.write(t, 4); const e = Buffer.alloc(4); e.writeUInt32BE(crc(Buffer.concat([Buffer.from(t), d])), 0); return Buffer.concat([h, d, e]); };
 const png = () => { const ih = Buffer.alloc(13); ih.writeUInt32BE(8, 0); ih.writeUInt32BE(8, 4); ih[8] = 8; ih[9] = 2; return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ih), chunk('IDAT', zlib.deflateSync(Buffer.alloc(200))), chunk('IEND', Buffer.alloc(0))]); };
 try {
-  const k = await serve(8821, 9271, { ENVIRONMENT: 'dev', TEST_LOGIN_KEY: KEY, TICKET_SECRET: 'local-ticket-secret-0123456789abcdef', ADMIN_LOGINS: 'tester410777' });
+  const k = await serve(8821, 9271, { ENVIRONMENT: 'dev', TEST_LOGIN_KEY: KEY, TICKET_SECRET: 'local-ticket-secret-0123456789abcdef', ADMIN_IDS: '9000410777' });
   const again = u => api(null, '/v1/test/login', { method: 'POST', body: { login: u.user.login }, headers: { 'X-Test-Key': KEY } });   // signing in again, roles untouched
   const me = async u => await get(u, '/me'), ws = async u => (await me(u)).workspaces, W1 = w => [w.team, w.creator, w.start].join();
   const a = await signIn(), b = await signIn(), rev = await signIn(['reviewer']), rig = await signIn(['rights']), leg = await signIn(['legal']), pbl = await signIn(['publisher']), lead = await signIn(['lead']);

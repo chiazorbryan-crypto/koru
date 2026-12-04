@@ -232,3 +232,9 @@ html[data-ws=team] .ws-tag { color: var(--accent); border-color: currentColor; }
 .ch-out.on { background: color-mix(in srgb, #3ddc97 12%, transparent); }
 .ch-out .row { gap: 8px; flex-wrap: wrap; align-items: center; }
 .ch-out .ch-when { width: auto; min-width: 210px; }
+
+/* the finance team's Payments page (finance.js) */
+.fin-row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.fin-row .grow { display: flex; flex-direction: column; min-width: 220px; }
+.fin-find { gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+.fin-find input.txt { flex: 1; min-width: 220px; }

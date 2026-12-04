@@ -11,11 +11,13 @@
   const eye = i => { const b = el('button.pw-eye', { type: 'button', 'aria-label': 'Show password', title: 'Show password', onclick: e => { e.preventDefault(); const show = i.type === 'password'; i.type = show ? 'text' : 'password'; b.replaceChildren(icon(show ? 'eyeoff' : 'eye')); b.title = b.ariaLabel = show ? 'Hide password' : 'Show password'; i.focus(); } }, icon('eye')); return el('span.pw-wrap', i, b); };   // the little eye: show or hide what's typed
   const passForm = (a, redraw) => {
     const has = a.password, pw = auto => el('input.txt', { type: 'password', maxLength: 200, autocomplete: auto, spellcheck: false }), cur = pw('current-password'), p = pw('new-password'), p2 = pw('new-password');
+    const needCode = !has && !!(K.twofaState?.() || ST.twofa || {}).on, code = el('input.txt', { type: 'text', inputMode: 'numeric', autocomplete: 'one-time-code', maxLength: 12 });
     return el('details.acc-pass', el('summary.muted', { text: has ? 'Change your password' : 'Sign in with your Koru ID too' }), ST.form([...(has ? [ST.field('Current password', eye(cur))] : []),
-      ST.field(has ? 'New password' : 'Pick a password', eye(p), has ? 'Changing it signs out your other devices.' : 'Then you can sign in anywhere with your Koru ID and this password, without Google or GitHub.'), ST.field('The same password again', eye(p2))], async () => {
+      ST.field(has ? 'New password' : 'Pick a password', eye(p), has ? 'Changing it signs out your other devices.' : 'Then you can sign in anywhere with your Koru ID and this password, without Google or GitHub.'), ST.field('The same password again', eye(p2)), ...(needCode ? [ST.field('Code from your authenticator app', code, 'Two-step sign-in is on, so adding a password needs its code too.')] : [])], async () => {
       if (p.value.length < 8) throw new Error('use at least 8 characters.');
       if (p.value !== p2.value) throw new Error('the two passwords are different.');
-      const r = await ST.api('/me/password', { method: 'POST', body: { password: p.value, current: has ? cur.value : undefined } });
+      if (needCode && !code.value.trim()) throw new Error('type the code from your authenticator app.');
+      const r = await ST.api('/me/password', { method: 'POST', body: { password: p.value, current: has ? cur.value : undefined, code: needCode ? code.value.trim() : undefined } });
       setTimeout(redraw, 1500); return r.changed ? 'Changed. Your other devices were signed out.' : 'Set. You can now sign in with your Koru ID.';
     }, has ? 'Change password' : 'Set password'));
   };

@@ -335,7 +335,7 @@
         el('button.btn.primary', { disabled: left < 0, onclick: async e => {
           const b = e.currentTarget; b.disabled = true; b.textContent = 'Buying…';
           try {
-            const j = await T().api('/v1/koins/buy', { method: 'POST', body: { item: it.id, request: reqId() } });
+            const j = await T().api('/v1/koins/buy', { method: 'POST', body: { item: it.id, price: it.price, request: reqId() } });
             Object.assign(S, { wallet: j.wallet, owned: j.owned }); if (j.record) S.records.unshift(j.record);
             paintChip(); close(); K.toast(`${it.name}: yours`, 'ok'); after?.();
           } catch (er) { K.toast(er.message, 'error'); b.disabled = false; b.textContent = 'Buy'; }

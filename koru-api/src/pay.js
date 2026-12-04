@@ -20,6 +20,7 @@ const DAY = 864e5;
 const one = (env, sql, ...a) => env.DB.prepare(sql).bind(...a).first();
 const st = (env, sql, ...a) => env.DB.prepare(sql).bind(...a);
 
+export { paystack };
 export const payMode = env => /^sk_live_/.test(env.PAYSTACK_SECRET || '') ? 'live' : /^sk_test_/.test(env.PAYSTACK_SECRET || '') ? 'test' : null;
 // With a test key, Paystack's free test cards "pay", so only team leads can use it (to try the whole flow on the live server).
 const lead = me => /\b(lead|admin)\b/.test(me?.roles || '');
@@ -59,12 +60,34 @@ export async function settle(env, reference, audit) {
     return { error: 'The payment didn\'t match. The Koru team has been told.' };
   }
   await walletOf(env, pay.user_id);
-  const t = Date.now(), m = moveStmts(env, pay.user_id, { kind: 'buy', bought: pay.koins, note: `Bought ${pay.koins} Koins (card, ${pay.currency} ${(pay.amount / 100).toLocaleString('en-US')})`, ref: reference, request: 'pay_' + reference });
+  const pot = pay.mode === 'test' && env.ENVIRONMENT !== 'dev' ? 'promo' : 'bought';   // a test card's Koins are free Koins (can't be sent on)
+  const t = Date.now(), m = moveStmts(env, pay.user_id, { kind: 'buy', [pot]: pay.koins, note: `Bought ${pay.koins} Koins (card, ${pay.currency} ${(pay.amount / 100).toLocaleString('en-US')})`, ref: reference, request: 'pay_' + reference });
   m.stmts.push(st(env, "UPDATE koin_payments SET status = 'paid', paid_at = ?, record = ? WHERE reference = ?", t, m.id, reference));
   try { await env.DB.batch(m.stmts); }
   catch (e) { if (why(e) === 'again') return { paid: true, again: true, koins: pay.koins }; throw e; }
   await audit?.(env, pay.user_id, 'koins.pay', reference, { koins: pay.koins, amount: pay.amount, currency: pay.currency, mode: pay.mode, record: m.id });
   return { paid: true, koins: pay.koins, record: m.id };
+}
+
+// A card payment was refunded or disputed: take its Koins back. Only Koins still in the bought pot can be taken (spent ones
+// are gone, and balances never go below zero); anything short is logged for the finance team. Safe to call any number of times.
+export async function clawback(env, reference, why_, audit, by = null) {
+  const pay = await one(env, 'SELECT * FROM koin_payments WHERE reference = ?', reference);
+  if (!pay) return { error: 'No such payment.' };
+  if (pay.status === 'refunded') return { again: true };
+  if (pay.status !== 'paid') { await st(env, "UPDATE koin_payments SET status = 'refunded' WHERE reference = ? AND status != 'paid'", reference).run(); return { taken: 0, short: 0 }; }
+  for (let tries = 0; tries < 2; tries++) {
+    const pot = pay.mode === 'test' && env.ENVIRONMENT !== 'dev' ? 'promo' : 'bought';
+    const w = await walletOf(env, pay.user_id), take = Math.min(w[pot], pay.koins), short = pay.koins - take;
+    const m = moveStmts(env, pay.user_id, { kind: 'refund', [pot]: -take, ref: reference, request: 'back_' + reference, by,
+      note: `Card payment ${why_ === 'dispute' ? 'disputed' : 'refunded'}: ${take} Koins taken back` + (short ? ` (${short} were already spent)` : '') });
+    m.stmts.push(st(env, "UPDATE koin_payments SET status = 'refunded' WHERE reference = ?", reference));
+    try { await env.DB.batch(m.stmts); }
+    catch (e) { const k = why(e); if (k === 'again') return { again: true }; if (k === 'short' && !tries) continue; throw e; }
+    await audit?.(env, by ?? pay.user_id, short ? 'koins.pay.back.short' : 'koins.pay.back', reference, { why: why_, koins: pay.koins, taken: take, short, record: m.id });
+    return { taken: take, short, record: m.id };
+  }
+  return { error: 'Try again.' };
 }
 
 // the webhook's signature: HMAC-SHA512 of the exact body with the secret key, in hex
@@ -84,6 +107,11 @@ export async function payPublic({ env, req, path, M, audit }) {
     if (!(await signed(env, raw, req.headers.get('x-paystack-signature')))) return err(401, 'Bad signature');
     let ev = {}; try { ev = JSON.parse(raw); } catch {}
     if (ev.event === 'charge.success' && typeof ev.data?.reference === 'string') await settle(env, ev.data.reference, audit);   // throws -> 500 -> Paystack tries again
+    // a refund, or a buyer disputing the charge with their bank: the Koins that payment added come back out
+    if (['refund.processed', 'charge.dispute.create'].includes(ev.event)) {
+      const ref = ev.data?.transaction_reference || ev.data?.transaction?.reference || ev.data?.reference;
+      if (typeof ref === 'string') await clawback(env, ref, ev.event === 'refund.processed' ? 'refund' : 'dispute', audit);
+    }
     return json({ ok: true });
   }
   if (path === '/pay/done' && M === 'GET') {

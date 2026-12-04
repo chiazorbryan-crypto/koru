@@ -24,6 +24,7 @@ import { gate, twofaFinish, myTwofa, twofaState } from './twofa.js';
 import { comments, commentList } from './comments.js';
 import { koins, koinsPublic } from './koins.js';
 import { pic as mkPic } from './market.js';
+import { finance, nightly } from './finance.js';
 import { pay, payPublic, settlePending } from './pay.js';
 import { friends, friendsOf, ensureDm, areFriends, openCard, unfriend, crewsToFriends } from './friends.js';
 import { googleOn, googleStart, googlePoll, googleUser, isGoogleDevice, GOOGLE_LOGIN } from './google.js';
@@ -99,7 +100,8 @@ async function newSession(env, user, { label = null, via = null, extra = {}, che
   await run(env, 'INSERT INTO sessions (hash, user_id, label, created, last, expires, via) VALUES (?, ?, ?, ?, ?, ?, ?)', await sha256(token), user.id, label, t, t, nextExpiry(t, t), via);
   return json({ token, user: person(user), ...extra }, 200, { 'Cache-Control': 'no-store' });
 }
-const isAdmin = (env, u) => u.roles?.split(' ').includes('admin') || (env.ADMIN_LOGINS || '').toLowerCase().split(/[\s,]+/).includes(u.login.toLowerCase());
+// ADMIN_IDS: account numbers (a GitHub login can be renamed and taken by someone else, a number can't)
+const isAdmin = (env, u) => u.roles?.split(' ').includes('admin') || (env.ADMIN_IDS || '').split(/[\s,]+/).filter(Boolean).includes(String(u.id));
 
 // a conversation with its people and their roles
 async function convFull(env, id) {
@@ -189,6 +191,8 @@ async function memes(env, url, origin, ctx) {
 
 // ---------------- the router ----------------
 export default {
+  // every night (wrangler.toml [triggers]): our card payments and Paystack's are checked against each other (finance.js)
+  async scheduled(event, env, ctx) { ctx.waitUntil(nightly(env, audit).catch(e => console.error('nightly check', e?.stack || e))); },
   async fetch(req, env, ctx) {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     try { return await route(req, env, ctx); }
@@ -214,7 +218,7 @@ async function route(req, env, ctx) {
     if (hit) return hit;
     const obj = await env.MEDIA.get('m/' + m[1]);
     if (!obj) return err(404, 'Not found');
-    const res = new Response(obj.body, { headers: { 'Content-Type': obj.httpMetadata?.contentType || 'application/octet-stream', 'Cache-Control': 'public, max-age=31536000, immutable', ...CORS } });
+    const res = new Response(obj.body, { headers: { 'Content-Type': obj.httpMetadata?.contentType || 'application/octet-stream', 'Cache-Control': 'public, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff', 'Content-Security-Policy': "default-src 'none'", ...CORS } });
     ctx.waitUntil(cache.put(key, res.clone()));
     return res;
   }
@@ -287,7 +291,7 @@ async function route(req, env, ctx) {
     if (!mm) return err(400, 'Bad test login');
     const u = await saveUser(env, { id: 9e9 + Number(mm[1]), login: b.login, name: 'Tester ' + mm[1], avatar: null });
     // staff roles for test people, only here on the test server
-    if ('roles' in b) await run(env, 'UPDATE users SET roles = ? WHERE id = ?', ['reviewer', 'rights', 'legal', 'publisher', 'recruiter', 'member', 'lead'].filter(x => (Array.isArray(b.roles) ? b.roles : []).includes(x)).join(' '), u.id);
+    if ('roles' in b) await run(env, 'UPDATE users SET roles = ? WHERE id = ?', ['reviewer', 'rights', 'legal', 'publisher', 'recruiter', 'member', 'finance', 'lead'].filter(x => (Array.isArray(b.roles) ? b.roles : []).includes(x)).join(' '), u.id);
     const token = rand(40), t = Date.now();
     await run(env, 'INSERT INTO sessions (hash, user_id, label, created, last, expires) VALUES (?, ?, ?, ?, ?, ?)', await sha256(token), u.id, 'test', t, t, nextExpiry(t, t));
     return json({ token, user: person(u) });
@@ -332,6 +336,7 @@ async function route(req, env, ctx) {
   }
   if (path === '/koins/wallet' && M === 'GET') await settlePending(env, me, audit).catch(() => {});   // card payments not confirmed yet
   if (path === '/koins/packs' || path.startsWith('/koins/pay')) { const r = await pay({ env, req, path, M, me, url, ctx, audit }); if (r) return r; }   // buying Koins with a card (pay.js)
+  if (path.startsWith('/koins/staff/') && path !== '/koins/staff/grant') { const r = await finance({ env, req, path, M, me, url, h: { audit } }); if (r) return r; }   // the finance team (finance.js)
   if (path.startsWith('/koins/')) { const r = await koins({ env, req, path, M, me, url, h: { audit, blocked, tellAll: id => ctx.waitUntil(tellAll(env, id)) } }); return r || err(404, 'Not found'); }   // Koins (koins.js)
   if (path === '/auth/signout' && M === 'POST') { await run(env, 'DELETE FROM sessions WHERE hash = ?', me.s_hash); return json({ ok: true }); }
   if (path === '/ws-ticket' && M === 'POST') {

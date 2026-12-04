@@ -61,20 +61,22 @@ try {
   ok('a rejected item can be changed and sent again', (await api(S(`/market/${nm.item.id}`), { data: { colors: ['#aa0000', '#00aa00'] } }, maker)).item?.data.colors.length === 2 && (await api(S(`/market/${nm.item.id}/submit`), {}, maker)).item?.status === 'review');
   for (const id of [th.item.id, nm.item.id, B]) ok('approved: ' + id.split('.')[0], (await api(S(`/staff/market/${id}`), { action: 'approve' }, rev)).item?.status === 'listed');
   ok('a listed item keeps its look and name', (await api(S(`/market/${B}`), { name: 'Other' }, maker)).http === 409);
-  ok('…its price can change', (await api(S(`/market/${B}`), { price: 12 }, maker)).item?.price === 12);
+  ok('…a listed price can\'t go up (buyers saw the old one)', (await api(S(`/market/${B}`), { price: 12 }, maker)).http === 409);
+  ok('…it can go down', (await api(S(`/market/${B}`), { price: 8 }, maker)).item?.price === 8);
 
   // the shop
   const pub = await api('/v1/koins/items'); const sb = pub.market?.find(i => i.id === B);
-  ok('listed items are in the shop, with the creator\'s name and the picture', pub.market.length === 3 && sb?.by.name === 'Mira' && sb.price === 12 && sb.pic && !('status' in sb) && !('earned' in sb), pub.market);
+  ok('listed items are in the shop, with the creator\'s name and the picture', pub.market.length === 3 && sb?.by.name === 'Mira' && sb.price === 8 && sb.pic && !('status' in sb) && !('earned' in sb), pub.market);
   ok('theme preview colours (not the theme itself) are public', pub.market.find(i => i.kind === 'theme')?.preview?.accent === '#ff66aa', pub.market);
   ok('the creator owns their own items once listed', (await api('/v1/koins/store', null, maker)).owned[B] === 1);
   ok('…and can\'t buy them', (await api('/v1/koins/buy', { item: B, request: rq() }, maker)).http === 400);
   const mw0 = (await api('/v1/koins/wallet', null, maker)).wallet;
-  const r1 = rq(), b1 = await api('/v1/koins/buy', { item: B, request: r1 }, buyer);
-  ok('buy a badge with free Koins: 12 taken', b1.http === 200 && b1.wallet.balance === 13 && b1.owned[B] === 1 && b1.record.itemName === 'Star badge', b1);
+  ok('if the price changed since the shop showed it, the buy is refused', (await api('/v1/koins/buy', { item: B, price: 10, request: rq() }, buyer)).http === 409);
+  const r1 = rq(), b1 = await api('/v1/koins/buy', { item: B, price: 8, request: r1 }, buyer);
+  ok('buy a badge with free Koins: 8 taken', b1.http === 200 && b1.wallet.balance === 17 && b1.owned[B] === 1 && b1.record.itemName === 'Star badge', b1);
   const mw1 = (await api('/v1/koins/wallet', null, maker)).wallet;
-  ok('the creator got 11 free Koins (paid with free Koins, minus Koru\'s 1)', mw1.promo - mw0.promo === 11 && mw1.earned === mw0.earned, [mw0, mw1]);
-  ok('a retry of the same buy counts once', (await api('/v1/koins/buy', { item: B, request: r1 }, buyer)).again === true && (await api('/v1/koins/wallet', null, buyer)).wallet.balance === 13);
+  ok('the creator got 7 free Koins (paid with free Koins, minus Koru\'s 1)', mw1.promo - mw0.promo === 7 && mw1.earned === mw0.earned, [mw0, mw1]);
+  ok('a retry of the same buy counts once', (await api('/v1/koins/buy', { item: B, request: r1 }, buyer)).again === true && (await api('/v1/koins/wallet', null, buyer)).wallet.balance === 17);
   ok('buying it twice is refused', (await api('/v1/koins/buy', { item: B, request: rq() }, buyer)).http === 409);
   ok('not enough Koins: refused', (await api('/v1/koins/buy', { item: th.item.id, request: rq() }, buyer)).http === 402);
   sql("UPDATE koin_wallets SET bought = 100 WHERE user_id = (SELECT id FROM users WHERE login = 'tester870003')");
@@ -82,7 +84,7 @@ try {
   const mw2 = (await api('/v1/koins/wallet', null, maker)).wallet;
   ok('a 50-Koin theme paid with 25 free + 25 bought: creator gets 25 free + 20 earned (Koru keeps 5)', b2.http === 200 && b2.wallet.promo === 0 && b2.wallet.bought === 75 && mw2.promo - mw1.promo === 25 && mw2.earned - mw1.earned === 20, [b2, mw1, mw2]);
   const sales = await api(S('/market'), null, maker);
-  ok('the creator\'s sales and totals in Studio', sales.totals.sales === 2 && sales.totals.koins === 56 && sales.totals.earned === 20 && sales.items.find(i => i.id === th.item.id).earned === 45 && sales.sales[0].kind === 'release', sales);
+  ok('the creator\'s sales and totals in Studio', sales.totals.sales === 2 && sales.totals.koins === 52 && sales.totals.earned === 20 && sales.items.find(i => i.id === th.item.id).earned === 45 && sales.sales[0].kind === 'release', sales);
 
   // using them
   const tt = await api('/v1/koins/theme/' + th.item.id, null, rich); ok('the buyer gets the theme in the Reader\'s format', tt.http === 200 && tt.theme.colors.accent[0] === '#ff66aa' && tt.theme.colors.bg3 && tt.theme.fx === '', tt);

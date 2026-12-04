@@ -67,7 +67,7 @@ export function lookFor(i, origin) {
 export const clearSlot = (look, kind) => { for (const k of SLOT[kind] || []) delete look[k]; };
 
 // Buying a creator item: the buyer pays, the creator is paid (minus Koru's fee) and the buyer owns it, all in one go.
-export async function buy(env, me, id, request) {
+export async function buy(env, me, id, request, expect = null) {
   const owned = async () => Object.fromEntries((await all(env, 'SELECT item, qty FROM koin_owned WHERE user_id = ?', me.id)).map(r => [r.item, r.qty]));
   const done = async (rec, again) => ({ ok: true, again: !!again, record: rec ? row(rec) : null, wallet: view(await walletOf(env, me.id)), owned: await owned() });
   const prev = await one(env, 'SELECT * FROM koin_ledger WHERE user_id = ? AND request = ?', me.id, request);
@@ -75,6 +75,7 @@ export async function buy(env, me, id, request) {
   const it = await one(env, 'SELECT * FROM market_items WHERE id = ?', id);
   if (!it || it.status !== 'listed') return { status: 404, error: 'That isn\'t in the shop any more.' };
   if (it.creator_id === me.id) return { status: 400, error: 'That\'s your own item. It\'s already yours to use.' };
+  if (expect !== null && expect !== it.price) return { status: 409, error: `The price changed to ${it.price} Koins. Look again before buying.`, price: it.price };
   if (await one(env, 'SELECT 1 AS x FROM koin_owned WHERE user_id = ? AND item = ?', me.id, id)) return { status: 409, error: 'You already have that.' };
   await walletOf(env, it.creator_id);
   for (let tries = 0; tries < 2; tries++) {
@@ -84,7 +85,7 @@ export async function buy(env, me, id, request) {
     const buyer = moveStmts(env, me.id, { kind: 'buy', promo: -s.promo, earned: -s.earned, bought: -s.bought, item: id, note: it.name, request }, [
       st(env, 'INSERT INTO koin_owned (user_id, item, qty, created) VALUES (?, ?, 1, ?)', me.id, id, t),
       // stops everything (held + NULL) if the team took the item down a moment ago
-      st(env, "UPDATE koin_wallets SET held = held + (CASE WHEN (SELECT status FROM market_items WHERE id = ?) = 'listed' THEN 0 ELSE NULL END) WHERE user_id = ?", id, me.id),
+      st(env, "UPDATE koin_wallets SET held = held + (CASE WHEN (SELECT status = 'listed' AND price = ? FROM market_items WHERE id = ?) THEN 0 ELSE NULL END) WHERE user_id = ?", it.price, id, me.id),
       st(env, 'UPDATE market_items SET sales = sales + 1, earned = earned + ? WHERE id = ?', it.price - fee, id)
     ]);
     const seller = moveStmts(env, it.creator_id, { kind: 'release', promo: s.promo - fromPromo, earned: paid - fromEarned, item: id, ref: buyer.id, by: me.id,
@@ -120,7 +121,13 @@ function sniffPic(b) {
     const v = new DataView(b.buffer, b.byteOffset); return { ext: 'png', w: v.getUint32(16), h: v.getUint32(20) };
   }
   if (b.length > 10 && b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x38) return { ext: 'gif', w: b[6] | b[7] << 8, h: b[8] | b[9] << 8 };
-  if (b.length > 16 && String.fromCharCode(...b.subarray(0, 4)) === 'RIFF' && String.fromCharCode(...b.subarray(8, 12)) === 'WEBP') return { ext: 'webp', w: 0, h: 0 };
+  if (b.length > 30 && String.fromCharCode(...b.subarray(0, 4)) === 'RIFF' && String.fromCharCode(...b.subarray(8, 12)) === 'WEBP') {
+    const kind = String.fromCharCode(...b.subarray(12, 16));   // the picture's size, from whichever header it has
+    if (kind === 'VP8X') return { ext: 'webp', w: 1 + (b[24] | b[25] << 8 | b[26] << 16), h: 1 + (b[27] | b[28] << 8 | b[29] << 16) };
+    if (kind === 'VP8 ') return { ext: 'webp', w: (b[26] | b[27] << 8) & 0x3fff, h: (b[28] | b[29] << 8) & 0x3fff };
+    if (kind === 'VP8L') { const v = b[21] | b[22] << 8 | b[23] << 16 | b[24] << 24; return { ext: 'webp', w: 1 + (v & 0x3fff), h: 1 + ((v >>> 14) & 0x3fff) }; }
+    return null;
+  }
   return null;
 }
 
@@ -160,7 +167,7 @@ export async function marketStudio({ env, req, p, M, me, url, ctx, creator, staf
     if (i.status === 'review') return err(409, 'The team is checking it. Take it back first to change it.');
     if (i.status === 'removed') return err(409, 'The team removed this item.');
     const b = await body(), set = {};
-    if ('price' in b) { const v = Number(b.price); if (!(Number.isInteger(v) && v >= MK.min && v <= MK.max)) return err(400, `Set a price from ${MK.min} to ${MK.max} Koins.`); set.price = v; }
+    if ('price' in b) { const v = Number(b.price); if (!(Number.isInteger(v) && v >= MK.min && v <= MK.max)) return err(400, `Set a price from ${MK.min} to ${MK.max} Koins.`); if (i.status === 'listed' && v > i.price) return err(409, 'A listed item\'s price can only go down. Take it out of the shop to raise it.'); set.price = v; }
     if ('about' in b) set.about = str(b.about, 160);
     if (i.status === 'listed' && ('name' in b || 'data' in b)) return err(409, 'A listed item keeps its look and name. Take it out of the shop to change them (the team checks it again).');
     if ('name' in b) { set.name = str(b.name, 40); if (!set.name) return err(400, 'Give it a name.'); }
@@ -174,16 +181,19 @@ export async function marketStudio({ env, req, p, M, me, url, ctx, creator, staf
     const i = await mine(m[1]); if (!i) return err(404, 'Not found');
     if (!PIC[i.kind]) return err(400, 'Only frames and badges have a picture.');
     if (!['draft', 'rejected'].includes(i.status)) return err(409, 'Take it out of the shop or back from the team to change the picture.');
+    if (i.listed_at) return err(409, 'The team approved this picture, and people may own it. For a new picture, make a new item.');
+    if ((await one(env, "SELECT COUNT(*) AS n FROM audit_log WHERE actor = ? AND action = 'market.pic' AND at > ?", me.id, now - 864e5)).n >= 40) return err(429, 'That\'s a lot of pictures today. Try again tomorrow.');
     const buf = new Uint8Array(await req.arrayBuffer());
     if (!buf.length) return err(400, 'Pick a picture.');
     if (buf.length > PIC[i.kind]) return err(413, `That picture is too big. Up to ${PIC[i.kind] / 1024} KB.`);
     const s = sniffPic(buf);
     if (!s || !Object.values(TYPES).includes(s.ext)) return err(400, 'Use a PNG, WebP or GIF picture.');
-    if (s.w && (s.w < 32 || s.h < 32 || s.w > 1024 || s.h > 1024 || Math.abs(s.w - s.h) > Math.max(s.w, s.h) * 0.1)) return err(400, 'Use a square picture, 32 to 1024 pixels wide.');
+    if ((s.w < 32 || s.h < 32 || s.w > 1024 || s.h > 1024 || Math.abs(s.w - s.h) > Math.max(s.w, s.h) * 0.1)) return err(400, 'Use a square picture, 32 to 1024 pixels wide.');
     const key = `mk/${i.id}/${rand(12)}.${s.ext}`;
     await env.MEDIA.put(key, buf, { httpMetadata: { contentType: 'image/' + s.ext } });
     await st(env, 'UPDATE market_items SET pic = ?, updated = ? WHERE id = ?', key, now, i.id).run();
     if (i.pic) ctx.waitUntil(env.MEDIA.delete(i.pic));
+    ctx.waitUntil(audit(env, me.id, 'market.pic', i.id, { size: buf.length }));
     return json({ item: await out(i.id) });
   }
   if ((m = p.match(/^\/market\/([a-z]{4,5}\.mk-[a-z0-9]{10})\/(submit|back|unlist|delete)$/)) && M === 'POST') {

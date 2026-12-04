@@ -2,7 +2,7 @@
 'use strict';
 (function () {
   const { el, get, post, act, field, form, tag, when, toast } = ST, { head, link, val, select, sure } = ST.ui, { icon } = K, D = ST.dash;
-  const ROLE = { reviewer: ['Reviewer', 'Reviews, approves and rejects submissions'], rights: ['Rights', 'Checks who holds which rights'], legal: ['Contracts', 'Writes contract drafts'], publisher: ['Publisher', 'Publishes, pauses and removes works'], recruiter: ['Recruiter', 'Sees and decides applications to the team'], member: ['Team member', 'The Team Workspace, nothing else'], lead: ['Team lead', 'Adds and removes team members'], admin: ['Admin', 'Everything'] };
+  const ROLE = { finance: ['Finance', 'Card payments, refunds and Koin corrections'], reviewer: ['Reviewer', 'Reviews, approves and rejects submissions'], rights: ['Rights', 'Checks who holds which rights'], legal: ['Contracts', 'Writes contract drafts'], publisher: ['Publisher', 'Publishes, pauses and removes works'], recruiter: ['Recruiter', 'Sees and decides applications to the team'], member: ['Team member', 'The Team Workspace, nothing else'], lead: ['Team lead', 'Adds and removes team members'], admin: ['Admin', 'Everything'] };
   ST.ROLE = ROLE;
   const age = t => { const d = Math.floor((Date.now() - t) / 864e5); return d < 1 ? 'today' : d === 1 ? '1 day' : d + ' days'; };
   const tab = (k, parts) => { location.hash = ['#/staff', k, ...(parts || [])].join('/'); };

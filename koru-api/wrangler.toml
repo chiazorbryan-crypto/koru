@@ -9,6 +9,8 @@ main = "src/index.js"
 account_id = "a32ecee0bcee0014bfa38b242f2e7235"
 compatibility_date = "2026-10-01"
 workers_dev = true
+[triggers]
+crons = ["17 2 * * *"]   # the nightly money check (finance.js), 02:17 UTC
 
 [vars]
 # The "Koru" OAuth app on GitHub (Device Flow on). Public, not a secret.

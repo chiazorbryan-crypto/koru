@@ -50,15 +50,24 @@ export async function twofaOn(env, uid) { try { return !!(await env.DB.prepare('
 // checks a code from the app, or a backup code (used up); true if it's right
 async function check(env, r, code) {
   const now = stepNow(), s = await stepOf(await open(env, r.secret), code, r.last_step || 0, now);
-  if (s) { await env.DB.prepare('UPDATE twofa SET last_step = ?, updated = ? WHERE user_id = ? AND last_step < ?').bind(s, Date.now(), r.user_id, s).run(); return true; }
+  if (s) { const u = await env.DB.prepare('UPDATE twofa SET last_step = ?, updated = ? WHERE user_id = ? AND last_step < ?').bind(s, Date.now(), r.user_id, s).run(); return (u.meta?.changes || 0) === 1; }
   const b = normBackup(code); if (b.length !== 10) return false;
   const list = JSON.parse(r.backup || '[]'), h = await sha256('koru-backup|' + b), i = list.indexOf(h);
   if (i < 0) return false;
   list.splice(i, 1);
-  await env.DB.prepare('UPDATE twofa SET backup = ?, updated = ? WHERE user_id = ?').bind(JSON.stringify(list), Date.now(), r.user_id).run();
-  return true;
+  const u = await env.DB.prepare("UPDATE twofa SET backup = ?, updated = ? WHERE user_id = ? AND COALESCE(backup, '[]') = ?").bind(JSON.stringify(list), Date.now(), r.user_id, r.backup || '[]').run();
+  return (u.meta?.changes || 0) === 1;
 }
 const userKey = uid => 'tf:' + uid, hourSlot = () => Math.floor(Date.now() / HOUR);
+// for other places that ask again (adding a first password): true when two-step sign-in is off, or the code is right
+export async function codeOk(env, uid, code) {
+  if (!ready(env)) return true;
+  const r = await row(env, uid).catch(() => null); if (!r?.on_at) return true;
+  if (!code || await wrongSoFar(env, uid) >= PER_USER) return false;
+  if (await check(env, r, code)) return true;
+  await env.DB.prepare('INSERT INTO pass_tries (k, slot, n) VALUES (?, ?, 1) ON CONFLICT (k, slot) DO UPDATE SET n = n + 1').bind(userKey(uid), hourSlot()).run();
+  return false;
+}
 async function wrongSoFar(env, uid) { const r = await env.DB.prepare('SELECT n FROM pass_tries WHERE k = ? AND slot = ?').bind(userKey(uid), hourSlot()).first(); return r?.n || 0; }
 const countWrong = (env, uid) => env.DB.prepare('INSERT INTO pass_tries (k, slot, n) VALUES (?, ?, 1) ON CONFLICT (k, slot) DO UPDATE SET n = n + 1').bind(userKey(uid), hourSlot()).run();
 async function newBackups(env) { const codes = Array.from({ length: BACKUPS }, backupCode); return { codes, hashes: await Promise.all(codes.map(c => sha256('koru-backup|' + normBackup(c)))) }; }

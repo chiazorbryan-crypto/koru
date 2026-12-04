@@ -15,6 +15,9 @@ export const fail = (status, msg) => { throw new HttpError(status, msg); };
 
 const ALPHA = 'abcdefghijkmnpqrstuvwxyz23456789';
 export const rand = n => { const b = crypto.getRandomValues(new Uint8Array(n)); return [...b].map(x => ALPHA[x % ALPHA.length]).join(''); };
+// an IPv6 home gets a whole range of addresses (a /64): limits count the range, not one address
+export const network = ip => { ip = String(ip || ''); if (!ip.includes(':')) return ip; const [a, b] = ip.split('%')[0].split('::'), A = a ? a.split(':') : [], B = b ? b.split(':') : [];
+  return (b === undefined ? A : [...A, ...Array(Math.max(0, 8 - A.length - B.length)).fill('0'), ...B]).slice(0, 4).map(x => (parseInt(x, 16) || 0).toString(16)).join(':'); };
 export const sha256 = async s => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s)))].map(b => b.toString(16).padStart(2, '0')).join('');
 export const clean = (s, max) => String(s ?? '').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').slice(0, max);
 
@@ -29,7 +32,7 @@ export const prof = u => { try { return JSON.parse(u.profile || '{}') || {}; } c
 // the Koin store's frame, name effect and premium theme someone shows (set only through koins.js, which checks they own it)
 const LOOK_RE = { frame: /^frame\.[a-z0-9-]{1,30}$/, name: /^name\.[a-z0-9-]{1,30}$/, theme: /^theme\.[a-z0-9-]{1,30}$/ };
 // creator items (market.js) carry what's needed to draw them; one whose picture or colours don't check out is dropped
-const MK_RE = /^(theme|name|frame|badge)\.mk-[a-z0-9]{10}$/, MK_PIC = /^https?:\/\/[^/\s]{1,80}\/v1\/market\/pic\/mk\/[a-z0-9.-]{1,40}\/[a-z0-9]{8,24}\.(png|webp|gif)$/;
+const MK_RE = /^(theme|name|frame|badge)\.mk-[a-z0-9]{10}$/, MK_PIC = /^(https:\/\/koru-api(-dev)?\.koru-app\.workers\.dev|http:\/\/(127\.0\.0\.1|localhost):\d{2,5})\/v1\/market\/pic\/mk\/[a-z0-9.-]{1,40}\/[a-z0-9]{8,24}\.(png|webp|gif)$/;
 export const lookExtra = (l, o) => {
   if (o.frame && MK_RE.test(o.frame)) { if (MK_PIC.test(l.frameImg || '')) o.frameImg = l.frameImg; else delete o.frame; }
   if (typeof l.badge === 'string' && MK_RE.test(l.badge) && l.badge.startsWith('badge.') && MK_PIC.test(l.badgeImg || '')) { o.badge = l.badge; o.badgeImg = l.badgeImg; } else delete o.badge;

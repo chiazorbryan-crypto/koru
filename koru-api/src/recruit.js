@@ -6,7 +6,7 @@
 //  - Access never comes from a form or an email address. A lead makes a Team ID with the profile name, position and roles filled in, gives it
 //    to the person privately, and the account that signs in with it is the one that joins (ids.js). They start on trial.
 //  - Unpaid. Nothing here has to do with money.
-import { json, err, clean, sha256, rand, person, prof } from './util.js';
+import { json, err, clean, sha256, rand, person, prof, network } from './util.js';
 import { leftTeam } from './workspace.js';
 
 export const POSITIONS = {
@@ -48,7 +48,7 @@ export async function recruitPublic({ env, req, path, M }) {
   const raw = await req.text(); if (raw.length > MAX_BODY) return err(413, 'That\'s too long.');
   const b = parse(raw, {}) || {};
   // wrong codes and new applications share one small daily allowance per network
-  const day = Math.floor(now / DAY), net = (await sha256(['recruit', day, env.TICKET_SECRET || '', req.headers.get('CF-Connecting-IP') || ''].join('|'))).slice(0, 24);
+  const day = Math.floor(now / DAY), net = (await sha256(['recruit', day, env.TICKET_SECRET || '', network(req.headers.get('CF-Connecting-IP'))].join('|'))).slice(0, 24);
   const used = (await one(env, 'SELECT n FROM recruit_tries WHERE net = ? AND day = ?', net, day))?.n || 0;
   const count = () => env.DB.batch([env.DB.prepare('INSERT INTO recruit_tries (net, day, n) VALUES (?, ?, 1) ON CONFLICT (net, day) DO UPDATE SET n = n + 1').bind(net, day), env.DB.prepare('DELETE FROM recruit_tries WHERE day < ?').bind(day)]);
   const max = Math.max(1, Number(env.RECRUIT_PER_DAY) || PER_DAY);

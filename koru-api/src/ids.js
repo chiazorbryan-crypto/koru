@@ -5,11 +5,11 @@
 //    that person's Koru account (or joins the account they're signed in to); after that it opens that one account in Reader and Studio, on
 //    any of their devices. Made by a team lead, must first be used within 7 days, and can be taken back, which also signs those devices out.
 //    Only a one-way hash is kept. The member can change it, so the lead who made it no longer knows it.
-import { json, err, clean, sha256, rand } from './util.js';
+import { json, err, clean, sha256, rand, network } from './util.js';
 import { joined } from './recruit.js';
 import { leftTeam } from './workspace.js';
 
-export const TEAM_ROLES = ['reviewer', 'rights', 'legal', 'publisher', 'recruiter', 'member'];
+export const TEAM_ROLES = ['reviewer', 'rights', 'legal', 'publisher', 'recruiter', 'finance', 'member'];   // finance: card payments, refunds, Koin corrections (finance.js)
 const A = '23456789ABCDEFGHJKMNPQRSTVWXYZ', WEEK = 7 * 864e5, TRIES = 8, WINDOW = 3600e3;   // no 0/O, 1/I/L, U
 const code = n => { const out = []; while (out.length < n) for (const b of crypto.getRandomValues(new Uint8Array(n * 2))) { if (b < 240 && out.length < n) out.push(A[b % 30]); } return out.join(''); };
 const groups = s => s.match(/.{4}/g).join('-');
@@ -34,7 +34,7 @@ const PER_HOUR = 20;   // wrong Team IDs from one network
 // signing in with a Team ID, signed out. Gives the account, or an error
 export async function teamLogin({ env, req, ctx, h }) {
   const { one, run, audit, notify, body } = h, now = Date.now(), hour = Math.floor(now / WINDOW);
-  const net = (await sha256([hour, env.TICKET_SECRET || '', req.headers.get('CF-Connecting-IP') || ''].join('|'))).slice(0, 24);
+  const net = (await sha256([hour, env.TICKET_SECRET || '', network(req.headers.get('CF-Connecting-IP'))].join('|'))).slice(0, 24);
   if (((await one(env, 'SELECT n FROM team_tries WHERE net = ? AND hour = ?', net, hour))?.n || 0) >= PER_HOUR) return { error: err(429, 'Too many tries. Wait an hour, then try again.') };
   const b = await body(req), s = normal(b.id), hash = s ? await hashOf(s) : '';
   let t = s ? await one(env, 'SELECT * FROM team_ids WHERE hash = ?', hash) : null;

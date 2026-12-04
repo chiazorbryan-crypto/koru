@@ -70,6 +70,9 @@ try {
 
   // reports
   const bad = await api('/v1/comments', { work: WORK, chapter: CH, body: 'spam spam spam' }, ben.token);
+  const fresh = await person('Fresh'); for (const t of [fresh]) await api(`/v1/comments/${bad.comment.id}/report`, { reason: 'new account' }, t.token);
+  sql('UPDATE users SET joined = joined - ? WHERE id != ?', 4 * 864e5, fresh.id);   // the other test people are older than 3 days from here on
+  ok('a brand-new account\'s report reaches the team but doesn\'t count toward hiding', (await api(url)).comments.some(c => c.id === bad.comment.id));
   ok('reporting needs a reason', (await api(`/v1/comments/${bad.comment.id}/report`, { reason: '' }, ada.token)).http === 400);
   ok('you can\'t report your own', (await api(`/v1/comments/${bad.comment.id}/report`, { reason: 'test' }, ben.token)).http === 400);
   await api(`/v1/comments/${bad.comment.id}/report`, { reason: 'spam' }, ada.token); await api(`/v1/comments/${bad.comment.id}/report`, { reason: 'spam again' }, ada.token);
@@ -79,7 +82,7 @@ try {
   ok('3 reports: hidden until the team looks', !(await api(url)).comments.some(c => c.id === bad.comment.id));
   ok('readers can\'t see the team queue', (await api('/v1/studio/staff/comments', null, ada.token)).http === 403);
   const qd = await api('/v1/studio/staff/comments', null, rev.token), item = qd.comments?.find(c => c.id === bad.comment.id);
-  ok('the team sees it with the reasons and the work', item?.reports === 3 && item.hidden === true && item.reasons.includes('ads') && item.workTitle === 'Sky Garden', qd);
+  ok('the team sees it with the reasons and the work', item?.reports === 4 && item.hidden === true && item.reasons.includes('ads') && item.workTitle === 'Sky Garden', qd);
   ok('keep: shown again, and reports don\'t hide it again', (await api(`/v1/studio/staff/comments/${bad.comment.id}`, { action: 'keep' }, rev.token)).ok && (await api(url)).comments.some(c => c.id === bad.comment.id) && !(await api('/v1/studio/staff/comments', null, rev.token)).comments.some(c => c.id === bad.comment.id));
   ok('the team can remove any comment', (await api(`/v1/studio/staff/comments/${c1.comment.id}`, { action: 'remove' }, rev.token)).ok && !(await api(url)).comments.some(c => c.id === c1.comment.id));
   ok('a reviewer sees they can remove in the Reader too', (await api(url, null, rev.token)).comments.every(c => c.canRemove === true));
