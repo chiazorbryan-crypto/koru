@@ -21,6 +21,9 @@ const one = (env, sql, ...a) => env.DB.prepare(sql).bind(...a).first();
 const st = (env, sql, ...a) => env.DB.prepare(sql).bind(...a);
 
 export const payMode = env => /^sk_live_/.test(env.PAYSTACK_SECRET || '') ? 'live' : /^sk_test_/.test(env.PAYSTACK_SECRET || '') ? 'test' : null;
+// With a test key, Paystack's free test cards "pay", so only team leads can use it (to try the whole flow on the live server).
+const lead = me => /\b(lead|admin)\b/.test(me?.roles || '');
+const modeFor = (env, me) => { const m = payMode(env); return m === 'test' && !lead(me) ? null : m; };
 const API = env => env.PAYSTACK_API || 'https://api.paystack.co';
 async function paystack(env, path, body) {
   const r = await fetch(API(env) + path, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + env.PAYSTACK_SECRET, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
@@ -93,11 +96,11 @@ export async function payPublic({ env, req, path, M, audit }) {
 export async function pay({ env, req, path, M, me, url, ctx, audit }) {
   const body = async () => { try { return await req.json(); } catch { return {}; } };
   if (path === '/koins/packs' && M === 'GET') {
-    const mode = payMode(env);
+    const mode = modeFor(env, me);
     return json({ mode, currency: 'NGN', provider: mode ? 'Paystack' : null, packs: mode ? await packPrices(env, ctx) : Object.entries(PACKS).map(([id, p]) => ({ id, ...p })) }, 200, { 'Cache-Control': 'no-store' });
   }
   if (path === '/koins/pay' && M === 'POST') {
-    const mode = payMode(env); if (!mode) return err(503, 'Buying Koins isn\'t open yet.');
+    const mode = modeFor(env, me); if (!mode) return err(503, 'Buying Koins isn\'t open yet.');
     const b = await body(), p = PACKS[b.pack], email = String(b.email || '').trim();
     if (!p) return err(400, 'Pick a pack.');
     if (!/^[^\s@]{1,64}@[^\s@]{1,100}\.[a-z]{2,24}$/i.test(email) || email.length > 120) return err(400, 'Type the email Paystack should send the receipt to.');

@@ -14,14 +14,15 @@ const ps = http.createServer(async (q, r) => {
 }).listen(8899, '127.0.0.1');
 let server; const stop = () => { if (server) spawnSync('taskkill', ['/PID', String(server.pid), '/T', '/F'], { windowsHide: true }); ps.close(); };
 async function api(p, body, token, headers = {}) { const r = await fetch(API + p, { method: body !== undefined ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json', 'X-Test-Key': KEY, ...(token ? { Authorization: 'Bearer ' + token } : {}), ...headers }, body: body !== undefined ? (typeof body === 'string' ? body : JSON.stringify(body)) : undefined }); const t = await r.text(); let j = {}; try { j = JSON.parse(t); } catch { j = { text: t }; } return Object.assign(j, { http: r.status }); }
-const login = n => api('/v1/test/login', { login: 'tester' + n }).then(r => r.token);
+const login = (n, roles) => api('/v1/test/login', { login: 'tester' + n, ...(roles ? { roles } : {}) }).then(r => r.token);
 const rq = () => 'req_' + Math.random().toString(36).slice(2, 12);
 const hook = (ev, secret = SECRET) => { const raw = JSON.stringify(ev); return api('/v1/pay/paystack', raw, null, { 'x-paystack-signature': crypto.createHmac('sha512', secret).update(raw).digest('hex') }); };
 try {
   const mg = spawnSync(process.execPath, [W, 'd1', 'migrations', 'apply', 'koru', '--local', '--persist-to', tmp], { cwd: ROOT, env: { ...process.env, CI: '1' }, encoding: 'utf8', windowsHide: true }); if (mg.status !== 0) throw new Error(mg.stdout + mg.stderr);
   server = spawn(process.execPath, [W, 'dev', '--local', '--persist-to', tmp, '--port', '8873', '--inspector-port', '9273', '--ip', '127.0.0.1', '--var', 'ENVIRONMENT:dev', '--var', 'TEST_LOGIN_KEY:' + KEY, '--var', 'TICKET_SECRET:local-ticket-secret-0123456789abcdef', '--var', 'PAYSTACK_SECRET:' + SECRET, '--var', 'PAYSTACK_API:' + PS, '--var', 'RATES_API:' + PS + '/rates.json', '--show-interactive-dev-session=false'], { cwd: ROOT, windowsHide: true, stdio: 'ignore' });
   for (let i = 0; i < 120; i++) { if (await fetch(API + '/health').then(r => r.ok, () => false)) break; await sleep(500); }
-  const a = await login(890001), b = await login(890002); await api('/v1/koins/wallet', undefined, a); const wb = await api('/v1/koins/wallet', undefined, b);
+  const a = await login(890001, ['lead']), b = await login(890002);
+  ok('with a test key, only team leads can buy (test cards are free)', (await api('/v1/koins/packs', undefined, b)).mode === null && (await api('/v1/koins/pay', { pack: 'pack.50', email: 'a@b.co' }, b)).http === 503); await api('/v1/koins/wallet', undefined, a); const wb = await api('/v1/koins/wallet', undefined, b);
   const packs = await api('/v1/koins/packs', undefined, a);
   const want = usd => Math.ceil(usd * 1532.4 * 1.03 / 50) * 50;
   ok('packs: test mode, priced in Naira at today\'s rate (+3%, rounded up to ₦50)', packs.mode === 'test' && packs.currency === 'NGN' && packs.packs.find(p => p.id === 'pack.50').ngn === want(5) && packs.packs.find(p => p.id === 'pack.500').ngn === want(50), packs);
