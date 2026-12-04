@@ -78,7 +78,7 @@
         signedIn() && !c.mine ? el('button.cm-act', { type: 'button', onclick: () => report(c, row) }, 'Report') : null,
         signedIn() && !c.mine && !c.creator ? el('button.cm-act', { type: 'button', onclick: async () => { if (!confirm(`Block ${c.user.name}? You won't see each other's comments or messages, and you stop being friends.`)) return; try { await T().api(`/users/${c.user.id}/block`, { method: 'POST' }); list.querySelectorAll(`[data-u="${c.user.id}"]`).forEach(x => x.remove()); K.toast(c.user.name + ' blocked'); } catch (e) { K.toast(e.message, 'error'); } } }, 'Block') : null);
       const row = el('div.cm-item', { 'data-u': String(c.user.id) }, face(c.user), el('div.cm-main',
-        el('div.cm-meta', el('b', { text: c.user.name }), c.creator ? el('span.cm-tag', { text: 'Creator' }) : null, el('small.muted', { text: ago(c.at) + (c.edited ? ' · edited' : '') })),
+        el('div.cm-meta', el('b', { text: c.user.name }), c.creator ? el('span.cm-tag', { text: 'Creator' }) : null, K.koinLook?.earned?.(c.user, 2) || null, el('small.muted', { text: ago(c.at) + (c.edited ? ' · edited' : '') })),
         parent ? el('small.muted.cm-re', { text: '↪ ' + parent.user.name + ': ' + parent.body.slice(0, 80) }) : null, body, acts));
       return row;
     }

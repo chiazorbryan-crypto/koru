@@ -552,7 +552,8 @@
       const top = Object.values(st.series || {}).filter(s => K.providers?.[s.provider]).sort((a, b) => (b.ms || 0) - (a.ms || 0)).slice(0, 3)
         .map(s => ({ title: s.title, cover: typeof s.cover === 'string' && /^https:\/\//.test(s.cover) ? s.cover : null, provider: s.provider, slug: s.slug }));
       const p = T.hosting ? K.readerPos?.() : null;
-      const stats = { streak: K.lively?.streak?.().n || 0, best: 0, chapters: ch, hours: Math.round(ms / 3600e3), series: Object.keys(st.series || {}).length, badges, top,
+      const cur = K.lively?.streak?.().n || 0;
+      const stats = { streak: cur, best: Math.max(cur, K.lively?.bestStreak?.(days) || 0), chapters: ch, hours: Math.round(ms / 3600e3), series: Object.keys(st.series || {}).length, badges, top,
         reading: p ? { title: p.title, chapterName: p.chapterName } : null };
       const s = JSON.stringify(stats);
       if (!force && s === statsSent) return;
@@ -642,7 +643,7 @@
       first ? face(who, '.big') : el('time.tg-side', { text: timeOf(m.at || Date.now()) }),
       el('div.tg-col',
         quote,
-        first ? el('div.tg-who', el('b' + (K.koinLook?.name(who) || ''), { text: who.name || m.name, style: K.koinLook?.nameVars?.(who) || {}, onclick: e => showProfile(m.user, e.currentTarget) }), K.koinLook?.badge?.(who), el('time', { text: (dayOf(m.at || Date.now()) === 'Today' ? '' : dayOf(m.at) + ' ') + timeOf(m.at || Date.now()) })) : null,
+        first ? el('div.tg-who', el('b' + (K.koinLook?.name(who) || ''), { text: who.name || m.name, style: K.koinLook?.nameVars?.(who) || {}, onclick: e => showProfile(m.user, e.currentTarget) }), K.koinLook?.badge?.(who), K.koinLook?.earned?.(who, 2), el('time', { text: (dayOf(m.at || Date.now()) === 'Today' ? '' : dayOf(m.at) + ' ') + timeOf(m.at || Date.now()) })) : null,
         m.fwd ? el('div.tg-fwd', icon('forward'), 'Forwarded from ' + m.fwd) : null,
         el('div.tg-body', ...body.filter(Boolean), m.edited && !m.deleted ? el('small.tg-edited', { text: '(edited)' }) : null, m.pinned ? el('small.tg-pintag', icon('pin'), 'pinned') : null),
         reacts),
@@ -1251,6 +1252,7 @@
         el('div.tg-pname', el('b' + (K.koinLook?.name(p) || ''), { text: p.name, style: K.koinLook?.nameVars?.(p) || {} }), K.koinLook?.badge?.(p), id === meId() && !preview ? el('button.btn.small', { onclick: () => { document.querySelector('.tg-prof')?.remove(); editProfile(); } }, icon('pencil'), 'Edit Profile') : null),
         el('div.tg-plogin', el('span', { text: p.login || '' }), p.pronouns ? el('span', { text: ' • ' + p.pronouns }) : null),
         p.custom ? el('div.tg-pcustom', { text: p.custom }) : null,
+        K.koinLook?.earned?.(p, 0, true) ? el('div.tg-pearned', K.koinLook.earned(p, 0, true)) : null,   // earned badges, with their names
         id !== meId() && !preview && dms() ? K.friends.actions({ ...p, id }) : null,
         s.badges?.length ? el('div.tg-pbadges', ...s.badges.slice(0, 12).map(b => el('span', { title: b.name, text: b.e })), s.badges.length > 12 ? el('small', { text: '+' + (s.badges.length - 12) }) : null) : null,
         el('div.tg-pstats',

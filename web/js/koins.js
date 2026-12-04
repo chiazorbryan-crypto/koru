@@ -438,12 +438,27 @@
   // here before they go into a style (only a picture on Koru's server, only #rrggbb colours).
   const MK = /\.mk-[a-z0-9]{10}$/, HEXC = /^#[0-9a-f]{6}$/i, MKPIC = /^https?:\/\/[a-z0-9.:-]{1,80}\/v1\/market\/pic\/mk\/[a-z0-9.-]{1,40}\/[a-z0-9]{8,24}\.(png|webp|gif)$/i;
   const grad = c => { c = (Array.isArray(c) ? c : []).filter(x => HEXC.test(x || '')).slice(0, 3); return c.length >= 2 ? { '--lk-g': `linear-gradient(90deg, ${[...c, c[0]].join(', ')})` } : {}; };
+  // earned badges (koru-api badges.js): the server works them out, so they're real; the app only draws them
+  const EARNED = {
+    team: ['🛡️', 'Koru team', 'Part of the team that runs Koru'], creator: ['✍️', 'Creator', 'Has a published work on Koru'],
+    supporter: ['💜', 'Supporter', 'Bought Koins and helps keep Koru going'], early: ['🌱', 'Early supporter', 'Joined Koru in 2026'],
+    streak365: ['🔥', '365-day streak', 'Read every day for a year'], streak100: ['🔥', '100-day streak', 'Read 100 days in a row'],
+    streak30: ['🔥', '30-day streak', 'Read 30 days in a row'], streak7: ['🔥', '7-day streak', 'Read 7 days in a row'],
+    ch5000: ['📚', '5,000 chapters', 'Read 5,000 chapters'], ch1000: ['📚', '1,000 chapters', 'Read 1,000 chapters'], ch100: ['📚', '100 chapters', 'Read 100 chapters']
+  };
+  K.EARNED = EARNED;
   K.koinLook = {
     face: p => { const f = p?.look?.frame; return !f ? '' : MK.test(f) ? (MKPIC.test(p.look.frameImg || '') ? '.lk-pic' : '') : '.lk-' + f.replace('.', '-'); },   // a class for K.el specs
     vars: p => { const l = p?.look || {}, o = {}; if (HEXC.test(l.frameColor || '')) o['--lk-c'] = l.frameColor; if (MK.test(l.frame || '') && MKPIC.test(l.frameImg || '')) o['--lk-img'] = `url("${l.frameImg}")`; return o; },   // for the face's style
     name: p => { const n = p?.look?.name; return !n ? '' : MK.test(n) ? (grad(p.look.nameColors)['--lk-g'] ? '.lk-grad' + (p.look.nameMove ? '.lk-move' : '') : '') : '.lk-' + n.replace('.', '-'); },
     nameVars: p => MK.test(p?.look?.name || '') ? grad(p.look.nameColors) : {},   // a creator name effect's colours, for the name's style
-    badge: p => MKPIC.test(p?.look?.badgeImg || '') ? el('img.lk-badge', { src: p.look.badgeImg, alt: 'Badge', title: 'Badge', loading: 'lazy' }) : null
+    badge: p => MKPIC.test(p?.look?.badgeImg || '') ? el('img.lk-badge', { src: p.look.badgeImg, alt: 'Badge', title: 'Badge', loading: 'lazy' }) : null,
+    // earned badges next to a name: the first few (max), or all of them with their names (named, for profile cards)
+    earned: (p, max = 3, named = false) => {
+      const ids = (Array.isArray(p?.earned) ? p.earned : []).filter(id => EARNED[id]).slice(0, named ? 20 : max);
+      if (!ids.length) return null;
+      return el('span.lk-earned' + (named ? '.named' : ''), ...ids.map(id => { const [e, n, about] = EARNED[id]; return el('span.lk-e', { title: n + ': ' + about, 'aria-label': n }, e, named ? el('small', { text: n }) : null); }));
+    }
   };
   // ---------- your Koins at the top right of every page (not while reading); a tap opens the wallet ----------
   // On a phone it sits in the top bar (android.js); in Studio it's at the top of its pages.
