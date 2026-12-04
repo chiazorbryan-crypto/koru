@@ -568,7 +568,7 @@
   const hue = id => (Number(id) * 137.508) % 360;
   const PRESENCE = { online: 'Online', idle: 'Idle', dnd: 'Do Not Disturb', offline: 'Offline', invisible: 'Invisible' };
   function face(p, size = '', withDot) {
-    const f = el('span.tg-face' + size + (K.koinLook?.face(p) || ''), { style: { '--h': hue(p.id) }, title: p.name, onclick: e => { e.stopPropagation(); showProfile(p.id, e.currentTarget); } },
+    const f = el('span.tg-face' + size + (K.koinLook?.face(p) || ''), { style: { '--h': hue(p.id), ...(K.koinLook?.vars?.(p) || {}) }, title: p.name, onclick: e => { e.stopPropagation(); showProfile(p.id, e.currentTarget); } },
       p.avatar ? el('img', { src: p.avatar, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' }) : el('b', { text: (p.name || '?').trim().charAt(0).toUpperCase() }));
     if (withDot) f.append(el('i.tg-dot.' + (p.presence || 'offline'), { title: PRESENCE[p.presence || 'offline'] }));
     return f;

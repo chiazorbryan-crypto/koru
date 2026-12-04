@@ -52,6 +52,7 @@ div.tg-side.show { width: 320px; }
 .tg-face { --h: 200; position: relative; width: 32px; height: 32px; border-radius: 50%; flex: none; display: inline-grid; place-items: center; cursor: pointer;
   background: hsl(var(--h) 55% 45%); color: #fff; font-size: .85em; }
 .tg-face > img, .tg-face > b { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; display: grid; place-items: center; overflow: hidden; }
+.tg-face { grid-template: 100% / 100%; }   /* so a tall or wide picture is cut to the circle, not stretched past it (frames sit on the circle) */
 .tg-face.big { width: 40px; height: 40px; font-size: 1em; }
 .tg-face.huge { width: 92px; height: 92px; font-size: 2.2em; border: 6px solid color-mix(in srgb, var(--bg) 92%, var(--text) 4%); box-sizing: content-box; }
 .tg-dot { position: absolute; right: -2px; bottom: -2px; width: 10px; height: 10px; border-radius: 50%; border: 3px solid color-mix(in srgb, var(--bg) 92%, var(--text) 4%); background: #80848e; box-sizing: content-box; }

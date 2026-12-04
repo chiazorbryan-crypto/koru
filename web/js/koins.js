@@ -328,8 +328,9 @@
       const cur = K.theme.current().premium;
       const card = it => {
         const own = S.owned[it.id], using = it.kind === 'theme' ? cur === it.id : it.kind === 'frame' ? S.look?.frame === it.id : it.kind === 'name' ? S.look?.name === it.id : false;
+        let chosen = S.look?.frameColor || S.pickColor || '#8b7cff';   // the custom colour frame's colour
         const pv = it.kind === 'theme' || it.kind === 'bundle' ? (() => { const ids = it.gives || [it.id]; return el('div.k-pv.theme', ...ids.map(id => { const [bg, a, b, fx] = PREVIEW[id] || ['#111', '#888', '#ccc', '']; return el('i', { dataset: { fx }, style: { '--bg': bg, '--a': a, '--b': b } }); })); })()
-          : it.kind === 'frame' ? el('div.k-pv', el('span.k-face.lk-' + it.id.replace('.', '-'), me.avatar ? el('img', { src: me.avatar, alt: '', referrerpolicy: 'no-referrer' }) : el('b', { text: (me.name || '?').charAt(0).toUpperCase() })))
+          : it.kind === 'frame' ? el('div.k-pv', el('span.k-face.lk-' + it.id.replace('.', '-'), { style: it.color ? { '--lk-c': chosen } : {} }, me.avatar ? el('img', { src: me.avatar, alt: '', referrerpolicy: 'no-referrer' }) : el('b', { text: (me.name || '?').charAt(0).toUpperCase() })))
           : it.kind === 'name' ? el('div.k-pv', el('b.k-nameprev.lk-' + it.id.replace('.', '-'), { text: me.name || 'Your name' }))
           : el('div.k-pv', el('span.k-restore', icon('refresh')), own ? el('span.tag', { text: own + ' left' }) : null);
         const act = it.uses ? el('button.btn.primary.small', { onclick: () => confirmBuy(it, paint) }, K.koin(16), fmt(it.price))
@@ -342,8 +343,12 @@
               } catch (er) { K.toast(er.message, 'error'); }
               paint();
             } }, using ? (it.kind === 'theme' ? 'Using · stop' : 'Showing · take off') : (it.kind === 'theme' ? 'Use theme' : 'Show it')))
-          : el('button.btn.primary.small', { onclick: () => confirmBuy(it, paint) }, K.koin(16), fmt(it.price));
-        return el('div.k-item.glass' + (own && !it.uses ? '.own' : ''), pv, el('div.k-item-t', el('b', { text: it.name }), el('small.muted', { text: it.about }), el('small.k-worth2', { text: '≈ ' + money(it.price) })), act);
+          : el('button.btn.primary.small', { onclick: () => confirmBuy(it, it.color ? async () => { try { await setLook({ frame: it.id, frameColor: chosen }); } catch (er) { K.toast(er.message, 'error'); } paint(); } : paint) }, K.koin(16), fmt(it.price));
+        // pick any colour: the preview follows as you pick; once it's yours, the colour is saved (and shows to others if you're showing the frame)
+        const pick = it.color ? el('label.k-pick', { title: 'Pick the colour' }, el('input', { type: 'color', value: chosen,
+          oninput: e => { chosen = e.target.value; S.pickColor = chosen; pv.querySelector('.k-face')?.style.setProperty('--lk-c', chosen); },
+          onchange: async () => { if (!own) return; try { await setLook({ frameColor: chosen }); K.toast(using ? 'Colour changed' : 'Colour saved', 'ok'); } catch (er) { K.toast(er.message, 'error'); } } }), el('span', { text: own ? 'Change colour' : 'Pick a colour' })) : null;
+        return el('div.k-item.glass' + (own && !it.uses ? '.own' : ''), pv, el('div.k-item-t', el('b', { text: it.name }), el('small.muted', { text: it.about }), el('small.k-worth2', { text: '≈ ' + money(it.price) })), pick, act);
       };
       box.replaceChildren(...SECTIONS.map(([k, n, sub]) => { const list = items.filter(i => i.kind === k); return list.length ? el('div.k-sec', el('div.section', el('h2', { text: n }), sub ? el('span.muted', { text: sub }) : null), el('div.k-grid', ...list.map(card))) : null; }).filter(Boolean),
         el('p.muted.k-fine', { text: 'Bought items stay on your account, in Koru Reader and Koru Studio. Prices are set by Koru and can change; what you bought stays yours.' }));
@@ -355,6 +360,7 @@
   // the frame and name effect someone shows (from their profile; set only through the server, which checks they own it)
   K.koinLook = {
     face: p => p?.look?.frame ? '.lk-' + p.look.frame.replace('.', '-') : '',   // a class for K.el specs
+    vars: p => /^#[0-9a-f]{6}$/i.test(p?.look?.frameColor || '') ? { '--lk-c': p.look.frameColor } : {},   // the custom frame's colour, for the face's style
     name: p => p?.look?.name ? '.lk-' + p.look.name.replace('.', '-') : ''
   };
   // ---------- your Koins at the top right of every page (not while reading); a tap opens the wallet ----------
