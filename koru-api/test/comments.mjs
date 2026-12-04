@@ -85,7 +85,7 @@ try {
   ok('a reviewer sees they can remove in the Reader too', (await api(url, null, rev.token)).comments.every(c => c.canRemove === true));
 
   // limits
-  const fast = []; for (let i = 0; i < 7; i++) fast.push((await api('/v1/comments', { work: WORK, chapter: CH2, body: 'quick ' + i }, cy.token)).http);
+  const eve = await person('Eve'), fast = []; for (let i = 0; i < 7; i++) fast.push((await api('/v1/comments', { work: WORK, chapter: CH2, body: 'quick ' + i }, eve.token)).http);
   ok('6 a minute at most', fast.filter(x => x === 200).length === 6 && fast.at(-1) === 429, fast);
   ok('the server is still healthy', (await api('/health')).ok === true);
 } catch (e) { ok('the tests ran', false, e.stack); }
