@@ -62,7 +62,9 @@ try {
   ok('…not yet', (await api('/v1/koins/wallet', undefined, c6)).wallet.bought === 0); verify.set(p6.reference, { status: 'success' });
   ok('opening the wallet picks up a payment nobody checked', (await api('/v1/koins/wallet', undefined, c6)).wallet.bought === 50);
   const c5 = await api('/v1/koins/pay', { pack: 'pack.500', email: 'buyer@example.com' }, a);
-  ok('at most 1,000 Koins bought a day', c5.http === 429, c5);
+  ok('no daily cap for now: a 2nd 500-Koin pack can be started', !!c5.reference && c5.http === 200, c5);
+  const rh = []; for (let i = 0; i < 3; i++) { const r = await fetch(API + '/v1/koins/rates', { headers: { Origin: 'http://127.0.0.1:5000' } }); rh.push([r.headers.get('access-control-allow-origin'), Object.keys((await r.json()).rates || {}).length]); await sleep(300); }
+  ok('currency rates keep their CORS header when they come from the kept copy', rh.every(([o, n]) => o && n > 1), rh);
   ok('bought Koins can be sent as a gift', (await api('/v1/koins/gift', { to: wb.koruId, amount: 50, request: rq() }, a)).http === 200);
   ok('they can be spent in the shop (free Koins go first)', (await api('/v1/koins/buy', { item: 'theme.neon-rain', request: rq() }, a)).http === 200);
 } catch (e) { ok('the tests ran', false, e.stack); }

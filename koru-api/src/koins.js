@@ -184,7 +184,7 @@ export async function gift(env, { from, to, amount, note, request, blocked }) {
 // Currency: what Koins are worth (at the buying price) in the money someone picks. Rates from open.er-api.com, kept 12 hours.
 export async function rates(env, ctx) {
   const cache = caches.default, key = new Request('https://koru-koins/rates-v1');
-  const hit = await cache.match(key); if (hit) return hit;
+  const hit = await cache.match(key); if (hit) return json(await hit.json(), 200, { 'Cache-Control': 'public, max-age=3600' });   // the kept copy has no CORS headers: send it through json() like a fresh one
   let j = null;
   try { const r = await fetch(env.RATES_API || 'https://open.er-api.com/v6/latest/USD', { headers: { 'User-Agent': 'koru-api' } }); j = r.ok ? await r.json() : null; } catch {}
   if (!j?.rates?.USD) return json({ base: 'USD', perKoin: KOIN_USD, rates: { USD: 1 }, updated: null, stale: true }, 200, { 'Cache-Control': 'no-store' });
