@@ -228,7 +228,7 @@ public final class KoruBackend {
     if (p.equals("/k/open-external") && method.equals("POST")) {
       Object u = Js.parseBody(body).opt("url");
       String s = u instanceof String ? (String) u : "";
-      if (!SiteFetch.allowedUrl(s) && !(s.startsWith("https://github.com/") && SiteFetch.httpsHost(s) != null)) return Res.error(400, "Not allowed");
+      if (!SiteFetch.allowedUrl(s) && !((s.startsWith("https://github.com/") || s.startsWith("https://checkout.paystack.com/")) && SiteFetch.httpsHost(s) != null)) return Res.error(400, "Not allowed");   // Paystack's checkout: buying Koins
       Opener o = opener;
       if (o != null) o.openExternal(s);
       return Res.ok();

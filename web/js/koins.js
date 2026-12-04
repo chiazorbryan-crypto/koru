@@ -130,7 +130,7 @@
     const seg = el('div.seg.k-filter', ...FILTERS.map(([k, n]) => el('button' + (S.filter === k ? '.on' : ''), { onclick: e => { S.filter = k; seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); paintList(); } }, n)));
     const chart = chartCard(), conv = converter();
     box.replaceChildren(hero,
-      el('div.row.k-acts', el('a.btn.primary', { href: '#/store' }, K.koin(18), 'Koin Shop'), el('button.btn', { onclick: () => sendKoins(() => { root.replaceChildren(); K.views.wallet(root, r, alive); }) }, icon('send'), 'Send'), el('button.btn', { onclick: getKoins }, icon('plus'), 'Get Koins')),
+      el('div.row.k-acts', el('a.btn.primary', { href: '#/store' }, K.koin(18), 'Koin Shop'), el('button.btn', { onclick: () => sendKoins(() => { root.replaceChildren(); K.views.wallet(root, r, alive); }) }, icon('send'), 'Send'), el('button.btn', { onclick: () => getKoins(() => { root.replaceChildren(); K.views.wallet(root, r, alive); }) }, icon('plus'), 'Get Koins')),
       S.koruId ? el('div.k-myid', el('small.muted', { text: 'Your Koru ID, for getting gifts' }), el('b.mono', { text: S.koruId }),
         el('button.btn.small', { onclick: () => navigator.clipboard?.writeText(S.koruId).then(() => K.toast('Koru ID copied', 'ok'), () => {}) }, icon('copy'), 'Copy')) : null,
       el('div.k-charts', chart, conv),
@@ -271,11 +271,61 @@
         } }, icon('send'), 'Send'))]);
   }
   const PACKS = [[50, 5], [100, 10], [250, 25], [500, 50]];
-  function getKoins() {
+  // ---------- buying Koins with a card (koru-api pay.js): Paystack, charged in Naira ----------
+  // The server sets every price and adds the Koins only when Paystack confirms the payment; the app just opens the
+  // checkout in the browser and asks the server how it went.
+  const openOut = url => K.native?.() ? K.api.post('/k/open-external', { url }).catch(() => window.open(url, '_blank')) : window.open(url, '_blank');
+  const naira = n => { try { return new Intl.NumberFormat(undefined, { style: 'currency', currency: 'NGN', currencyDisplay: 'narrowSymbol', maximumFractionDigits: 0 }).format(n); } catch { return '₦' + fmt(n); } };
+  async function getKoins(after) {
+    let info = null; try { info = await T().api('/v1/koins/packs'); } catch {}
+    if (!info?.mode || !info.packs?.[0]?.ngn) {
+      dialog(close => [el('h3', { text: 'Get Koins' }),
+        el('p.muted', { text: 'Buying Koins isn\'t open yet. For now Koins come as gifts: 25 when you join, and more from Koru events later.' }),
+        el('div.k-packs', ...PACKS.map(([n, usd]) => el('div.k-pack', K.koin(30), el('b', { text: fmt(n) + ' Koins' }), el('small.muted', { text: '$' + usd + (cur() !== 'USD' && money(n) ? ' · ≈ ' + money(n) : '') }), el('span.tag', { text: 'Soon' })))),
+        el('div.row', { style: { justifyContent: 'flex-end' } }, el('button.btn', { onclick: close }, 'Close'))]);
+      return;
+    }
+    const email = el('input.txt', { type: 'email', placeholder: 'you@example.com', value: K.data.settings.koinEmail || '', autocomplete: 'email', maxLength: 120 });
+    const out = el('p.err', { hidden: true }), say = t => { out.hidden = !t; out.textContent = t || ''; };
     dialog(close => [el('h3', { text: 'Get Koins' }),
-      el('p.muted', { text: 'Buying Koins isn\'t open yet. For now Koins come as gifts: 25 when you join, and more from Koru events later.' }),
-      el('div.k-packs', ...PACKS.map(([n, usd]) => el('div.k-pack', K.koin(30), el('b', { text: fmt(n) + ' Koins' }), el('small.muted', { text: '$' + usd + (cur() !== 'USD' && money(n) ? ' · ≈ ' + money(n) : '') }), el('span.tag', { text: 'Soon' })))),
+      info.mode === 'test' ? el('div.k-test', { text: 'Test mode: no real money. Use a Paystack test card.' }) : null,
+      el('p.muted', { text: 'Paid by card through Paystack, charged in Naira (₦). If your card isn\'t in Naira, your bank converts it and may add a small fee.' }),
+      el('label.k-field', el('span', { text: 'Email for your receipt (Paystack sends it)' }), email),
+      el('div.k-packs', ...info.packs.map(p => el('button.k-pack.buy', { type: 'button', onclick: async e => {
+        const em = email.value.trim(); if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(em)) return say('Type your email first: Paystack needs it for the receipt.');
+        say(''); const b = e.currentTarget; b.disabled = true;
+        try {
+          const j = await T().api('/v1/koins/pay', { method: 'POST', body: { pack: p.id, email: em } });
+          if (K.data.settings.koinEmail !== em) { K.data.settings.koinEmail = em; K.save('settings'); }
+          close(); openOut(j.url); waitPay(j, after);
+        } catch (er) { say(er.message); b.disabled = false; }
+      } }, K.koin(30), el('b', { text: fmt(p.koins) + ' Koins' }), el('span.k-ngn', { text: naira(p.ngn) }), el('small.muted', { text: '≈ $' + p.usd + (cur() !== 'USD' && money(p.koins) ? ' · ' + money(p.koins) : '') })))),
+      out,
+      el('small.muted', { text: `Up to 1,000 Koins a day. Bought Koins can be spent or sent as gifts; they can't be turned into money yet.` }),
       el('div.row', { style: { justifyContent: 'flex-end' } }, el('button.btn', { onclick: close }, 'Close'))]);
+    setTimeout(() => (email.value ? null : email.focus()), 60);
+  }
+  // the checkout is open in the browser: ask the server every few seconds until Paystack has said yes (or you stop)
+  function waitPay(j, after) {
+    let stop = false, timer = null;
+    const msg = el('p.muted', { text: 'Finish paying in the browser window that opened. Your Koins show up here as soon as Paystack confirms it.' });
+    const check = async (byHand) => {
+      try {
+        const r = await T().api('/v1/koins/pay/check?ref=' + encodeURIComponent(j.reference));
+        if (r.paid) { stop = true; S.wallet = r.wallet; S.loaded = 0; paintChip(); close(); K.toast(`+${fmt(r.koins || j.koins)} Koins added`, 'ok'); after?.(); return; }
+        if (r.status === 'failed') { stop = true; msg.textContent = 'The payment didn\'t go through. No money was taken for Koins; you can try again.'; return; }
+        if (r.error) { stop = true; msg.textContent = r.error; return; }
+        if (byHand) K.toast('Not confirmed yet. If you\'ve paid, give it a moment.', 'info');
+      } catch (er) { if (byHand) K.toast(er.message, 'error'); }
+      if (!stop) timer = setTimeout(check, 4000);
+    };
+    const close = dialog(c => [el('div.k-dlg-coin', K.koin(56, '.spin')), el('h3', { text: `Buying ${fmt(j.koins)} Koins` }), el('div.k-dlg-sum', el('span', { text: 'Charged' }), el('b', { text: naira(j.ngn) })), msg,
+      el('div.row', { style: { justifyContent: 'flex-end', gap: '8px' } },
+        el('button.btn', { onclick: () => { stop = true; clearTimeout(timer); c(); } }, 'Stop waiting'),
+        el('button.btn', { onclick: () => openOut(j.url) }, icon('external'), 'Open checkout again'),
+        el('button.btn.primary', { onclick: () => { clearTimeout(timer); check(true); } }, 'I\'ve paid'))]);
+    timer = setTimeout(check, 5000);
+    setTimeout(() => { stop = true; clearTimeout(timer); }, 30 * 60e3);   // stop asking after half an hour (the Koins still arrive from Paystack's message)
   }
   function confirmBuy(it, after) {
     const bal = S.wallet?.balance || 0, left = bal - it.price;

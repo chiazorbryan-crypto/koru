@@ -495,7 +495,7 @@ export function createBackend({ dataDir, downloadsDir, version = '0.0.0', platfo
       }
       if (p === '/k/open-external' && method === 'POST') {
         const { url } = JSON.parse(req.body || '{}');
-        if (!allowedUrl(url) && !/^https:\/\/github\.com\//.test(url)) return json(400, { error: 'Not allowed' });
+        if (!allowedUrl(url) && !/^https:\/\/(github\.com|checkout\.paystack\.com)\//.test(url)) return json(400, { error: 'Not allowed' });   // Paystack's checkout: buying Koins
         onOpenExternal?.(url);
         return json(200, { ok: true });
       }
