@@ -1,7 +1,8 @@
-// Comments on chapters of Koru's own published works (not other sources' series).
+// Comments on Koru's own published works (not other sources' series): on each chapter, and on the work itself.
+// The work's own comments use chapter "work" in place of a chapter id (same table, reports, blocks, limits and team checks).
 //
-// GET    /v1/comments/<work>/<chapter>?before=<id>   anyone: the newest 30 (signed in: without people you blocked or who blocked you)
-// POST   /v1/comments {work, chapter, body, replyTo}  signed in, with a name: a new comment (1 to 1000 characters)
+// GET    /v1/comments/<work>/<chapter|work>?before=<id>   anyone: the newest 30 (signed in: without people you blocked or who blocked you)
+// POST   /v1/comments {work, chapter|"work", body, replyTo}  signed in, with a name: a new comment (1 to 1000 characters)
 // POST   /v1/comments/<id>/edit {body}               the writer, within 15 minutes
 // DELETE /v1/comments/<id>                           the writer, the work's creator, or the team (reviewers, leads)
 // POST   /v1/comments/<id>/report {reason}           signed in: tells the team. 3 reports hide it until the team looks.
@@ -13,10 +14,11 @@ import { json, err, clean, person } from './util.js';
 import { LIVE } from './catalogue.js';
 
 const PER = 30, MAX = 1000, EDIT_MS = 15 * 60e3, HIDE_AT = 3, PER_MIN = 6, PER_DAY = 60, ID = /^[a-z2-9]{12}$/;
+export const WORK = 'work';   // the work's own comments (not a chapter's)
 const parse = t => { try { return JSON.parse(t); } catch { return {}; } };
 const chapterOf = async (env, work, chapter) => {
   const r = await env.DB.prepare(`SELECT p.data, s.owner FROM publications p JOIN series s ON s.id = p.series_id WHERE ${LIVE.replace(/status|publish_at|rights_until/g, 'p.$&')} AND p.series_id = ?2`).bind(Date.now(), work).first();
-  return r && parse(r.data).chapters?.some(c => c.id === chapter) ? { owner: r.owner } : null;
+  return r && (chapter === WORK || parse(r.data).chapters?.some(c => c.id === chapter)) ? { owner: r.owner } : null;
 };
 const ownerOf = async (env, work) => (await env.DB.prepare('SELECT owner FROM series WHERE id = ?').bind(work).first())?.owner ?? null;
 const teamCan = (env, u, isAdmin) => isAdmin(env, u) || /(^| )(reviewer|lead)( |$)/.test(u.roles || '');
@@ -52,12 +54,13 @@ export async function comments({ env, req, path, M, me, ctx, h }) {
   const { body, audit, isAdmin } = h, now = Date.now(); let m;
   if (path === '/comments' && M === 'POST') {
     const b = await body(req);
-    if (!ID.test(b.work || '') || !ID.test(b.chapter || '')) return err(400, 'Bad request');
+    if (b.chapter == null) b.chapter = WORK;
+    if (!ID.test(b.work || '') || !(ID.test(b.chapter || '') || b.chapter === WORK)) return err(400, 'Bad request');
     if (!me.nick) return err(403, 'Pick your name first (Settings → Your Koru account).');
     const t = text(b.body); if (!t) return err(400, 'Write something first.'); if (t.length > MAX) return err(400, `Keep it under ${MAX} characters.`);
-    const ch = await chapterOf(env, b.work, b.chapter); if (!ch) return err(404, 'That chapter isn\'t here any more.');
+    const ch = await chapterOf(env, b.work, b.chapter); if (!ch) return err(404, b.chapter === WORK ? 'That work isn\'t here any more.' : 'That chapter isn\'t here any more.');
     let reply = null;
-    if (b.replyTo != null) { const p = await env.DB.prepare('SELECT id FROM comments WHERE id = ? AND chapter_id = ? AND removed_at IS NULL').bind(Math.floor(Number(b.replyTo)) || 0, b.chapter).first(); if (!p) return err(404, 'That comment isn\'t here any more.'); reply = p.id; }
+    if (b.replyTo != null) { const p = await env.DB.prepare('SELECT id FROM comments WHERE id = ? AND chapter_id = ? AND series_id = ? AND removed_at IS NULL').bind(Math.floor(Number(b.replyTo)) || 0, b.chapter, b.work).first(); if (!p) return err(404, 'That comment isn\'t here any more.'); reply = p.id; }
     const slow = await tooMany(env, me.id); if (slow) return err(429, slow);
     const r = await env.DB.prepare('INSERT INTO comments (series_id, chapter_id, user_id, body, reply_to, created) VALUES (?, ?, ?, ?, ?, ?) RETURNING *').bind(b.work, b.chapter, me.id, t, reply, now).first();
     return json({ comment: view(r, me, me, ch.owner, teamCan(env, me, isAdmin)) });

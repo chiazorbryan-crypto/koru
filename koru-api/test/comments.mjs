@@ -90,6 +90,21 @@ try {
   // limits
   const eve = await person('Eve'), fast = []; for (let i = 0; i < 7; i++) fast.push((await api('/v1/comments', { work: WORK, chapter: CH2, body: 'quick ' + i }, eve.token)).http);
   ok('6 a minute at most', fast.filter(x => x === 200).length === 6 && fast.at(-1) === 429, fast);
+  // comments on the work itself (not a chapter)
+  const fay = await person('Fay'), chBefore = (await api(`/v1/comments/${WORK}/${CH}`)).total;
+  ok('the work\'s own comments: open to read, none yet', (await api(`/v1/comments/${WORK}/work`)).http === 200 && (await api(`/v1/comments/${WORK}/work`)).total === 0);
+  const wc = await api('/v1/comments', { work: WORK, body: 'Love this whole series' }, fay.token);
+  ok('a comment on the work (no chapter given)', wc.http === 200 && wc.comment.body === 'Love this whole series', wc);
+  const wc2 = await api('/v1/comments', { work: WORK, chapter: 'work', body: 'Same', replyTo: wc.comment.id }, maker.token);
+  ok('…a reply to it, from the creator (marked Creator)', wc2.http === 200 && wc2.comment.replyTo === wc.comment.id && wc2.comment.creator === true, wc2);
+  const wl = await api(`/v1/comments/${WORK}/work`);
+  ok('…listed on the work, newest first', wl.total === 2 && wl.comments[0].id === wc2.comment.id, wl);
+  ok('…and not on any chapter', (await api(`/v1/comments/${WORK}/${CH}`)).total === chBefore && !(await api(`/v1/comments/${WORK}/${CH}`)).comments.some(c => c.id === wc.comment.id));
+  ok('a reply can\'t cross from a chapter to the work', (await api('/v1/comments', { work: WORK, body: 'x', replyTo: c3.comment.id }, fay.token)).http === 404);
+  ok('a work that isn\'t published has no comments', (await api('/v1/comments/work44444444/work')).http === 404 && (await api('/v1/comments', { work: 'work44444444', body: 'hi' }, fay.token)).http === 404);
+  ok('a made-up chapter word is refused', (await api('/v1/comments', { work: WORK, chapter: 'series', body: 'hi' }, fay.token)).http === 400);
+  const wrep = await api(`/v1/comments/${wc.comment.id}/report`, { reason: 'spam' }, ada.token);
+  ok('a work comment can be reported like any other', wrep.http === 200, wrep);
   ok('the server is still healthy', (await api('/health')).ok === true);
 } catch (e) { ok('the tests ran', false, e.stack); }
 finally { stop(); fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5 }); }

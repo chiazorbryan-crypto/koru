@@ -321,7 +321,7 @@ async function route(req, env, ctx) {
   }
 
   // ---- comments on a chapter: anyone can read them; signed in, without people you blocked (comments.js) ----
-  if ((m = path.match(/^\/comments\/([a-z2-9]{12})\/([a-z2-9]{12})$/)) && M === 'GET') return commentList({ env, url, work: m[1], chapter: m[2], viewer: await session(env, (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '')), h: { isAdmin } });
+  if ((m = path.match(/^\/comments\/([a-z2-9]{12})\/([a-z2-9]{12}|work)$/)) && M === 'GET') return commentList({ env, url, work: m[1], chapter: m[2], viewer: await session(env, (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '')), h: { isAdmin } });
 
   // ---- everything else needs a session in the Authorization header ----
   const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
