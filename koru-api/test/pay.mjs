@@ -9,7 +9,7 @@ const ps = http.createServer(async (q, r) => {
   if (q.url === '/rates.json') return send(200, { result: 'success', time_last_update_unix: 1, rates: { USD: 1, NGN: 1532.4 } });
   if (q.headers.authorization !== 'Bearer ' + SECRET) return send(401, { status: false, message: 'Invalid key' });
   if (q.url === '/transaction/initialize' && q.method === 'POST') { started.set(j.reference, j); return send(200, { status: true, data: { authorization_url: 'https://checkout.paystack.com/' + j.reference.toLowerCase(), reference: j.reference } }); }
-  const m = q.url.match(/^\/transaction\/verify\/(.+)$/); if (m) { const ref = decodeURIComponent(m[1]), s = started.get(ref), v = verify.get(ref) || {}; return send(200, { status: true, data: { reference: ref, status: v.status || 'success', amount: v.amount ?? s?.amount, ...(v.requested_amount ? { requested_amount: v.requested_amount } : {}), currency: v.currency || s?.currency } }); }
+  const m = q.url.match(/^\/transaction\/verify\/(.+)$/); if (m) { const ref = decodeURIComponent(m[1]), s = started.get(ref), v = verify.get(ref) || {}; return send(200, { status: true, data: { reference: ref, status: v.status || 'ongoing', amount: v.amount ?? s?.amount, ...(v.requested_amount ? { requested_amount: v.requested_amount } : {}), currency: v.currency || s?.currency } }); }
   send(404, { status: false });
 }).listen(8899, '127.0.0.1');
 let server; const stop = () => { if (server) spawnSync('taskkill', ['/PID', String(server.pid), '/T', '/F'], { windowsHide: true }); ps.close(); };
@@ -30,34 +30,37 @@ try {
   ok('the app can\'t send its own price or Koins', (await api('/v1/koins/pay', { pack: 'pack.50', email: 'a@b.co', amount: 100, koins: 99999 }, a)).ngn === want(5));
   const c1 = await api('/v1/koins/pay', { pack: 'pack.100', email: 'buyer@example.com' }, a), s1 = started.get(c1.reference);
   ok('checkout: card only, in Naira, for the server\'s price, back to Koru after paying', c1.http === 200 && /^https:\/\/checkout\.paystack\.com\//.test(c1.url) && s1.currency === 'NGN' && s1.amount === want(10) * 100 && JSON.stringify(s1.channels) === '["card"]' && /\/v1\/pay\/done$/.test(s1.callback_url) && s1.email === 'buyer@example.com', [c1, s1]);
-  verify.set(c1.reference, { status: 'ongoing' });
   const k0 = await api('/v1/koins/pay/check?ref=' + c1.reference, undefined, a);
   ok('not paid yet: no Koins', k0.status === 'ongoing' && k0.wallet.bought === 0, k0);
-  verify.delete(c1.reference);
   const bad = await hook({ event: 'charge.success', data: { reference: c1.reference } }, 'sk_test_wrong');
   ok('a webhook with the wrong signature is refused, no Koins', bad.http === 401 && (await api('/v1/koins/wallet', undefined, a)).wallet.bought === 0, bad);
   ok('…and with no signature', (await api('/v1/pay/paystack', JSON.stringify({ event: 'charge.success', data: { reference: c1.reference } }))).http === 401);
+  verify.set(c1.reference, { status: 'success' });
   const h1 = await hook({ event: 'charge.success', data: { reference: c1.reference } });
   const w1 = await api('/v1/koins/wallet', undefined, a), rec = w1.records.find(r => r.ref === c1.reference);
   ok('Paystack\'s signed webhook: 100 bought Koins, on record', h1.http === 200 && w1.wallet.bought === 100 && rec?.kind === 'buy' && rec.amount === 100 && /Bought 100 Koins/.test(rec.note), [h1, w1.wallet, rec]);
   await hook({ event: 'charge.success', data: { reference: c1.reference } }); await Promise.all([1, 2, 3].map(() => hook({ event: 'charge.success', data: { reference: c1.reference } })));
   const k1 = await api('/v1/koins/pay/check?ref=' + c1.reference, undefined, a);
   ok('the same payment again (and four at once): counted once', k1.paid && k1.again && k1.wallet.bought === 100, k1);
-  const c2 = await api('/v1/koins/pay', { pack: 'pack.50', email: 'buyer@example.com' }, a); verify.set(c2.reference, { amount: 100 });
+  const c2 = await api('/v1/koins/pay', { pack: 'pack.50', email: 'buyer@example.com' }, a); verify.set(c2.reference, { status: 'success', amount: 100 });
   const k2 = await api('/v1/koins/pay/check?ref=' + c2.reference, undefined, a);
   ok('paid less than the price: no Koins', !k2.paid && k2.wallet.bought === 100, k2);
-  const c2b = await api('/v1/koins/pay', { pack: 'pack.50', email: 'buyer@example.com' }, a), s2b = started.get(c2b.reference); verify.set(c2b.reference, { amount: s2b.amount + 11736, requested_amount: s2b.amount });
+  const c2b = await api('/v1/koins/pay', { pack: 'pack.50', email: 'buyer@example.com' }, a), s2b = started.get(c2b.reference); verify.set(c2b.reference, { status: 'success', amount: s2b.amount + 11736, requested_amount: s2b.amount });
   const k2b = await api('/v1/koins/pay/check?ref=' + c2b.reference, undefined, a);
   ok('the card fee paid on top (Paystack passing charges to the buyer): Koins added', k2b.paid && k2b.wallet.bought === 150, k2b);
-  const c2c = await api('/v1/koins/pay', { pack: 'pack.50', email: 'buyer@example.com' }, a), s2c = started.get(c2c.reference); verify.set(c2c.reference, { amount: s2c.amount + 5000, requested_amount: s2c.amount - 5000 });
+  const c2c = await api('/v1/koins/pay', { pack: 'pack.50', email: 'buyer@example.com' }, a), s2c = started.get(c2c.reference); verify.set(c2c.reference, { status: 'success', amount: s2c.amount + 5000, requested_amount: s2c.amount - 5000 });
   ok('a smaller price asked for, with the fee making up the rest: no Koins', !(await api('/v1/koins/pay/check?ref=' + c2c.reference, undefined, a)).paid);
-  const c3 = await api('/v1/koins/pay', { pack: 'pack.50', email: 'buyer@example.com' }, a); verify.set(c3.reference, { currency: 'USD' });
+  const c3 = await api('/v1/koins/pay', { pack: 'pack.50', email: 'buyer@example.com' }, a); verify.set(c3.reference, { status: 'success', currency: 'USD' });
   ok('paid in another currency: no Koins', !(await api('/v1/koins/pay/check?ref=' + c3.reference, undefined, a)).paid);
   ok('someone else\'s payment can\'t be checked', (await api('/v1/koins/pay/check?ref=' + c1.reference, undefined, b)).http === 404);
   ok('a webhook about a payment Koru never started does nothing', (await hook({ event: 'charge.success', data: { reference: 'KRP_FAKE' } })).http === 200);
   // the check from the app adds the Koins even if the webhook is late
-  const c4 = await api('/v1/koins/pay', { pack: 'pack.500', email: 'buyer@example.com' }, a), k4 = await api('/v1/koins/pay/check?ref=' + c4.reference, undefined, a);
+  const c4 = await api('/v1/koins/pay', { pack: 'pack.500', email: 'buyer@example.com' }, a); verify.set(c4.reference, { status: 'success' }); const k4 = await api('/v1/koins/pay/check?ref=' + c4.reference, undefined, a);
   ok('the app\'s own check adds the Koins if the webhook is late', k4.paid && k4.wallet.bought === 650, k4);
+  const c6 = await login(890003, ['lead']); await api('/v1/koins/wallet', undefined, c6); 
+  const p6 = await api('/v1/koins/pay', { pack: 'pack.50', email: 'buyer@example.com' }, c6);
+  ok('…not yet', (await api('/v1/koins/wallet', undefined, c6)).wallet.bought === 0); verify.set(p6.reference, { status: 'success' });
+  ok('opening the wallet picks up a payment nobody checked', (await api('/v1/koins/wallet', undefined, c6)).wallet.bought === 50);
   const c5 = await api('/v1/koins/pay', { pack: 'pack.500', email: 'buyer@example.com' }, a);
   ok('at most 1,000 Koins bought a day', c5.http === 429, c5);
   ok('bought Koins can be sent as a gift', (await api('/v1/koins/gift', { to: wb.koruId, amount: 50, request: rq() }, a)).http === 200);

@@ -21,7 +21,7 @@ import { recruitPublic } from './recruit.js';
 import { countOpen } from './active.js';
 import { passwordAuth, myPassword, hasPassword } from './password.js';
 import { koins, koinsPublic } from './koins.js';
-import { pay, payPublic } from './pay.js';
+import { pay, payPublic, settlePending } from './pay.js';
 import { friends, friendsOf, ensureDm, areFriends, openCard, unfriend, crewsToFriends } from './friends.js';
 import { googleOn, googleStart, googlePoll, googleUser, isGoogleDevice, GOOGLE_LOGIN } from './google.js';
 import {
@@ -316,6 +316,7 @@ async function route(req, env, ctx) {
     const r = await studio({ env, req, path, M, me, url, ctx, h: { one, all, run, audit, notify, body, isAdmin, vault, sniff: (b, t) => sniff(b.subarray(0, 16), t) } });
     return r || err(404, 'Not found');
   }
+  if (path === '/koins/wallet' && M === 'GET') await settlePending(env, me, audit).catch(() => {});   // card payments not confirmed yet
   if (path === '/koins/packs' || path.startsWith('/koins/pay')) { const r = await pay({ env, req, path, M, me, url, ctx, audit }); if (r) return r; }   // buying Koins with a card (pay.js)
   if (path.startsWith('/koins/')) { const r = await koins({ env, req, path, M, me, url, h: { audit, blocked, tellAll: id => ctx.waitUntil(tellAll(env, id)) } }); return r || err(404, 'Not found'); }   // Koins (koins.js)
   if (path === '/auth/signout' && M === 'POST') { await run(env, 'DELETE FROM sessions WHERE hash = ?', me.s_hash); return json({ ok: true }); }

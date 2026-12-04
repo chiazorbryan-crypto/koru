@@ -130,3 +130,11 @@ export async function pay({ env, req, path, M, me, url, ctx, audit }) {
   }
   return null;
 }
+
+// When the wallet opens: look again at your card payments from the last day that Paystack hasn't confirmed to us yet
+// (a missed webhook, or the app was closed while waiting). Quiet: problems are left for the next time.
+export async function settlePending(env, me, audit) {
+  if (!payMode(env)) return;
+  const rows = (await env.DB.prepare("SELECT reference FROM koin_payments WHERE user_id = ? AND status = 'pending' AND created > ? ORDER BY created DESC LIMIT 3").bind(me.id, Date.now() - DAY).all()).results;
+  for (const r of rows) await settle(env, r.reference, audit).catch(() => {});
+}
