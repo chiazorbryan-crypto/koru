@@ -225,6 +225,7 @@
         el('div.acct-me', me.avatar ? el('img.acct-ava', { src: me.avatar, alt: '' }) : el('span.acct-ava'), el('div', el('b', { text: me.name || me.login || '' }), el('small.muted', { text: /^google\./.test(me.login || '') ? 'Signed in with Google' : (me.id >= 905e9 ? 'Signed in with Koru ID' : '@' + (me.login || '') + (me.id >= 9e11 ? ' · Team ID' : ' · GitHub')) }))),
         ...(T().koruId ? [el('div.acct-id', el('span', 'Koru ID ', el('b', { text: T().koruId })), el('button.btn.small', { type: 'button', onclick: () => navigator.clipboard?.writeText(T().koruId).then(() => K.toast('Koru ID copied', 'ok'), () => {}) }, icon('copy'), 'Copy'), ...(T().team || []).map(r => el('span.tag', { text: TEAM[r] || r })))] : []),
         ...(T().koruId ? [passBox()] : []),
+        ...(K.twofa ? [K.twofa.box(() => paint())] : []),
         ...(T().team && !T().team.length ? [teamBox()] : []),
         state,
         el('label.acct-tgl', el('input', { type: 'checkbox', checked: on, onchange: e => { K.data.settings.acctSync = e.target.checked; K.save('settings'); if (e.target.checked) { K.sync?.start(); K.sync?.now(true).catch(() => {}); } paint(); } }),

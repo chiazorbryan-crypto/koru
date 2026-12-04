@@ -63,6 +63,7 @@
     const j = await r.json().catch(() => ({}));
     if (r.status === 401 && cfg().token && !path.startsWith('/auth/')) { signOutLocal(); K.toast('Sign in again.', 'error'); K.account?.repaint(); route(); }
     if (!r.ok) { const e = new Error(j.error || 'Something went wrong (' + r.status + ')'); e.status = r.status; throw e; }
+    if (j.twofa && j.challenge && path.startsWith('/auth/') && path !== '/auth/2fa' && K.twofa) return K.twofa.ask(j);   // two-step sign-in: the code, then what the sign-in answers (twofa.js)
     return j;
   }
   T.api = api;
@@ -76,6 +77,7 @@
     if (dms()) takeFriends(j);
     T.koruId = j.koruId || null; T.team = Array.isArray(j.team) ? j.team : null;   // only the new server knows teams
     T.password = j.password === true;   // the account can sign in with its Koru ID and a password
+    T.twofa = j.twofa || { on: false };   // two-step sign-in (twofa.js)
     setCfg({ user: j.user });
     // a crew you weren't in before: someone added you
     const had = T.crews ? new Set(T.crews.map(x => x.id)) : null;
