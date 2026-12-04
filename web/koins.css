@@ -160,3 +160,7 @@ html.lite .bgfx::after, html[data-transition=none] .bgfx::after, html.reading .b
 .k-pv .k-badge-big { width: 46px; height: 46px; object-fit: contain; margin-left: 12px; }
 .k-item.mk .k-by { color: var(--accent); font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .lk-grad.lk-move { animation: none !important; } }
+
+/* the welcome gift note in the wallet (koins.js) */
+.k-welcome { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 14px; margin: 12px 0; }
+.k-welcome span { display: grid; gap: 2px; }
