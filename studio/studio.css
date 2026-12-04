@@ -217,4 +217,9 @@ html[data-ws=team] .ws-tag { color: var(--accent); border-color: currentColor; }
 .mk-c { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; }
 .mk-col { width: 44px; height: 34px; border: 0; padding: 0; background: none; cursor: pointer; }
 .mk-acts { margin-top: 12px; gap: 8px; }
+.mk-top { justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.mk-top h2 { margin: 0; }
+.mk-list.rev { grid-template-columns: 1fr; }
+.mk-rev .row { gap: 8px; flex-wrap: wrap; }
+.mk-rev .row input.txt { flex: 1; min-width: 240px; }
 .mk-teamnote p { margin: 6px 0 0; }

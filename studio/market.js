@@ -36,12 +36,12 @@
     if (sub === 'new') return editor(null, j.rules);
     if (sub) { const it = j.items.find(x => x.id === sub); return it ? editor(it, j.rules) : [head('Market'), el('div.panel.glass.empty', el('p.muted', { text: 'That item isn\'t yours or was deleted.' }), link('#/market', 'Back to Market'))]; }
     const listed = j.items.filter(i => i.status === 'listed').length;
-    return [head('Market', 'Make themes, name effects, frames and badges. The Koru team checks each one, then it\'s sold in the Koin Shop.', link('#/market/new', 'Make something', '.btn.primary')),
+    return [head('Market', 'Make themes, name effects, frames and badges. The Koru team checks each one, then it\'s sold in the Koin Shop.'),
       el('div.panels',
         el('div.panel.glass.s3', el('p.muted', { text: 'In the shop' }), el('div.num', { text: String(listed) })),
         el('div.panel.glass.s3', el('p.muted', { text: 'Sales' }), el('div.num', { text: fmt(j.totals.sales) })),
         el('div.panel.glass.s6', el('p.muted', { text: 'Koins you got' }), el('div.num', { text: fmt(j.totals.koins) }), el('p.muted.fine', { text: `You get ${100 - j.rules.fee * 100}% of each price (Koru keeps ${j.rules.fee * 100}%). Koins a buyer paid for reach you as earned Koins (${fmt(j.totals.earned)} so far); free Koins reach you as free Koins. They're in your Koru Wallet, in Studio and the Reader.` })),
-        el('div.panel.glass', el('h2', { text: 'Your items' }), j.items.length ? el('div.mk-list', j.items.map(card)) : el('p.muted', { text: 'Nothing yet. Make a theme, a name effect, a frame or a badge.' })),
+        el('div.panel.glass', el('div.row.mk-top', el('h2', { text: 'Your items' }), link('#/market/new', 'Make something', '.btn.primary')), j.items.length ? el('div.mk-list', j.items.map(card)) : el('p.muted', { text: 'Nothing yet. Make a theme, a name effect, a frame or a badge.' })),
         j.sales.length ? el('div.panel.glass', el('h2', { text: 'Latest sales' }), el('ul.list', j.sales.map(r => el('li', el('span.grow', { text: r.note || 'Sale' }), el('b', { text: '+' + fmt(r.amount) }), el('span.muted.fine', { text: when(r.at) }))))) : null)];
   };
   const card = it => el('a.mk-card.glass', { href: '#/market/' + it.id }, preview(it), el('div.mk-card-t', el('b', { text: it.name }), el('small.muted', { text: `${KINDS[it.kind]} · ${fmt(it.price)} Koins` + (it.sales ? ` · ${fmt(it.sales)} sold` : '') }), tag(STATUS[it.status]), it.note && ['rejected', 'removed'].includes(it.status) ? el('small.mk-note', { text: 'Team: ' + it.note }) : null));
@@ -123,6 +123,6 @@
     return el('div.panels',
       el('div.panel.glass', el('p.muted', { text: 'Check each item before it\'s sold: no copied or stolen art, no other brands, nothing that isn\'t fine for everyone. Removing a listed item takes it off everyone who shows it.' }),
         el('div.row', tabs.map(([k, t]) => el('a.btn.small' + (k === status ? '.on' : ''), { href: '#/staff/market/' + k }, t)))),
-      el('div.panel.glass', items.length ? el('div.mk-list', items.map(row)) : el('p.muted', { text: status === 'review' ? 'Nothing waiting.' : 'Nothing here.' })));
+      el('div.panel.glass', items.length ? el('div.mk-list.rev', items.map(row)) : el('p.muted', { text: status === 'review' ? 'Nothing waiting.' : 'Nothing here.' })));
   };
 })();
