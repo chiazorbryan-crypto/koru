@@ -610,6 +610,7 @@
           K.seriesBadges?.chip?.(s, key, chapters) || null,
           prog,
           el('div.row', readBtn, heart, liked,
+            provider === 'koru' && !offline && K.tipCreator ? el('button.btn', { title: 'Tip the creator with Koins', onclick: () => K.tipCreator(slug, s.title, s.author) }, K.koin(16), 'Tip') : null,
             offline || !s.url ? null : el('button.btn.icon', { title: 'Open on the site', onclick: () => K.api.post('/k/open-external', { url: s.url }).catch(() => {}) }, icon('external')),
             K.libx?.findButton?.(s, chapters) || null))));
     if (K.flag(provider, slug).trash) root.append(el('div.glass', { style: { padding: '12px 16px', margin: '0 0 14px', display: 'flex', gap: '10px', alignItems: 'center' } },

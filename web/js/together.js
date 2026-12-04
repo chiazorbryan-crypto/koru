@@ -778,11 +778,20 @@
   const memeCache = {};
   async function stickerPicker(anchor) {
     document.querySelector('.tg-stick')?.remove();
+    const wantMine = ls.get('koru-tg-memetab', 'trending') === 'mine';
     let tab = ls.get('koru-tg-memetab', 'trending'); if (!MEME_TABS.some(t => t[0] === tab)) tab = 'trending';
     const q = el('input.txt', { type: 'text', placeholder: 'Search GIPHY memes (press Enter)', spellcheck: false });
     const grid = el('div.tg-sgrid');
     const tabs = el('div.tg-stabs', ...MEME_TABS.map(([k, label]) => el('button' + (k === tab ? '.on' : ''), { dataset: { k }, onclick: () => { q.value = ''; tab = k; ls.set('koru-tg-memetab', k); load(); } }, label)));
-    const box = el('div.menu.glass.tg-stick', el('div.tg-shead', el('b', { text: 'Meme stickers' }), q), tabs, grid, el('small.tg-giphy.muted', { text: 'Powered by GIPHY' }));
+    const box = el('div.menu.glass.tg-stick', el('div.tg-shead', el('b', { text: 'Stickers' }), q), tabs, grid, el('small.tg-giphy.muted', { text: 'Memes powered by GIPHY' }));
+    // stickers made by Koru creators that you bought in the Koin Shop (the server checks you own one when you send it)
+    let mine = [];
+    const mineTile = x => el('button', { title: x.name, onclick: () => { box.remove(); sendMsg({ kind: 'sticker', data: { item: x.item, url: x.url, name: x.name } }); } }, el('img', { src: x.url, alt: x.name, loading: 'lazy' }), el('span', { text: x.name }));
+    api('/v1/koins/stickers').then(j => {
+      mine = Array.isArray(j.stickers) ? j.stickers : []; if (!mine.length || !box.isConnected) return;
+      tabs.prepend(el('button' + (wantMine ? '.on' : ''), { dataset: { k: 'mine' }, onclick: () => { q.value = ''; tab = 'mine'; ls.set('koru-tg-memetab', 'mine'); load(); } }, '⭐ My stickers'));
+      if (wantMine) { tab = 'mine'; load(); }
+    }).catch(() => {});
     const r = anchor.getBoundingClientRect();
     placeMenu(box, r.right - 440, r.top - 520 < 8 ? r.bottom + 6 : r.top - 520);
     setTimeout(() => q.focus(), 30);
@@ -800,6 +809,7 @@
     async function load() {
       const s = q.value.trim().toLowerCase(), k = s ? 'q:' + s : tab, my = ++seq; key = k;
       tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', !s && b.dataset.k === tab));
+      if (!s && tab === 'mine') { grid.replaceChildren(...mine.map(mineTile), el('button.btn.small.tg-moresticks', { onclick: () => { box.remove(); location.hash = '#/store'; } }, 'More stickers in the Koin Shop')); grid.scrollTop = 0; return; }
       if (!memeCache[k]?.list.length) {
         grid.replaceChildren(el('div.spinner'));
         try { await fetchPage(k); } catch (e) { if (my === seq) grid.replaceChildren(el('small.muted', { text: e.message })); return; }
