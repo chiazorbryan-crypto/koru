@@ -150,3 +150,13 @@ html.lite .bgfx::after, html[data-transition=none] .bgfx::after, html.reading .b
 .k-pack.buy:disabled { opacity: .6; cursor: progress; }
 .k-ngn { font-weight: 750; font-size: 1.1em; font-variant-numeric: tabular-nums; }
 .k-test { padding: 8px 12px; border-radius: 10px; background: color-mix(in srgb, #ffc65c 22%, transparent); border: 1px solid color-mix(in srgb, #ffc65c 55%, transparent); color: #ffe2a1; font-size: .88em; }
+
+/* Koru Market: creator items (the picture or colours come from the server, checked in koins.js) */
+.lk-pic { position: relative; overflow: visible !important; }
+.lk-pic::before { content: ''; position: absolute; inset: -24%; background: var(--lk-img) center / contain no-repeat; pointer-events: none; z-index: 2; }
+.lk-grad { background: var(--lk-g) 0 0 / 100% 100%; -webkit-background-clip: text; background-clip: text; color: transparent !important; }
+.lk-grad.lk-move { background-size: 200% 100%; animation: lk-shim 5s linear infinite; }
+.lk-badge { width: 1.15em; height: 1.15em; object-fit: contain; vertical-align: -.2em; margin-left: .3em; display: inline-block; }
+.k-pv .k-badge-big { width: 46px; height: 46px; object-fit: contain; margin-left: 12px; }
+.k-item.mk .k-by { color: var(--accent); font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .lk-grad.lk-move { animation: none !important; } }

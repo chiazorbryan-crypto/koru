@@ -362,6 +362,7 @@
   };
 
   // ---------- the store ----------
+  const MK_KIND = { theme: 'Theme', name: 'Name effect', frame: 'Frame', badge: 'Badge' };
   const SECTIONS = [['theme', 'Premium themes', 'The whole app in a new look, with its own moving background. Others see it on your profile too.'],
     ['bundle', 'Bundles', ''], ['frame', 'Frames', 'A frame around your picture in chat, on your profile and in friends lists.'],
     ['name', 'Name effects', 'How your name shows in chat and on your profile.'], ['restore', 'Streaks', 'More restores for missed days, on top of the 5 free ones each month.']];
@@ -369,8 +370,8 @@
     root.append(el('div.head', el('div', el('h1', { text: 'Koin Shop' }), el('div.sub', { text: 'Themes, frames and more, paid with Koins.' }))));
     if (!signedIn()) return root.append(el('div.empty', K.koin(64), el('h3', { text: 'Sign in to use the Koin Shop' }), el('p', { text: 'Koins belong to your Koru account.' }), el('a.btn.primary', { href: '#/settings' }, 'Sign in')));
     const box = el('div', el('div.spinner')); root.append(box);
-    let items;
-    try { const j = await T().api('/v1/koins/store'); items = j.items; Object.assign(S, { owned: j.owned || {}, wallet: j.wallet, look: j.look }); await rates(); } catch (e) { if (alive()) box.replaceChildren(K.errorBox(e)); return; }
+    let items, market = [];
+    try { const j = await T().api('/v1/koins/store'); items = j.items; market = j.market || []; Object.assign(S, { owned: j.owned || {}, wallet: j.wallet, look: j.look }); await rates(); } catch (e) { if (alive()) box.replaceChildren(K.errorBox(e)); return; }
     if (!alive()) return;
     const me = T().me?.() || {};
     const paint = () => {
@@ -400,7 +401,27 @@
           onchange: async () => { if (!own) return; try { await setLook({ frameColor: chosen }); K.toast(using ? 'Colour changed' : 'Colour saved', 'ok'); } catch (er) { K.toast(er.message, 'error'); } } }), el('span', { text: own ? 'Change colour' : 'Pick a colour' })) : null;
         return el('div.k-item.glass' + (own && !it.uses ? '.own' : ''), pv, el('div.k-item-t', el('b', { text: it.name }), el('small.muted', { text: it.about }), el('small.k-worth2', { text: '≈ ' + money(it.price) })), pick, act);
       };
-      box.replaceChildren(...SECTIONS.map(([k, n, sub]) => { const list = items.filter(i => i.kind === k); return list.length ? el('div.k-sec', el('div.section', el('h2', { text: n }), sub ? el('span.muted', { text: sub }) : null), el('div.k-grid', ...list.map(card))) : null; }).filter(Boolean),
+      // made by Koru creators, checked by the Koru team; the creator gets 90% of the price
+      const mkCard = it => {
+        const own = S.owned[it.id], using = it.kind === 'theme' ? cur === it.id : S.look?.[it.kind] === it.id, pv = it.preview || {};
+        const look = { name: me.name, avatar: me.avatar, look: it.kind === 'frame' ? { frame: it.id, frameImg: it.pic } : it.kind === 'name' ? { name: it.id, nameColors: pv.colors, nameMove: pv.move } : it.kind === 'badge' ? { badge: it.id, badgeImg: it.pic } : {} };
+        const pic = it.kind === 'theme' ? el('div.k-pv.theme', el('i', { dataset: { fx: pv.fx || '' }, style: { '--bg': pv.bg || '#111', '--a': pv.accent || '#888', '--b': pv.accent2 || '#ccc' } }))
+          : it.kind === 'frame' ? el('div.k-pv', el('span.k-face' + K.koinLook.face(look), { style: K.koinLook.vars(look) }, me.avatar ? el('img', { src: me.avatar, alt: '', referrerpolicy: 'no-referrer' }) : el('b', { text: (me.name || '?').charAt(0).toUpperCase() })))
+          : it.kind === 'name' ? el('div.k-pv', el('b.k-nameprev' + K.koinLook.name(look), { style: K.koinLook.nameVars(look), text: me.name || 'Your name' }))
+          : el('div.k-pv', el('b.k-nameprev', { text: me.name || 'Your name' }, K.koinLook.badge(look)), el('img.k-badge-big', { src: it.pic, alt: '' }));
+        const act = own ? el('button.btn.small' + (using ? '.on' : ''), { onclick: async e => {
+            e.currentTarget.disabled = true;
+            try {
+              if (it.kind === 'theme') { if (using) { K.theme.usePreset(K.theme.PRESETS[0]); await setLook({ theme: null }); K.toast('Back to the free looks', 'ok'); } else await applyTheme(it.id); }
+              else await setLook({ [it.kind]: using ? null : it.id });
+            } catch (er) { K.toast(er.message, 'error'); }
+            paint();
+          } }, using ? (it.kind === 'theme' ? 'Using · stop' : 'Showing · take off') : (it.kind === 'theme' ? 'Use theme' : 'Show it'))
+          : el('button.btn.primary.small', { onclick: () => confirmBuy(it, paint) }, K.koin(16), fmt(it.price));
+        return el('div.k-item.glass.mk' + (own ? '.own' : ''), pic, el('div.k-item-t', el('b', { text: it.name }), el('small.k-by', { text: `${MK_KIND[it.kind] || ''} by ${it.by?.name || 'a Koru creator'}` }), it.about ? el('small.muted', { text: it.about }) : null, el('small.k-worth2', { text: '≈ ' + money(it.price) })), act);
+      };
+      const mkSec = market.length ? el('div.k-sec', el('div.section', el('h2', { text: 'Made by creators' }), el('span.muted', { text: 'Made by Koru creators and checked by the Koru team. The creator gets 90% of the Koins.' })), el('div.k-grid', ...market.map(mkCard))) : null;
+      box.replaceChildren(mkSec, ...SECTIONS.map(([k, n, sub]) => { const list = items.filter(i => i.kind === k); return list.length ? el('div.k-sec', el('div.section', el('h2', { text: n }), sub ? el('span.muted', { text: sub }) : null), el('div.k-grid', ...list.map(card))) : null; }).filter(Boolean),
         el('p.muted.k-fine', { text: 'Bought items stay on your account, in Koru Reader and Koru Studio. Prices are set by Koru and can change; what you bought stays yours.' }));
     };
     paint();
@@ -408,10 +429,16 @@
 
   // ---------- how Koins show elsewhere ----------
   // the frame and name effect someone shows (from their profile; set only through the server, which checks they own it)
+  // Creator items (Koru Market) bring their picture or colours along; the server checked them, and they're checked again
+  // here before they go into a style (only a picture on Koru's server, only #rrggbb colours).
+  const MK = /\.mk-[a-z0-9]{10}$/, HEXC = /^#[0-9a-f]{6}$/i, MKPIC = /^https?:\/\/[a-z0-9.:-]{1,80}\/v1\/market\/pic\/mk\/[a-z0-9.-]{1,40}\/[a-z0-9]{8,24}\.(png|webp|gif)$/i;
+  const grad = c => { c = (Array.isArray(c) ? c : []).filter(x => HEXC.test(x || '')).slice(0, 3); return c.length >= 2 ? { '--lk-g': `linear-gradient(90deg, ${[...c, c[0]].join(', ')})` } : {}; };
   K.koinLook = {
-    face: p => p?.look?.frame ? '.lk-' + p.look.frame.replace('.', '-') : '',   // a class for K.el specs
-    vars: p => /^#[0-9a-f]{6}$/i.test(p?.look?.frameColor || '') ? { '--lk-c': p.look.frameColor } : {},   // the custom frame's colour, for the face's style
-    name: p => p?.look?.name ? '.lk-' + p.look.name.replace('.', '-') : ''
+    face: p => { const f = p?.look?.frame; return !f ? '' : MK.test(f) ? (MKPIC.test(p.look.frameImg || '') ? '.lk-pic' : '') : '.lk-' + f.replace('.', '-'); },   // a class for K.el specs
+    vars: p => { const l = p?.look || {}, o = {}; if (HEXC.test(l.frameColor || '')) o['--lk-c'] = l.frameColor; if (MK.test(l.frame || '') && MKPIC.test(l.frameImg || '')) o['--lk-img'] = `url("${l.frameImg}")`; return o; },   // for the face's style
+    name: p => { const n = p?.look?.name; return !n ? '' : MK.test(n) ? (grad(p.look.nameColors)['--lk-g'] ? '.lk-grad' + (p.look.nameMove ? '.lk-move' : '') : '') : '.lk-' + n.replace('.', '-'); },
+    nameVars: p => MK.test(p?.look?.name || '') ? grad(p.look.nameColors) : {},   // a creator name effect's colours, for the name's style
+    badge: p => MKPIC.test(p?.look?.badgeImg || '') ? el('img.lk-badge', { src: p.look.badgeImg, alt: 'Badge', title: 'Badge', loading: 'lazy' }) : null
   };
   // ---------- your Koins at the top right of every page (not while reading); a tap opens the wallet ----------
   // On a phone it sits in the top bar (android.js); in Studio it's at the top of its pages.

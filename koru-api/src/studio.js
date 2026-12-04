@@ -16,6 +16,7 @@ import { cleanup, isTest } from './cleanup.js';
 import { profileShown, setShown, unused, dropPics } from './profile.js';
 import { noRoom, used, creatorMax } from './limits.js';
 import { staffReports } from './reports.js';
+import { marketStudio } from './market.js';
 import { forge } from './forge.js';
 import { ids, koruId, teamOf, onGitHub, hashOf } from './ids.js';
 import { recruitStaff } from './recruit.js';
@@ -99,6 +100,7 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
     const k = card(me); return json({ user: { ...person(me), named: !!me.nick }, card: { id: k.id, login: k.login, name: k.name, bio: k.bio, avatar: k.avatar, banner: k.banner }, profile: c ? showProfile(c) : null, staff, workspaces: await workspaces(env, me, onTeam), room: { used: await used(env, me.id), max: creatorMax(env) }, required: NEEDED, rights: RIGHTS, contractFields: staff.legal ? CONTRACT_FIELDS : undefined });
   }
   if (p.startsWith('/forge/')) { const r = await forge({ env, req, p, M, me, url, ctx, h, creator }); if (r) return r; }
+  if (p === '/market' || p.startsWith('/market/') || p === '/staff/market' || p.startsWith('/staff/market/')) { const r = await marketStudio({ env, req, p, M, me, url, ctx, creator, staff, audit, notify }); if (r) return r; }   // Koru Market (market.js)
   if (p === '/workspace' && M === 'POST') return setWorkspace({ env, req, me, ctx, h, onTeam });
   // the profile picture and the banner (GIFs and other moving pictures too). Readers see them once the team has checked them
   if ((m = p.match(/^\/profile\/(avatar|banner)(\/remove)?$/)) && M === 'POST') {

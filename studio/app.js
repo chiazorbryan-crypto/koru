@@ -3,7 +3,7 @@
 (function () {
   const { el, icon, $, $$ } = K;
   // the Creator Workspace's sections; the Team Workspace's come from the roles the server says they have (staff.js)
-  const NAV = [['overview', 'Overview', 'library'], ['dashboard', 'Dashboard', 'chart'], ['works', 'My works', 'book'], ['create', 'Forge', 'pencil'], ['submissions', 'Submit', 'send'], ['rights', 'Rights', 'lock'], ['originals', 'Originals', 'sparkle', 1], ['market', 'Market', 'folder', 1], ['events', 'Events', 'calendar', 1], ['earnings', 'Earnings', 'coin', 1], ['profile', 'Profile', 'smile'], ['settings', 'Settings', 'settings']];
+  const NAV = [['overview', 'Overview', 'library'], ['dashboard', 'Dashboard', 'chart'], ['works', 'My works', 'book'], ['create', 'Forge', 'pencil'], ['submissions', 'Submit', 'send'], ['rights', 'Rights', 'lock'], ['originals', 'Originals', 'sparkle', 1], ['market', 'Market', 'folder'], ['events', 'Events', 'calendar', 1], ['earnings', 'Earnings', 'coin', 1], ['profile', 'Profile', 'smile'], ['settings', 'Settings', 'settings']];
   let turn = 0, last = '', view = null, ws = null;
 
   // ---------- the two workspaces (koru-api/src/workspace.js decides what's there; every page is checked again on the server) ----------
@@ -82,6 +82,7 @@
     if (a === 'contracts' && b) return P.contract(b);
     if (a === 'create') return P.forge(b);
     if (a === 'wallet' || a === 'store') return P.koins(a);
+    if (a === 'market') return P.market(b);
     if (ST.LOCKED.includes(a)) return P.locked(a);
     return (P[['dashboard', 'works', 'submissions', 'rights', 'profile', 'settings'].includes(a) ? a : 'overview'])();
   }

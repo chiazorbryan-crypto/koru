@@ -200,3 +200,21 @@ html[data-ws=team] .ws-tag { color: var(--accent); border-color: currentColor; }
 .koru-in form { display: grid; gap: 10px; } .koru-in .row { flex-wrap: wrap; gap: 8px; } .koru-in .tick { display: flex; gap: 10px; align-items: flex-start; } .koru-in .tick input { margin-top: 4px; } .koru-in .err { color: #ff9bb3; min-height: 1.2em; margin: 0; }
 .acc-pass { margin-top: 12px; } .acc-pass[open] form { margin-top: 10px; }
 .pw-wrap { position: relative; display: block; } .pw-wrap .txt { width: 100%; padding-right: 46px; } .pw-eye { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 34px; height: 34px; display: grid; place-items: center; border: 0; border-radius: 9px; background: none; color: inherit; opacity: .7; cursor: pointer; } .pw-eye:hover, .pw-eye:focus-visible { opacity: 1; background: rgba(127, 127, 127, .15); } .pw-eye svg { width: 18px; height: 18px; }
+
+/* Koru Market (market.js): previews are the Reader's shop previews (reader/koins.css) */
+.mk-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.mk-card, .mk-rev { display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 14px; color: inherit; text-decoration: none; }
+.mk-rev { align-items: flex-start; }
+.mk-card:hover { outline: 1px solid var(--accent); }
+.mk-card-t { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.mk-card-t .tag { align-self: flex-start; }
+.mk-pv { width: 96px; min-width: 96px; height: 72px; display: grid; place-items: center; border-radius: 12px; }
+.mk-pv.big { width: 180px; min-width: 180px; height: 120px; }
+.mk-note { color: var(--bad, #ff8a8a); }
+.mk-edit { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-start; margin: 10px 0; }
+.mk-look { flex: 1; min-width: 260px; display: flex; flex-direction: column; gap: 10px; }
+.mk-cols { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.mk-c { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; }
+.mk-col { width: 44px; height: 34px; border: 0; padding: 0; background: none; cursor: pointer; }
+.mk-acts { margin-top: 12px; gap: 8px; }
+.mk-teamnote p { margin: 6px 0 0; }
