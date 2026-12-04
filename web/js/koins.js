@@ -42,7 +42,7 @@
   // ---------- talking to the server ----------
   async function load() {
     const j = await T().api('/v1/koins/wallet');
-    Object.assign(S, { wallet: j.wallet, owned: j.owned || {}, look: j.look, records: j.records || [], more: (j.records || []).length >= 20, loaded: Date.now(), koruId: j.koruId || S.koruId, gifts: j.gifts || S.gifts });
+    Object.assign(S, { wallet: j.wallet, owned: j.owned || {}, look: j.look, records: j.records || [], more: (j.records || []).length >= 20, loaded: Date.now(), koruId: j.koruId || S.koruId, gifts: j.gifts || S.gifts, welcome: j.welcome || null });
     if (j.bonus) K.toast(`Welcome gift: ${j.bonus} Koins`, 'ok');
     // gifts that came in since you last looked
     const seen = K.data.settings.koinSeen, newest = Math.max(0, ...S.records.map(r => r.at));
@@ -127,9 +127,14 @@
         el('small.muted.k-fine', { text: 'Worth at the price Koins sell for (1 Koin = $0.10). Koins are for spending in Koru; they can\'t be turned into money yet.' })),
       el('div.k-pots', ...POTS.map(([k, n, about]) => el('div.k-pot', { title: about }, el('small', { text: n }), el('b', { text: fmt(w[k]) }))),
         el('div.k-pot', { title: 'Reserved for Market orders until they\'re approved or cancelled.' }, el('small', { text: 'Held' }), el('b', { text: fmt(w.held) }))));
+    // the welcome gift waits for some real reading (the server decides; this only says what's left)
+    const wl = S.welcome, wlDays = wl ? Math.max(1, Math.ceil((wl.at - Date.now()) / 864e5)) : 0;
+    const welcome = wl ? el('div.k-welcome.glass', K.koin(22), el('span', el('b', { text: `Your ${wl.koins}-Koin welcome gift is on its way` }), el('small.muted', { text:
+      wl.chaptersLeft > 0 ? `Read ${wl.chaptersLeft} more chapter${wl.chaptersLeft === 1 ? '' : 's'} and it arrives once your account is a day old, or in ${wlDays} day${wlDays === 1 ? '' : 's'} anyway.`
+        : `It arrives in about ${wlDays === 1 ? 'a day' : wlDays + ' days'}, when your account is a day old.` }))) : null;
     const seg = el('div.seg.k-filter', ...FILTERS.map(([k, n]) => el('button' + (S.filter === k ? '.on' : ''), { onclick: e => { S.filter = k; seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); paintList(); } }, n)));
     const chart = chartCard(), conv = converter();
-    box.replaceChildren(hero,
+    box.replaceChildren(hero, welcome,
       el('div.row.k-acts', el('a.btn.primary', { href: '#/store' }, K.koin(18), 'Koin Shop'), el('button.btn', { onclick: () => sendKoins(() => { root.replaceChildren(); K.views.wallet(root, r, alive); }) }, icon('send'), 'Send'), el('button.btn', { onclick: () => getKoins(() => { root.replaceChildren(); K.views.wallet(root, r, alive); }) }, icon('plus'), 'Get Koins')),
       S.koruId ? el('div.k-myid', el('small.muted', { text: 'Your Koru ID, for getting gifts' }), el('b.mono', { text: S.koruId }),
         el('button.btn.small', { onclick: () => navigator.clipboard?.writeText(S.koruId).then(() => K.toast('Koru ID copied', 'ok'), () => {}) }, icon('copy'), 'Copy')) : null,

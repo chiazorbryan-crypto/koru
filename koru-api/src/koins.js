@@ -78,10 +78,20 @@ export const why = e => {
 export const split = (w, price) => { const promo = Math.min(w.promo, price), earned = Math.min(w.earned, price - promo), bought = price - promo - earned; return bought > w.bought ? null : { promo, earned, bought }; };
 const earlier = async (env, uid, request) => request ? one(env, 'SELECT * FROM koin_ledger WHERE user_id = ? AND request = ?', uid, request) : null;
 
-// The sign-up bonus: once per account, the first time the wallet opens.
-async function bonus(env, uid) {
+// The welcome gift: once per account, after some real use (Koru-plans/11), so new accounts can't be made just to collect it:
+// the account is a day old and has read 3 chapters (from its synced stats), or it's 3 days old. Studio-only creators get it too.
+export const WELCOME = { days: 1, chapters: 3, anyway: 3 };
+export function welcomeWait(me, env, now = Date.now()) {
+  if (env?.ENVIRONMENT === 'dev' && env.WELCOME_RULE !== '1') return null;   // the local test server gives it at once (test/welcome.mjs turns the rule on)
+  const age = (now - (me.joined || now)) / DAY, read = Number(prof(me).stats?.chapters) || 0;
+  if (age >= WELCOME.anyway || (age >= WELCOME.days && read >= WELCOME.chapters)) return null;
+  return { chaptersLeft: Math.max(0, WELCOME.chapters - read), at: (me.joined || now) + (read >= WELCOME.chapters ? WELCOME.days : WELCOME.anyway) * DAY };
+}
+async function bonus(env, me) {
+  const uid = me.id;
   await walletOf(env, uid);   // a movement needs the wallet row (moveStmts updates it and reads the new balance from it)
   if (await one(env, "SELECT 1 AS x FROM koin_ledger WHERE user_id = ? AND kind = 'bonus' AND request = 'signup'", uid)) return false;
+  if (welcomeWait(me, env)) return false;
   try { await env.DB.batch(moveStmts(env, uid, { kind: 'bonus', promo: BONUS, note: 'Welcome to Koru', request: 'signup' }).stmts); return true; }
   catch (e) { if (why(e) === 'again') return false; throw e; }
 }
@@ -220,10 +230,11 @@ export async function koins({ env, req, path, M, me, url, h }) {
   const owned = async () => Object.fromEntries((await all(env, 'SELECT item, qty FROM koin_owned WHERE user_id = ?', me.id)).map(r => [r.item, r.qty]));
 
   if (path === '/koins/wallet' && M === 'GET') {
-    const gotBonus = await bonus(env, me.id), w = await walletOf(env, me.id);
+    const gotBonus = await bonus(env, me), w = await walletOf(env, me.id);
+    const given = gotBonus || !!(await one(env, "SELECT 1 AS x FROM koin_ledger WHERE user_id = ? AND kind = 'bonus' AND request = 'signup'", me.id));
     const recent = await all(env, 'SELECT * FROM koin_ledger WHERE user_id = ? ORDER BY created DESC, rowid DESC LIMIT 20', me.id);
     const sent = await sentSince(env, me.id, Date.now() - DAY);
-    return json({ wallet: view(w), records: recent.map(row), owned: await owned(), look: cleanLook(prof(me).look), perKoin: KOIN_USD, bonus: gotBonus ? BONUS : 0,
+    return json({ wallet: view(w), records: recent.map(row), owned: await owned(), look: cleanLook(prof(me).look), perKoin: KOIN_USD, bonus: gotBonus ? BONUS : 0, welcome: given ? null : { koins: BONUS, ...welcomeWait(me, env) },
       koruId: await koruId(env, me), gifts: { max: GIFT.max, day: GIFT.day, left: Math.max(0, GIFT.day - sent) } }, 200, { 'Cache-Control': 'no-store' });
   }
   // who a Koru ID belongs to, so you can check before sending
