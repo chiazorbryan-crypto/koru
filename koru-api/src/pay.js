@@ -13,7 +13,7 @@ export const PACKS = {
   'pack.250': { koins: 250, usd: 25 },
   'pack.500': { koins: 500, usd: 50 }
 };
-const MARKUP = 1.03;            // the exchange and the card fee
+const MARKUP = 1;               // no markup: Paystack's card fee is paid by the buyer on top, at checkout (the owner's choice, 4 December 2026)
 const DAY_KOINS = 1000;         // at most this many Koins bought per account per 24 hours (stolen cards)
 const HOUR_STARTS = 10;         // checkouts started per hour
 const DAY = 864e5;
@@ -32,7 +32,7 @@ async function paystack(env, path, body) {
   return j.data;
 }
 
-// what each pack costs in Naira today: the dollar price at today's rate plus 3%, rounded up to ₦50
+// what each pack costs in Naira today: the dollar price at today's rate, rounded up to ₦50 (Paystack adds its fee at checkout)
 export async function packPrices(env, ctx) {
   const r = await (await rates(env, ctx)).json().catch(() => ({}));
   const ngn = r?.rates?.NGN || Number(env.NGN_RATE) || 0;

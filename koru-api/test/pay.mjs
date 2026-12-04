@@ -24,7 +24,7 @@ try {
   const a = await login(890001, ['lead']), b = await login(890002);
   ok('with a test key, only team leads can buy (test cards are free)', (await api('/v1/koins/packs', undefined, b)).mode === null && (await api('/v1/koins/pay', { pack: 'pack.50', email: 'a@b.co' }, b)).http === 503); await api('/v1/koins/wallet', undefined, a); const wb = await api('/v1/koins/wallet', undefined, b);
   const packs = await api('/v1/koins/packs', undefined, a);
-  const want = usd => Math.ceil(usd * 1532.4 * 1.03 / 50) * 50;
+  const want = usd => Math.ceil(usd * 1532.4 / 50) * 50;
   ok('packs: test mode, priced in Naira at today\'s rate (+3%, rounded up to ₦50)', packs.mode === 'test' && packs.currency === 'NGN' && packs.packs.find(p => p.id === 'pack.50').ngn === want(5) && packs.packs.find(p => p.id === 'pack.500').ngn === want(50), packs);
   ok('a checkout needs a pack and an email', (await api('/v1/koins/pay', { pack: 'pack.999', email: 'a@b.co' }, a)).http === 400 && (await api('/v1/koins/pay', { pack: 'pack.50' }, a)).http === 400 && (await api('/v1/koins/pay', { pack: 'pack.50', email: 'nope' }, a)).http === 400);
   ok('the app can\'t send its own price or Koins', (await api('/v1/koins/pay', { pack: 'pack.50', email: 'a@b.co', amount: 100, koins: 99999 }, a)).ngn === want(5));
