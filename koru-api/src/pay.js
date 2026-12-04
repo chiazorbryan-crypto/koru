@@ -15,7 +15,7 @@ export const PACKS = {
 };
 const MARKUP = 1.03;            // the exchange and the card fee
 const DAY_KOINS = 1000;         // at most this many Koins bought per account per 24 hours (stolen cards)
-const HOUR_STARTS = 6;          // checkouts started per hour
+const HOUR_STARTS = 10;         // checkouts started per hour
 const DAY = 864e5;
 const one = (env, sql, ...a) => env.DB.prepare(sql).bind(...a).first();
 const st = (env, sql, ...a) => env.DB.prepare(sql).bind(...a);
@@ -51,7 +51,10 @@ export async function settle(env, reference, audit) {
     if (['failed', 'reversed'].includes(d.status)) await st(env, "UPDATE koin_payments SET status = 'failed' WHERE reference = ? AND status = 'pending'", reference).run();
     return { status: d.status || 'pending' };
   }
-  if (d.reference !== reference || Number(d.amount) !== pay.amount || d.currency !== pay.currency) {
+  // With "pass charges to customers" on in Paystack, the buyer pays the card fee on top: amount is then more than the
+  // price, and requested_amount is the price. Either way the price itself must have been paid in full, in the same currency.
+  const asked = Number(d.requested_amount ?? d.amount), got = Number(d.amount);
+  if (d.reference !== reference || asked !== pay.amount || got < pay.amount || d.currency !== pay.currency) {
     await audit?.(env, pay.user_id, 'koins.pay.mismatch', reference, { paid: d.amount, currency: d.currency, expected: pay.amount });
     return { error: 'The payment didn\'t match. The Koru team has been told.' };
   }
