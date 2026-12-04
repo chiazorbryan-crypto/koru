@@ -249,7 +249,7 @@
   async function start() {
     try { const info = await K.api.get('/k/info'); K.info = info; if (info.platform === 'desktop') document.documentElement.classList.add('desktop'); }
     catch { K.info = { platform: 'web' }; }
-    await K.loadData();
+    await K.loadData(); K.loaded = true;   // saved data is in (active.js waits for it)
     // just updated (PC): the update screen finishes on the new version for a moment; a normal start shows nothing
     if (K.info?.platform === 'desktop' && K.updateScreen) K.api.get('/k/app-update/finished').then(f => {
       if (!f?.to) return;

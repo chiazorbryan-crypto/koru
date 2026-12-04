@@ -253,7 +253,7 @@
 
       if (K.account && K.together) grid.append(K.account.panel(panel));
       grid.append(panel('incognito', 'Privacy', '',
-        K.native() ? toggle('Count me', K.data.settings.countMe !== false, v => { K.data.settings.countMe = v; K.save('settings'); }, 'Tells Koru that one more person used it today, this week and this month, and whether it\'s Windows or Android. Nothing about you, your account or what you read.') : null,
+        K.native() ? toggle('Count me', K.data.settings.countMe !== false, v => { K.data.settings.countMe = v; K.save('settings'); }, 'Tells Koru that one more person used it today, this week and this month (Windows or Android), and once a day how many minutes were read, chapters finished, which pages were opened and how many errors happened. Only numbers, added to everyone\'s totals. Nothing about you, your account or what you read.') : null,
         toggle('Incognito', K.incognito(), v => { K.data.settings.incognito = v; K.save('settings'); K.paintInc?.(); }, 'Reading history, progress and read marks aren\'t saved. Also in the sidebar.')));
       if (K.native() && K.sync) {
         const sbox = el('div');
