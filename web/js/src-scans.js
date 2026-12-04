@@ -282,5 +282,6 @@
   const elftoon = drakePlatform({ id: 'elftoon', name: 'Elf Toon', short: 'Elf', site: 'https://elftoon.net', hue: '#d7f75b' });
 
   for (const p of [thunder, madarascans, kingofshojo, violet, rokari, lagoon, drake, elftoon]) K.addProvider(p);
+  K.themesia = themesia;   // src-extra.js makes Rizz Fables with it, so it comes last in the list
   K.srcKinds = { ...(K.srcKinds || {}), themesia };   // for sources you add yourself (src-custom.js)
 })();

@@ -305,6 +305,8 @@
   const mangaread = madara({ id: 'mangaread', name: 'MangaRead', short: 'MangaRead', site: 'https://www.mangaread.org', hue: '#7d4cdb' });
   const manhuaplus = madara({ id: 'manhuaplus', name: 'ManhuaPlus', short: 'ManhuaPlus', site: 'https://manhuaplus.com', hue: '#9c6b30' });
 
-  for (const p of [qiscans, nyx, magus, mangapill, mangaread, manhuaplus]) K.addProvider(p);
+  // Rizz Fables: mostly manhwa (MangaThemesia, like Thunder or Lagoon in src-scans.js). Pages come from its own picture host.
+  const rizz = K.themesia?.({ id: 'rizz', name: 'Rizz Fables', short: 'Rizz', site: 'https://rizzfables.com', hue: '#8b5cf6', listPath: '/series/' });
+  for (const p of [qiscans, nyx, magus, mangapill, mangaread, manhuaplus, rizz]) K.addProvider(p);
   K.srcKinds = { ...(K.srcKinds || {}), madara };   // for sources you add yourself (src-custom.js)
 })();

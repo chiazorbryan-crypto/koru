@@ -30,6 +30,7 @@ final class SiteFetch {
     "en-thunderscans.com", "madarascans.net", "wp.com", "kingofshojo.com", "violetmanga.com", "drakecomic.net", "ibb.co",
     "qimanga.com", "qiscans.org", "nyxscans.com", "magustoon.org", "rokaricomics.com", "elftoon.net", "elftoon.com",
     "mangapill.com", "readdetectiveconan.com", "lagoonscans.com", "mangaread.org", "manhuaplus.com", "files.wordpress.com",
+    "rizzfables.com", "55779955.xyz",   // Rizz Fables and its picture host
     "myanimelist.net"};   // Settings → Import from another app (a public MyAnimeList list)
 
   private static final int ATTEMPT_MS = 45000;

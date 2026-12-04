@@ -42,6 +42,7 @@ const ALLOWED = ['omegascans.org', 'vortexscans.org', 'asurascans.com', 'flameco
   'en-thunderscans.com', 'madarascans.net', 'wp.com', 'kingofshojo.com', 'violetmanga.com', 'drakecomic.net', 'ibb.co',
   'qimanga.com', 'qiscans.org', 'nyxscans.com', 'magustoon.org', 'rokaricomics.com', 'elftoon.net', 'elftoon.com',
   'mangapill.com', 'readdetectiveconan.com', 'lagoonscans.com', 'mangaread.org', 'manhuaplus.com', 'files.wordpress.com',
+  'rizzfables.com', '55779955.xyz',   // Rizz Fables and its picture host
   'myanimelist.net', 'anilist.co'];   // Settings → Import from another app: your public MyAnimeList / AniList lists
 // sources you added yourself (Settings → Performance → Add a source): the page tells the backend their sites on start
 export const EXTRA_HOSTS = new Set();

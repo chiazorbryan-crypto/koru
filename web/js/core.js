@@ -123,10 +123,20 @@ K.fox = function fox(cls = '') {
 };
 
 // ---------- talking to the background side ----------
-async function readJson(r) {
+// a site that shows Cloudflare's "checking your browser" page to apps (Koru can't get past it, and doesn't try)
+const walled = (status, t) => (status === 403 || status === 503) && /<title>Just a moment|challenge-platform|cf-chl-|cf_chl_/i.test(t);
+function wallError(url) {
+  const host = (() => { try { return new URL(url).hostname.replace(/^(api|www)\./, ''); } catch { return ''; } })();
+  const p = K.providerList?.find(x => { try { return host && new URL(x.site).hostname.replace(/^www\./, '') === host; } catch { return false; } });
+  const e = new Error(`${p?.name || host || 'This site'} is blocking apps right now: it shows a "checking your browser" page that Koru can't get past. It's on their side and often goes away in a few days. Try another source, or read it on their website for now.`);
+  e.status = 503; e.walled = true; return e;
+}
+K.wallError = wallError;
+async function readJson(r, url) {
   const t = await r.text();
   let j = null;
   try { j = JSON.parse(t); } catch {}
+  if (!r.ok && url && walled(r.status, t)) throw wallError(url);
   if (!r.ok) { const e = new Error(j?.error || (r.status >= 500 ? 'That site is down or busy right now. Try again in a bit.' : `Request failed (${r.status})`)); e.status = r.status; throw e; }
   return j;
 }
@@ -134,8 +144,8 @@ K.api = {
   get: path => fetch(path).then(readJson),
   post: (path, body) => fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }).then(readJson),
   // A request to one of the scan sites, through Koru's background side.
-  site: url => fetch('/k/fetch?u=' + encodeURIComponent(url)).then(readJson),
-  siteText: url => fetch('/k/fetch?u=' + encodeURIComponent(url) + '&accept=text/html').then(async r => { if (!r.ok) { let m = ''; try { m = JSON.parse(await r.text()).error; } catch {} throw new Error(m || (r.status >= 500 ? 'That site is down or busy right now. Try again in a bit.' : `The site answered ${r.status}`)); } return r.text(); }),
+  site: url => fetch('/k/fetch?u=' + encodeURIComponent(url)).then(r => readJson(r, url)),
+  siteText: url => fetch('/k/fetch?u=' + encodeURIComponent(url) + '&accept=text/html').then(async r => { if (!r.ok) { let m = ''; const body = await r.clone().text().catch(() => ''); if (walled(r.status, body)) throw wallError(url); try { m = JSON.parse(await r.text()).error; } catch {} throw new Error(m || (r.status >= 500 ? 'That site is down or busy right now. Try again in a bit.' : `The site answered ${r.status}`)); } return r.text(); }),
   load: key => fetch('/k/store/' + key).then(readJson),
   save: (key, value) => fetch('/k/store/' + key, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(value) }).then(readJson)
 };
