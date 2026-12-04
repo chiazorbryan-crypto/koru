@@ -1,5 +1,6 @@
 // Public creator pages, likes and subscribers, for Koru Reader. No sign-in.
 //
+// GET  /v1/catalogue/creators?sort=new|popular&page=N   creators with a published work (Creators in the Reader): newest or most subscribed
 // GET  /v1/catalogue/creators/<public id>   name, bio, links, picture, published works, how many subscribe
 // POST /v1/catalogue/like       {target: work id, on, reader}
 // GET  /v1/catalogue/likes/<code>                    how many like a series from another source (the code is made from its name there)
@@ -26,12 +27,24 @@ export const EXTRA = `(SELECT c.pub_id FROM creator_profiles c JOIN series s ON 
 const creatorOf = (env, id, now) => env.DB.prepare(`SELECT c.* FROM creator_profiles c WHERE c.pub_id = ?2 AND c.status = 'active' AND EXISTS (${works('c.user_id')})`).bind(now, id).first();
 const subs = (env, id) => env.DB.prepare('SELECT COUNT(*) AS n FROM fans WHERE kind = \'sub\' AND target = ?').bind(id).first('n');
 const likes = (env, id) => env.DB.prepare('SELECT COUNT(*) AS n FROM fans WHERE kind = \'like\' AND target = ?').bind(id).first('n');
+export const VERIFIED = `(CASE WHEN c.verified_at IS NOT NULL THEN 1 ELSE 0 END)`;   // the creator's ✓ (verify.js)
 const picture = (origin, id) => id ? `${origin}/v1/catalogue/avatars/${id}` : null;
 
 export async function creatorPage({ env, id, origin, card, short }) {
   const now = Date.now(), c = await creatorOf(env, id, now); if (!c) return err(404, 'Not found');
   const rows = (await env.DB.prepare(`SELECT *, ${EXTRA} FROM publications WHERE series_id IN (${works('?2')}) ORDER BY updated DESC LIMIT 60`).bind(now, c.user_id).all()).results, list = rows.map(card), pub = parse(c.pub || '{}');
-  return json({ id: c.pub_id, name: pub.pen_name || list[0]?.creator || c.pen_name, bio: pub.bio || '', links: pub.links || [], avatar: picture(origin, pub.avatar), banner: picture(origin, pub.banner), subscribers: await subs(env, c.pub_id), likes: list.reduce((a, w) => a + w.likes, 0), works: list }, 200, short);
+  return json({ id: c.pub_id, verified: !!c.verified_at, name: pub.pen_name || list[0]?.creator || c.pen_name, bio: pub.bio || '', links: pub.links || [], avatar: picture(origin, pub.avatar), banner: picture(origin, pub.banner), subscribers: await subs(env, c.pub_id), likes: list.reduce((a, w) => a + w.likes, 0), works: list }, 200, short);
+}
+// the Creators list: only creators with a published work, 24 a page
+export async function creatorList({ env, url, origin, short }) {
+  const now = Date.now(), page = Math.max(1, Math.min(200, Math.floor(Number(url.searchParams.get('page')) || 1))), popular = url.searchParams.get('sort') === 'popular';
+  const rows = (await env.DB.prepare(`SELECT c.pub_id, c.pen_name, c.pub, ${VERIFIED} AS verified,
+      (SELECT COUNT(*) FROM fans f WHERE f.kind = 'sub' AND f.target = c.pub_id) AS subs,
+      (SELECT COUNT(*) FROM (${works('c.user_id')})) AS works,
+      (SELECT MIN(p.first_at) FROM publications p WHERE p.series_id IN (${works('c.user_id')})) AS since
+    FROM creator_profiles c WHERE c.status = 'active' AND c.pub_id IS NOT NULL AND EXISTS (${works('c.user_id')})
+    ORDER BY ${popular ? 'subs DESC, since DESC' : 'since DESC'}, c.pub_id LIMIT 25 OFFSET ?2`).bind(now, (page - 1) * 24).all()).results;
+  return json({ items: rows.slice(0, 24).map(r => { const pub = parse(r.pub || '{}'); return { id: r.pub_id, name: pub.pen_name || r.pen_name, bio: String(pub.bio || '').slice(0, 140), avatar: picture(origin, pub.avatar), subscribers: r.subs, works: r.works, since: r.since, verified: !!r.verified }; }), hasMore: rows.length > 24 }, 200, short);
 }
 // only a picture that was checked, of someone whose page can be opened
 export async function avatar({ env, id }) {
