@@ -649,6 +649,8 @@
       offline ? null : el('button.btn.small', { title: 'Select chapters (or long-press one)', onclick: () => selecting ? stopSelect() : startSelect(null) }, icon('select'), 'Select'),
       offline ? null : el('button.btn.small.primary', { title: 'Download options', onclick: dlMenu }, icon('download'), 'Download')));
     root.append(filterChips, listBox);
+    // comments on the whole series (Koru's own works; each chapter has its own in the reader)
+    if (provider === 'koru' && K.comments?.inline && !offline) root.append(el('div.cm-series', K.comments.inline(slug, K.comments.WORK)));
     const selbar = el('div.selbar.glass');
 
     function dlButton(c) {

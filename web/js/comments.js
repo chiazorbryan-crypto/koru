@@ -6,6 +6,7 @@
 (function () {
   const { el, icon } = K, T = () => K.together, base = () => K.koruSource.base() + '/v1';
   const signedIn = () => !!T()?.signedIn?.();
+  const WORK = 'work';   // the series' own comments (koru-api/src/comments.js), not a chapter's
   async function call(path, { method = 'GET', body } = {}) {
     if (signedIn() && method !== 'GET') return T().api(path, { method, body });   // the same sign-in as Chat
     const tok = signedIn() ? T().cfg().token : null;
@@ -18,20 +19,26 @@
 
   // the button at the end of a chapter; its number comes in by itself
   function button(work, chapter) {
-    const n = el('span'), b = el('button.btn.cm-open', { type: 'button', onclick: () => panel(work, chapter, x => { n.textContent = x ? ` (${x})` : ''; }) }, icon('chat'), 'Comments', n);
+    const n = el('span'), b = el('button.btn.cm-open', { type: 'button', onclick: () => panel(work, chapter, x => { n.textContent = x ? ` (${x})` : ''; }, true) }, icon('chat'), 'Comments', n);
     call(`/comments/${work}/${chapter}`).then(j => { n.textContent = j.total ? ` (${j.total})` : ''; }).catch(() => {});
     return b;
   }
 
-  // the side panel (the button at the end, or key C in the reader)
-  function panel(work, chapter, onCount) {
+  // the side panel (the button at the end, or key C in the reader). both: a switch between this chapter's comments and the series'
+  function panel(work, chapter, onCount, both) {
     document.querySelector('.cm-veil')?.remove();
     const side = el('aside.cm-panel.glass', { role: 'dialog', 'aria-label': 'Comments' });
     const veil = el('div.cm-veil', { onclick: e => { if (e.target === veil) close(); } }, side);
     const esc = e => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
     function close() { veil.remove(); document.removeEventListener('keydown', esc, true); }
     document.addEventListener('keydown', esc, true); document.body.append(veil);
-    fill(side, work, chapter, onCount, close);
+    const show = ch => {
+      side.replaceChildren();
+      const seg = both && chapter !== WORK ? el('div.seg.cm-seg', el('button' + (ch === chapter ? '.on' : ''), { type: 'button', onclick: () => ch !== chapter && show(chapter) }, 'This chapter'),
+        el('button' + (ch === WORK ? '.on' : ''), { type: 'button', onclick: () => ch !== WORK && show(WORK) }, 'Whole series')) : null;
+      fill(side, work, ch, ch === chapter ? onCount : null, close, seg);
+    };
+    show(chapter);
   }
   // right under the end of a chapter (the reader's Next chapter button style)
   function inline(work, chapter) {
@@ -39,15 +46,15 @@
     fill(sec, work, chapter, null, null);
     return sec;
   }
-  function fill(host, work, chapter, onCount, close) {
+  function fill(host, work, chapter, onCount, close, extra) {
     const list = el('div.cm-list', el('div.spinner')), more = el('div.cm-more'), compose = el('div.cm-compose'), head = el('h3', { text: 'Comments' });
-    host.append(el('div.cm-head', head, close ? el('button.btn.icon.small', { type: 'button', title: 'Close', 'aria-label': 'Close', onclick: () => close() }, icon('x')) : null), compose, list, more);
+    host.append(el('div.cm-head', head, close ? el('button.btn.icon.small', { type: 'button', title: 'Close', 'aria-label': 'Close', onclick: () => close() }, icon('x')) : null), extra || '', compose, list, more);
     let total = 0, replyTo = null, oldest = 0;
     const setTotal = x => { total = x; head.textContent = x ? `Comments (${x})` : 'Comments'; onCount?.(x); };
 
     function drawCompose() {
       if (!signedIn()) { compose.replaceChildren(el('p.muted', { text: 'Sign in to write a comment. Reading them is open to everyone.' }), el('button.btn.small', { type: 'button', onclick: () => { close?.(); K.closeReader?.(); location.hash = '#/settings'; } }, icon('users'), 'Sign in')); return; }
-      const box = el('textarea.txt', { rows: 3, maxLength: 1000, placeholder: replyTo ? `Reply to ${replyTo.user.name}…` : 'Say something about this chapter…', 'aria-label': 'Your comment' }), msg = el('small.muted', { role: 'status' });
+      const box = el('textarea.txt', { rows: 3, maxLength: 1000, placeholder: replyTo ? `Reply to ${replyTo.user.name}…` : chapter === WORK ? 'Say something about this series…' : 'Say something about this chapter…', 'aria-label': 'Your comment' }), msg = el('small.muted', { role: 'status' });
       const send = el('button.btn.primary.small', { type: 'button' }, icon('send'), 'Post');
       send.onclick = async () => {
         if (send.disabled) return; const t = box.value.trim(); if (!t) { box.focus(); return; }
@@ -98,5 +105,5 @@
     }
     drawCompose(); load(true);
   }
-  K.comments = { button, panel, inline };
+  K.comments = { button, panel, inline, WORK };
 })();

@@ -1280,7 +1280,7 @@
     // key C: the comments on the chapter you're on, in a side panel (Koru's own works have comments)
     const openComments = () => {
       if (s.provider !== 'koru' || !K.comments) { K.toast('Comments are on Koru\'s own works.'); return; }
-      K.comments.panel(s.slug, segOf(s.page).chapter.slug);
+      K.comments.panel(s.slug, segOf(s.page).chapter.slug, null, true);   // with a switch to the whole series' comments
     };
     const onKey = e => {
       if (!box || e.target.matches?.('input, select, textarea')) return;

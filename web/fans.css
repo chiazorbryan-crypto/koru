@@ -46,3 +46,7 @@ html.android .inner:has(> .creator) > .backb, html.android .inner > .backb:has(+
 /* comments right under the end of a chapter (Next chapter button style, reader.js) */
 .cm-inline { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; padding-top: 14px; border-top: 1px solid rgba(255, 255, 255, .1); text-align: left; }
 .cm-inline .cm-list { overflow: visible; max-height: none; }
+
+/* the series' own comments, under the chapter list (views.js), and the chapter / series switch in the panel */
+.cm-series { margin-top: 28px; } .cm-series .cm-inline { margin-top: 0; border-top: 0; padding-top: 0; } .cm-series .cm-head h3 { font-size: 1.25em; }
+.cm-seg { align-self: flex-start; }
