@@ -1,6 +1,6 @@
 {
   "name": "koru-studio",
-  "version": "1.0.7",
+  "version": "1.0.8",
   "description": "Koru Studio",
   "author": "Koru",
   "type": "module",
@@ -16,10 +16,15 @@
     "productName": "Koru Studio",
     "asar": true,
     "compression": "maximum",
-    "electronLanguages": ["en-US"],
+    "electronLanguages": [
+      "en-US"
+    ],
     "electronVersion": "45.2.3",
     "electronDist": "../node_modules/electron/dist",
-    "directories": { "output": "dist", "buildResources": "build" },
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
     "npmRebuild": false,
     "files": [
       "electron/**/*",
@@ -31,10 +36,36 @@
       "icon.svg",
       "build/icon.ico",
       "package.json",
-      { "from": "../electron", "to": "electron", "filter": ["discord.js"] },
-      { "from": "../web", "to": "web", "filter": ["koru.css", "lively.css", "extras.css", "img/**/*", "js/core.js", "js/theme.js", "js/look-preview.js", "js/look-settings.js", "js/sync-prefs.js", "js/koins.js", "js/twofa.js", "koins.css"] }
+      {
+        "from": "../electron",
+        "to": "electron",
+        "filter": [
+          "discord.js"
+        ]
+      },
+      {
+        "from": "../web",
+        "to": "web",
+        "filter": [
+          "koru.css",
+          "lively.css",
+          "extras.css",
+          "img/**/*",
+          "js/core.js",
+          "js/theme.js",
+          "js/look-preview.js",
+          "js/look-settings.js",
+          "js/sync-prefs.js",
+          "js/koins.js",
+          "js/twofa.js",
+          "koins.css"
+        ]
+      }
     ],
-    "win": { "target": "nsis", "icon": "build/icon.ico" },
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
