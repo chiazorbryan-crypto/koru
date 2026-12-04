@@ -21,6 +21,7 @@ import { recruitPublic } from './recruit.js';
 import { countOpen, countDay } from './active.js';
 import { passwordAuth, myPassword, hasPassword } from './password.js';
 import { gate, twofaFinish, myTwofa, twofaState } from './twofa.js';
+import { comments, commentList } from './comments.js';
 import { koins, koinsPublic } from './koins.js';
 import { pay, payPublic, settlePending } from './pay.js';
 import { friends, friendsOf, ensureDm, areFriends, openCard, unfriend, crewsToFriends } from './friends.js';
@@ -313,10 +314,14 @@ async function route(req, env, ctx) {
     return convStub(env, m[1]).fetch(fwd);
   }
 
+  // ---- comments on a chapter: anyone can read them; signed in, without people you blocked (comments.js) ----
+  if ((m = path.match(/^\/comments\/([a-z2-9]{12})\/([a-z2-9]{12})$/)) && M === 'GET') return commentList({ env, url, work: m[1], chapter: m[2], viewer: await session(env, (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '')), h: { isAdmin } });
+
   // ---- everything else needs a session in the Authorization header ----
   const token = (req.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
   const me = await session(env, token);
   if (!me) return err(401, 'Sign in again.');
+  if (path === '/comments' || path.startsWith('/comments/')) return comments({ env, req, path, M, me, ctx, h: { body, audit, isAdmin } });
 
   // Koru Studio: only under /v1 (the unversioned aliases are for Koru 1.x)
   if (url.pathname.startsWith('/v1/studio/')) {
