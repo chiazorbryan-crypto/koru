@@ -124,16 +124,18 @@
   // signed in: set a password, so the Koru ID signs in too, or change it
   function passBox() {
     const has = T().password, cur = pw('Current password', 'current-password'), p = pw(has ? 'New password' : 'Pick a password', 'new-password'), p2 = pw('The same password again', 'new-password'), msg = say();
+    const needCode = !has && !!T().twofa?.on, code = el('input.txt', { type: 'text', inputMode: 'numeric', autocomplete: 'one-time-code', maxLength: 12, placeholder: 'Code from your authenticator app', 'aria-label': 'Code from your authenticator app' });
     const b = el('button.btn', { type: 'button' }, icon('lock'), has ? 'Change password' : 'Set password');
     b.onclick = busy(b, msg, async () => {
       if (p.value.length < 8) { p.focus(); throw new Error('Use at least 8 characters.'); }
       if (p.value !== p2.value) { p2.focus(); throw new Error('The two passwords aren\'t the same.'); }
-      const r = await T().api('/me/password', { method: 'POST', body: { password: p.value, current: has ? cur.value : undefined } });
+      if (needCode && !code.value.trim()) { code.focus(); throw new Error('Type the code from your authenticator app.'); }
+      const r = await T().api('/me/password', { method: 'POST', body: { password: p.value, current: has ? cur.value : undefined, code: needCode ? code.value.trim() : undefined } });
       T().password = true; K.toast(r.changed ? 'Password changed. Your other devices were signed out.' : 'Password set. You can now sign in with your Koru ID.', 'ok'); repaint();
     });
     return el('details.acct-team', el('summary.muted', { text: has ? 'Change your password' : 'Sign in with your Koru ID too' }),
       el('small.muted', { text: has ? 'Changing it signs out your other devices.' : 'Set a password, then sign in anywhere with your Koru ID and that password, without Google or GitHub.' }),
-      ...(has ? [eye(cur)] : []), eye(p), eye(p2), b, msg);
+      ...(has ? [eye(cur)] : []), eye(p), eye(p2), needCode ? code : null, b, msg);
   }
   // already signed in: add the Team ID to this account
   const teamBox = () => el('details.acct-team', el('summary.muted', { text: 'On the Koru team?' }), ...idBox('Join', async id => { await T().api('/v1/studio/team/join', { method: 'POST', body: { id } }); await T().refresh(); K.toast('Welcome to the Koru team', 'ok'); repaint(); }));

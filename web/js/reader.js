@@ -1208,7 +1208,8 @@
               paged ? null : row(['↑', '↓'], 'Scroll a little'),
               row(['N'], 'Next chapter'),
               row(['P'], 'Previous chapter'),
-              row(['Enter'], 'Up next countdown: open it now')),
+              row(['Enter'], 'Up next countdown: open it now'),
+              row(['C'], 'When a chapter ends: keep reading, or a Next chapter button')),
             sec('Modes',
               row(['S'], 'Auto-scroll on, pause, play'),
               row(['Z'], 'Zen mode (full screen)'),
@@ -1241,8 +1242,40 @@
       if (e.target.closest?.('.autopop')) return;   // using the auto-scroll pop-up doesn't bring the bars up
       if (e.clientY < 90 || e.clientY > window.innerHeight - 90) showUi();
     });
+    // When a chapter ends (key C): keep reading by itself, or a Next chapter button that comes up at the bottom as the
+    // chapter ends (you choose when to go on). The same two settings as Keep reading + the countdown, in one choice.
+    const btnMode = () => !opt.autoNext && !opt.countdown;
+    const endPop = () => {
+      box.querySelector('.cepop')?.remove();
+      const pick = auto => { card.remove(); if (auto === !btnMode()) return; saveProgress(); setReader({ autoNext: auto, countdown: auto }); K.toast(auto ? 'Chapters now go on by themselves' : 'A Next chapter button comes up at the end', 'ok'); K.openReader(s.provider, s.slug, s.chapter.slug); };
+      const card = el('div.cepop', { onclick: e => { if (e.target === card) card.remove(); } },
+        el('div.cecard.glass', { role: 'dialog', 'aria-label': 'When a chapter ends' },
+          el('div.rkhead', icon('next'), el('b', { text: 'When a chapter ends' }), el('button.btn.small.icon', { title: 'Close (Esc)', onclick: () => card.remove() }, icon('x'))),
+          el('button.ce-opt' + (btnMode() ? '' : '.on'), { type: 'button', onclick: () => pick(true) }, el('b', { text: 'Keep reading' }), el('small', { text: opt.mode === 'strip' ? 'The next chapter joins underneath as you scroll.' : 'The next chapter opens after the last page.' })),
+          el('button.ce-opt' + (btnMode() ? '.on' : ''), { type: 'button', onclick: () => pick(false) }, el('b', { text: 'Next chapter button' }), el('small', { text: 'A Next chapter button comes up at the bottom when you reach the end. You choose when to go on.' })),
+          el('small.muted.ce-hint', { text: 'Press C any time to change this.' })));
+      box.append(card); card.querySelector('.ce-opt.on')?.focus();
+    };
+    K.chapterEndPop = endPop;
+    // the Next chapter button at the bottom: button mode, near the end of the chapter
+    const nextPill = el('button.next-pill.glass', { type: 'button', hidden: true, onclick: () => goNext() });
+    box.append(nextPill);
+    let pillT = 0, pillTick = false;
+    const paintPill = () => {
+      if (state !== s || !box?.isConnected) { clearInterval(pillT); return; }
+      const nx = s.next; let show = false;
+      if (btnMode() && nx) {
+        if (opt.mode === 'paged') show = Math.max(s.page, s.pageEnd ?? 0) >= s.pages.length - 1;
+        else { const g = segOf(s.page); show = s.page >= g.start + g.count - 2 || pagesBox.scrollTop + pagesBox.clientHeight * 2 >= pagesBox.scrollHeight; }
+      }
+      if (show && nextPill.dataset.for !== nx.slug) { nextPill.dataset.for = nx.slug; nextPill.replaceChildren(el('span', el('b', { text: 'Next chapter' }), el('small', { text: short(nx.name) })), icon('next')); }
+      if (nextPill.hidden === show) nextPill.hidden = !show;
+    };
+    pillT = setInterval(paintPill, 600);
+    pagesBox.addEventListener('scroll', () => { if (pillTick) return; pillTick = true; requestAnimationFrame(() => { pillTick = false; paintPill(); }); }, { passive: true });
     const onKey = e => {
       if (!box || e.target.matches?.('input, select, textarea')) return;
+      if (box.querySelector('.cepop') && e.key === 'Escape') { e.preventDefault(); box.querySelector('.cepop').remove(); return; }
       if (keysBox && (e.key === 'Escape' || e.key === '?')) { e.preventDefault(); closeKeys(); return; }
       if (e.ctrlKey && !e.altKey && ['=', '+', '-', '_', '0'].includes(e.key)) {
         e.preventDefault();
@@ -1254,6 +1287,7 @@
       else if (e.key === 'Escape' && zm.z > 1) zoomAt(1, 0, 0, true);
       else if (e.key === 'z' || e.key === 'Z') K.toggleZen();
       else if (e.key === 's' || e.key === 'S') K.toggleAuto();
+      else if ((e.key === 'c' || e.key === 'C') && !e.ctrlKey && !e.metaKey && !e.altKey) endPop();
       else if (e.key === 'Escape' && box.classList.contains('zen')) K.toggleZen();
       else if (e.key === 'Escape') { if (drawer.classList.contains('open')) drawer.classList.remove('open'); else K.closeReader(); }
       else if (e.key === 'ArrowRight' || e.key === 'd') step(opt.rtl && opt.mode === 'paged' ? -1 : 1);
@@ -1342,6 +1376,8 @@
         nightRange('Night brightness', 'nightDim', 30, 100, 1, '%'),
         live(tog('Turn on by itself at night', 'nightAuto', 'Between the hours below'), () => { nightOverride = null; paintNight(); }),
         el('div.ctl', el('div.lab', { text: 'Night hours' }), hourSel('nightFrom'), el('span.muted', { text: 'to' }), hourSel('nightTo')),
+        el('div.ctl', el('div.lab', 'When a chapter ends', el('small', { text: 'Keep reading by itself, or a Next chapter button at the bottom. Key: C' })),
+          el('button.btn.small', { onclick: () => { box.querySelector('.rset')?.remove(); K.chapterEndPop?.(); } }, icon('next'), 'Choose')),
         tog('Next-chapter countdown', 'countdown', 'Page mode, or with Keep reading off: the next chapter with 3, 2, 1. Click to stay', true),
         tog('Keep reading into the next chapter', 'autoNext', 'Long strip: the next chapter joins underneath. Pages: goes on after the last page', true),
         tog('Tap sides to turn', 'tapZones', ''),
