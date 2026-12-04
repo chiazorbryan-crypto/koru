@@ -164,3 +164,10 @@ html.lite .bgfx::after, html[data-transition=none] .bgfx::after, html.reading .b
 /* the welcome gift note in the wallet (koins.js) */
 .k-welcome { display: flex; align-items: center; gap: 12px; padding: 12px 16px; border-radius: 14px; margin: 12px 0; }
 .k-welcome span { display: grid; gap: 2px; }
+
+/* earned badges next to names (koins.js K.koinLook.earned) */
+.lk-earned { display: inline-flex; gap: .12em; margin-left: .3em; vertical-align: -.05em; font-size: .9em; line-height: 1; }
+.lk-earned .lk-e { cursor: default; }
+.lk-earned.named { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; font-size: 1em; }
+.lk-earned.named .lk-e { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px 3px 7px; border-radius: 99px; background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .1); }
+.lk-earned.named small { font-size: .82em; opacity: .9; }

@@ -30,13 +30,13 @@ const view = (r, user, viewer, owner, canMod) => ({
 export async function commentList({ env, url, work, chapter, viewer, h }) {
   const ch = await chapterOf(env, work, chapter); if (!ch) return err(404, 'Not found');
   const before = Math.floor(Number(url.searchParams.get('before'))) || 0;
-  const rows = (await env.DB.prepare(`SELECT c.*, u.id AS uid, u.login, u.name, u.nick, u.avatar FROM comments c JOIN users u ON u.id = c.user_id
+  const rows = (await env.DB.prepare(`SELECT c.*, u.id AS uid, u.login, u.name, u.nick, u.avatar, u.profile AS uprofile FROM comments c JOIN users u ON u.id = c.user_id
     WHERE c.chapter_id = ?1 AND c.series_id = ?2 AND c.removed_at IS NULL AND c.hidden_at IS NULL AND (?3 = 0 OR c.id < ?3)
       AND (?4 = 0 OR NOT EXISTS (SELECT 1 FROM blocks k WHERE (k.user_id = ?4 AND k.blocked_id = c.user_id) OR (k.user_id = c.user_id AND k.blocked_id = ?4)))
     ORDER BY c.id DESC LIMIT ${PER + 1}`).bind(chapter, work, before, viewer?.id || 0).all()).results;
   const total = (await env.DB.prepare('SELECT COUNT(*) AS n FROM comments WHERE chapter_id = ? AND series_id = ? AND removed_at IS NULL AND hidden_at IS NULL').bind(chapter, work).first())?.n || 0;
   const canMod = viewer ? teamCan(env, viewer, h.isAdmin) : false;
-  return json({ comments: rows.slice(0, PER).map(r => view(r, { id: r.uid, login: r.login, name: r.name, nick: r.nick, avatar: r.avatar }, viewer, ch.owner, canMod)), more: rows.length > PER, total, signedIn: !!viewer }, 200, { 'Cache-Control': 'private, no-store' });
+  return json({ comments: rows.slice(0, PER).map(r => view(r, { id: r.uid, login: r.login, name: r.name, nick: r.nick, avatar: r.avatar, profile: r.uprofile }, viewer, ch.owner, canMod)), more: rows.length > PER, total, signedIn: !!viewer }, 200, { 'Cache-Control': 'private, no-store' });
 }
 
 async function tooMany(env, uid) {

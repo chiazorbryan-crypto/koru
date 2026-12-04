@@ -3,6 +3,7 @@
 // ("buy item X") and shows the answer. Every change is a ledger row that is never edited (migration 0017), written in the
 // same transaction as the balance, and balances can't go below zero, so a spend either happens completely or not at all.
 // Real-money buying isn't switched on: Koins come from the sign-up bonus and from grants by a lead.
+import { refreshEarned } from './badges.js';
 import { json, err, rand, clean, prof, person, lookExtra } from './util.js';
 import { MK_ID, listed, buy as mkBuy, item as mkItem, lookFor, themeOf } from './market.js';
 import { koruId } from './ids.js';
@@ -230,6 +231,7 @@ export async function koins({ env, req, path, M, me, url, h }) {
   const owned = async () => Object.fromEntries((await all(env, 'SELECT item, qty FROM koin_owned WHERE user_id = ?', me.id)).map(r => [r.item, r.qty]));
 
   if (path === '/koins/wallet' && M === 'GET') {
+    await refreshEarned(env, me).catch(() => {});   // a card payment earns the Supporter badge (badges.js)
     const gotBonus = await bonus(env, me), w = await walletOf(env, me.id);
     const given = gotBonus || !!(await one(env, "SELECT 1 AS x FROM koin_ledger WHERE user_id = ? AND kind = 'bonus' AND request = 'signup'", me.id));
     const recent = await all(env, 'SELECT * FROM koin_ledger WHERE user_id = ? ORDER BY created DESC, rowid DESC LIMIT 20', me.id);

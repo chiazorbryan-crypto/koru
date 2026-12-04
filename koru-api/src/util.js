@@ -41,9 +41,12 @@ export const lookExtra = (l, o) => {
 };
 const lookOf = l => { const o = {}; if (l && typeof l === 'object') { for (const k of Object.keys(LOOK_RE)) if (typeof l[k] === 'string' && LOOK_RE[k].test(l[k])) o[k] = l[k]; if (o.frame === 'frame.custom' && /^#[0-9a-f]{6}$/i.test(l.frameColor || '')) o.frameColor = l.frameColor.toLowerCase(); lookExtra(l, o); } return Object.keys(o).length ? o : null; };   // the custom frame's colour comes with it
 // how someone shows up in lists
+// earned badges (badges.js), in the order they're shown; anything else in a profile's `earned` is ignored
+export const EARNED_IDS = ['team', 'creator', 'supporter', 'early', 'streak365', 'streak100', 'streak30', 'streak7', 'ch5000', 'ch1000', 'ch100'];
+const earnedOf = e => Array.isArray(e) ? EARNED_IDS.filter(id => e.includes(id)) : [];
 export const person = u => {
-  const p = prof(u);
-  return { id: u.id, login: u.login, name: u.nick || u.name || u.login, avatar: p.avatar || u.avatar || null, status: STATUSES.includes(p.status) ? p.status : 'online', custom: p.custom || '', color: p.color || null, ...(lookOf(p.look) ? { look: lookOf(p.look) } : {}) };
+  const p = prof(u), earned = earnedOf(p.earned);
+  return { id: u.id, login: u.login, name: u.nick || u.name || u.login, avatar: p.avatar || u.avatar || null, status: STATUSES.includes(p.status) ? p.status : 'online', custom: p.custom || '', color: p.color || null, ...(lookOf(p.look) ? { look: lookOf(p.look) } : {}), ...(earned.length ? { earned } : {}) };
 };
 // the full profile card
 export const card = u => { const p = prof(u); return { ...person(u), bio: p.bio || '', pronouns: p.pronouns || '', banner: p.banner || null, theme: p.theme || null, joined: u.joined || null, stats: p.stats || null }; };

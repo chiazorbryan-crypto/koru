@@ -12,6 +12,7 @@
 //  - R2: uploaded pictures, GIFs and voice messages.
 import { chatFull } from './limits.js';
 import { studioOn } from './util.js';
+import { earnedFor, refreshEarned } from './badges.js';
 import { Conversation } from './conversation.js';
 import { Vault } from './vault.js';
 import { studio } from './studio.js';
@@ -356,6 +357,7 @@ async function route(req, env, ctx) {
   }
 
   // ---- you ----
+  if (path === '/me' && M === 'GET') await refreshEarned(env, me).catch(() => {});   // earned badges (badges.js)
   if (path === '/me' && M === 'GET') return json({ user: person(me), profile: card(me), ...(await friendsOf(H, env, me)), crews: await convsFor(env, me.id), admin: isAdmin(env, me) || undefined, koruId: studioOn(env) ? await koruId(env, me) : undefined, team: studioOn(env) ? teamOf(me) : undefined, password: await hasPassword(env, me), twofa: await twofaState(env, me.id) });
   if (path === '/me/password' && M === 'POST') return myPassword({ env, req, me, h: { one, body, koruId } });
   if (path.startsWith('/me/2fa/') && M === 'POST') return myTwofa({ env, req, me, path, h: { body } });
@@ -396,7 +398,9 @@ async function route(req, env, ctx) {
       if ('stats' in b) p.stats = cleanStats(b.stats);
     }
     if (nick) await run(env, 'UPDATE users SET nick = ? WHERE id = ?', nick, me.id);
-    if (Object.keys(p).length) await run(env, 'UPDATE users SET profile = ? WHERE id = ?', JSON.stringify({ ...prof(me), ...p }), me.id);
+    const merged = { ...prof(me), ...p };
+    if ('stats' in p) merged.earned = await earnedFor(env, me, merged.stats).catch(() => merged.earned);   // new reading stats can earn a badge (badges.js)
+    if (Object.keys(p).length) await run(env, 'UPDATE users SET profile = ? WHERE id = ?', JSON.stringify(merged), me.id);
     // stats alone don't change how you look in member lists, so the crews aren't told
     if (nick || Object.keys(p).some(k => k !== 'stats')) ctx.waitUntil(tellAll(env, me.id));
     const u = await one(env, 'SELECT * FROM users WHERE id = ?', me.id);
