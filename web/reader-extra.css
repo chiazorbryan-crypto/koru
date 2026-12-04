@@ -105,5 +105,6 @@ button.rx-rt:hover { transform: translateY(-2px); }
 .reader .next-pill svg { width: 20px; height: 20px; color: var(--accent, #8f7bff); }
 .reader .next-pill:hover { background: color-mix(in srgb, var(--accent, #8f7bff) 18%, transparent); }
 .reader.zen .next-pill { bottom: 14px; }
+.reader .next-pill[hidden] { display: none; }   /* display: flex above would otherwise beat the hidden attribute */
 @keyframes pillIn { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
 @media (prefers-reduced-motion: reduce) { .reader .next-pill, .reader .cecard { animation: none; } }

@@ -166,6 +166,7 @@
       s.pages?.length ? K.chars?.readerButton?.() || null : null,
       K.miniButton?.() || null,
       K.translate?.button?.() || null,
+      s.provider === 'koru' && K.comments ? el('button.btn.icon', { title: 'Comments (C)', onclick: () => K.chapterComments?.() }, icon('chat')) : null,   // Koru's own works (phones have no C key)
       el('button.btn.icon.autob', { title: 'Auto-scroll (S)', onclick: () => K.toggleAuto?.() }, icon('auto')),
       el('button.btn.icon', { title: 'Zen mode (Z)', onclick: () => K.toggleZen?.() }, icon('zen')),
       el('button.btn.icon', { title: 'Chapters', onclick: () => box.querySelector('.drawer')?.classList.toggle('open') }, icon('list')));
@@ -1282,6 +1283,7 @@
       if (s.provider !== 'koru' || !K.comments) { K.toast('Comments are on Koru\'s own works.'); return; }
       K.comments.panel(s.slug, segOf(s.page).chapter.slug, null, true);   // with a switch to the whole series' comments
     };
+    K.chapterComments = openComments;   // the Comments button in the top bar
     const onKey = e => {
       if (!box || e.target.matches?.('input, select, textarea')) return;
       if (box.querySelector('.cepop') && e.key === 'Escape') { e.preventDefault(); box.querySelector('.cepop').remove(); return; }
