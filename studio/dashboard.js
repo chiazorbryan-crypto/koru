@@ -95,6 +95,10 @@
   ST.dashView = async opts => {
     const state = opts.state || (states[opts.key] ||= { days: 28, work: '', metric: 'views', demo: false });
     let real = await ST.get(opts.path + '?days=' + state.days);
+    const tips = opts.mine ? await ST.api('/koins/tips').catch(() => null) : null;   // Koins readers tipped (koru-api tips.js)
+    const tipsPanel = () => !tips ? null : el('div.panel.glass.s5.tips-panel', el('h2', { text: 'Tips' }),
+      el('p.muted.fine', { text: tips.count ? `${num(tips.koins)} Koins from ${num(tips.count)} ${tips.count === 1 ? 'tip' : 'tips'} (${num(tips.month)} in the last 30 days). They're in your Koru Wallet: free Koins stay free, the rest is earned. Koru keeps 10%.` : 'When readers tip you Koins from your work’s page in Koru Reader, they show up here and in your Koru Wallet.' }),
+      tips.tips.length ? el('div.tip-list', ...tips.tips.slice(0, 8).map(x => el('div.tip-row', el('b', { text: '+' + num(x.koins) }), el('div', el('span', { text: (x.from?.name || 'Someone') + ' · ' + (x.workTitle || 'your work') }), x.note ? el('small.muted', { text: '“' + x.note + '”' }) : null), el('small.muted', { text: new Date(x.at).toLocaleDateString() })))) : null);
     const again = async () => { try { real = await ST.get(opts.path + '?days=' + state.days); draw(); } catch (e) { K.toast(e.message, 'error'); } };
     const body = el('div');
     const draw = () => {
@@ -125,6 +129,7 @@
             el('details', el('summary.muted.fine', { text: 'Show as a table' }), table([state.days > 90 ? 'Week' : 'Day (UTC)', METRICS[state.metric][0]], [...points].reverse().map(p => [p.label, p.v.toLocaleString('en-US')])))),
           el('div.panel.glass.s7', el('h2', { text: opts.mine ? 'Your works' : 'Works' }), rows.length ? table(['Work', 'Views', '', 'Readers a day', 'To the end', ...(d.likes ? ['Likes'] : []), ''], rows.map(({ w, t: x }) => { const c = change(x.views, x.pViews); return [el('a', { href: state.demo && !real.works.some(s => s.id === w.id) ? '#/dashboard' : opts.workLink(w.id), text: w.title }), num(x.views), c ? el('span.delta' + (c[1] ? '.' + c[1] : ''), { text: c[0] }) : '', one(x.readers / state.days), pct(x.done, x.views), ...(d.likes ? [num(likeOf(w.id)?.n || 0)] : []), ST.tag(ST.PUB[w.status])]; })) : el('p.muted', { text: 'Published works show up here.' })),
           el('div.panel.glass.s5', el('h2', { text: 'Where readers stop' }), el('p.muted.fine', { text: picked ? picked.title + ', views of each chapter in this period.' : 'Views of each chapter, once a work is published.' }), chRows.length ? bars(chRows) : null),
+          state.demo ? null : tipsPanel(),
           el('div.panel.glass.s7', el('h2', { text: 'Not counted yet' }), el('p.muted.fine', { text: 'Koru Reader doesn\'t have these for Koru\'s own works yet, so they aren\'t shown as zero.' }), el('div.row', [...(d.likes ? [] : ['Subscribers', 'Likes']), 'Comments', 'Reading time'].map(x => el('span.tag', { text: x }))))),
         el('p.muted.fine.dash-foot', { text: 'Days are UTC. Totals only: Koru doesn\'t keep who read what. Reading again counts as a view, but not as another finish. Every reader counts, also several on one Wi-Fi (up to 40 a day from one network). Incognito isn\'t counted.' }));
     };

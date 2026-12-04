@@ -10,6 +10,7 @@
 //  - Sending is rate limited per person.
 //  - Presence (the whole member list) is gathered up and sent once for many changes. Sent per change, 40 people
 //    reconnecting to a crew of 200 meant thousands of full lists, and Cloudflare cut the connections (measured 2026-11-30).
+import { STICKER_ID, picUrl } from './market.js';
 import { DurableObject } from 'cloudflare:workers';
 import { clean, okPicture, WS_PROTOCOL } from './util.js';
 
@@ -155,15 +156,18 @@ export class Conversation extends DurableObject {
     if (b.n < 1) { this.buckets.set(user, b); return false; }
     b.n -= 1; this.buckets.set(user, b); return true;
   }
-  add(me, m) {
+  add(me, m, mk = null) {
     if (this.isClosed()) return { error: 'You can only message friends.' };
     const origin = this.meta('origin') || '', legacy = (this.env.LEGACY_ORIGINS || '').split(/\s+/).filter(Boolean);
     const kind = KINDS.includes(m.kind) ? m.kind : 'text';
     const text = clean(m.text, 4000).trim();
     let data = null;
     if (m.data && typeof m.data === 'object') {
-      if ((kind === 'sticker' || kind === 'image' || kind === 'voice') && !okPicture(m.data.url, origin, kind === 'sticker', legacy)) return { error: 'That can\'t be sent.' };
-      const d = JSON.stringify(m.data); if (d.length <= 4000) data = d;
+      if (kind === 'sticker' && mk) data = JSON.stringify(mk);   // a creator sticker, checked by mkSticker
+      else {
+        if ((kind === 'sticker' || kind === 'image' || kind === 'voice') && !okPicture(m.data.url, origin, kind === 'sticker', legacy)) return { error: 'That can\'t be sent.' };
+        const d = JSON.stringify(m.data); if (d.length <= 4000) data = d;
+      }
     }
     if (!text && !data) return { error: 'Empty message' };
     const nonce = m.nonce ? clean(m.nonce, 40) : null;
@@ -180,11 +184,23 @@ export class Conversation extends DurableObject {
     this.broadcast({ t: 'msg', m: { ...msg, nonce } }, { to: 'all' });
     return { ok: true, id };
   }
+  // a creator sticker from Koru Market: only someone who bought it (or its creator, once approved) can send it, and the
+  // picture address comes from the server, never from the app. undefined: not a creator sticker; null: can't be sent
+  async mkSticker(uid, m) {
+    const id = m?.kind === 'sticker' && m.data && typeof m.data === 'object' ? m.data.item : undefined;
+    if (id === undefined) return undefined;
+    if (!STICKER_ID.test(String(id)) || !this.env.DB) return null;
+    const i = await this.env.DB.prepare('SELECT id, name, pic, creator_id, status, listed_at FROM market_items WHERE id = ?').bind(id).first().catch(() => null);
+    if (!i || i.status === 'removed' || !i.pic) return null;
+    const mine = (i.creator_id === uid && i.listed_at) || await this.env.DB.prepare('SELECT 1 AS x FROM koin_owned WHERE user_id = ? AND item = ?').bind(uid, id).first().catch(() => null);
+    return mine ? { url: picUrl(this.meta('origin') || '', i.pic), name: i.name, item: i.id, mk: true } : null;
+  }
   // a message forwarded in from another conversation (over HTTP)
   async post(user, m) {
     if (!this.member(user.id)) return { error: 'Not in this crew' };
     if (!this.allow(user.id)) return { error: 'Slow down a little.' };
-    return this.add({ user: user.id, name: user.name }, { ...m, reply: null, fwd: m.fwd === null ? null : clean(m.fwd || 'another crew', 60) });   // fwd: null is a message that was still uploading when its sender opened another chat
+    const mk = await this.mkSticker(user.id, m); if (mk === null) return { error: 'You can only send stickers you have.' };
+    return this.add({ user: user.id, name: user.name }, { ...m, reply: null, fwd: m.fwd === null ? null : clean(m.fwd || 'another crew', 60) }, mk);   // fwd: null is a message that was still uploading when its sender opened another chat
   }
   // a snapshot of one message, for reports
   async snapshot(id) { return this.one(id); }
@@ -200,7 +216,9 @@ export class Conversation extends DurableObject {
     if (this.isClosed() && ['edit', 'react', 'pin', 'pos', 'typing'].includes(m.t)) return;
     if (m.t === 'send') {
       if (!this.allow(me.user)) { if (m.nonce) this.send(ws, { t: 'fail', nonce: clean(m.nonce, 40), error: 'Slow down a little.' }); return; }
-      const r = this.add(me, m);
+      const mk = await this.mkSticker(me.user, m);
+      if (mk === null) { if (m.nonce) this.send(ws, { t: 'fail', nonce: clean(m.nonce, 40), error: 'You can only send stickers you have.' }); return; }
+      const r = this.add(me, m, mk);
       if (r.error && m.nonce) this.send(ws, { t: 'fail', nonce: clean(m.nonce, 40), error: r.error });
       else if (r.dup) this.send(ws, { t: 'msg', m: { ...this.one(r.id), nonce: r.nonce } });   // the retry's copy, to the sender only
     } else if (m.t === 'edit') {

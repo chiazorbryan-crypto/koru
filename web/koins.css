@@ -171,3 +171,9 @@ html.lite .bgfx::after, html[data-transition=none] .bgfx::after, html.reading .b
 .lk-earned.named { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0 0; font-size: 1em; }
 .lk-earned.named .lk-e { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px 3px 7px; border-radius: 99px; background: rgba(255, 255, 255, .07); border: 1px solid rgba(255, 255, 255, .1); }
 .lk-earned.named small { font-size: .82em; opacity: .9; }
+
+/* tipping a creator (koins.js tipCreator) */
+.k-tipchips { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 2px; } .k-tipchips .chip { display: inline-flex; align-items: center; gap: 5px; }
+
+/* creator stickers in the Koin Shop and Studio (koins.js) */
+.k-sticker-big { width: 96px; height: 96px; object-fit: contain; }

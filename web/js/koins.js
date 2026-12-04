@@ -275,6 +275,37 @@
           } catch (er) { K.toast(er.message, 'error'); b.disabled = false; b.textContent = 'Send'; }
         } }, icon('send'), 'Send'))]);
   }
+  // ---------- tipping the creator of one of Koru's own works (koru-api tips.js) ----------
+  // Free Koins arrive as free Koins and bought or earned ones as earned Koins; Koru keeps 10%, like Market.
+  async function tipCreator(work, title, creator) {
+    if (!signedIn()) { K.toast('Sign in (Settings → Your Koru account) to tip creators.', 'error'); return; }
+    if (!S.wallet) { try { await load(); } catch (e) { K.toast(e.message, 'error'); return; } }
+    const have = S.wallet?.balance || 0, who = creator || 'the creator';
+    let pick = 10;
+    const n = el('input.txt', { type: 'number', min: 1, max: 1000, step: 1, placeholder: 'Other amount' });
+    const note = el('input.txt', { placeholder: 'A message for them (optional)', maxLength: 140 });
+    const out = el('p.err', { hidden: true }), say = t => { out.hidden = !t; out.textContent = t || ''; };
+    const chips = el('div.k-tipchips', ...[5, 10, 25, 50, 100].map(v => el('button.chip' + (v === pick ? '.on' : ''), { type: 'button', onclick: e => { pick = v; n.value = ''; chips.querySelectorAll('.chip').forEach(c => c.classList.toggle('on', c === e.currentTarget)); } }, K.koin(14), String(v))));
+    n.addEventListener('input', () => { if (n.value) { pick = 0; chips.querySelectorAll('.chip').forEach(c => c.classList.remove('on')); } });
+    const request = reqId();   // the same tip can't go through twice, even if the button is pressed again
+    dialog(close => [el('div.k-dlg-coin', K.koin(56, '.spin')), el('h3', { text: 'Tip ' + who }),
+      el('p.muted', { text: `Say thanks for “${title}” with Koins. Koru keeps 10%; the rest goes to ${who}. Free Koins reach them as free Koins.` }),
+      el('div.k-dlg-sum', el('span', { text: 'You have' }), amountEl(have)),
+      chips, el('label.k-field', el('span', { text: 'Or' }), n), el('label.k-field', el('span', { text: 'Message' }), note), out,
+      el('div.row', { style: { justifyContent: 'flex-end', gap: '8px' } }, el('button.btn', { onclick: close }, 'Cancel'),
+        el('button.btn.primary', { onclick: async e => {
+          const b = e.currentTarget, amount = n.value ? Number(n.value) : pick;
+          if (!(Number.isInteger(amount) && amount > 0 && amount <= 1000)) return say('Tip a whole number of Koins, from 1 to 1,000.');
+          if (amount > have) return say(`You have ${fmt(have)} Koins.`);
+          say(''); b.disabled = true; b.textContent = 'Tipping…';
+          try {
+            const j = await T().api('/v1/koins/tip', { method: 'POST', body: { work, amount, note: note.value.trim(), request } });
+            S.wallet = j.wallet; if (j.record && S.records && !S.records.some(r => r.id === j.record.id)) S.records.unshift(j.record);
+            paintChip(); close(); K.toast(`You tipped ${who} ${fmt(amount)} Koins. Thank you!`, 'ok');
+          } catch (er) { say(er.message); b.disabled = false; b.textContent = 'Tip'; }
+        } }, K.koin(16), 'Tip'))]);
+  }
+  K.tipCreator = tipCreator;
   const PACKS = [[50, 5], [100, 10], [250, 25], [500, 50]];
   // ---------- buying Koins with a card (koru-api pay.js): Paystack, charged in Naira ----------
   // The server sets every price and adds the Koins only when Paystack confirms the payment; the app just opens the
@@ -367,7 +398,7 @@
   };
 
   // ---------- the store ----------
-  const MK_KIND = { theme: 'Theme', name: 'Name effect', frame: 'Frame', badge: 'Badge' };
+  const MK_KIND = { theme: 'Theme', name: 'Name effect', frame: 'Frame', badge: 'Badge', sticker: 'Sticker' };
   const SECTIONS = [['theme', 'Premium themes', 'The whole app in a new look, with its own moving background. Others see it on your profile too.'],
     ['bundle', 'Bundles', ''], ['frame', 'Frames', 'A frame around your picture in chat, on your profile and in friends lists.'],
     ['name', 'Name effects', 'How your name shows in chat and on your profile.'], ['restore', 'Streaks', 'More restores for missed days, on top of the 5 free ones each month.']];
@@ -413,8 +444,11 @@
         const pic = it.kind === 'theme' ? el('div.k-pv.theme', el('i', { dataset: { fx: pv.fx || '' }, style: { '--bg': pv.bg || '#111', '--a': pv.accent || '#888', '--b': pv.accent2 || '#ccc' } }))
           : it.kind === 'frame' ? el('div.k-pv', el('span.k-face' + K.koinLook.face(look), { style: K.koinLook.vars(look) }, me.avatar ? el('img', { src: me.avatar, alt: '', referrerpolicy: 'no-referrer' }) : el('b', { text: (me.name || '?').charAt(0).toUpperCase() })))
           : it.kind === 'name' ? el('div.k-pv', el('b.k-nameprev' + K.koinLook.name(look), { style: K.koinLook.nameVars(look), text: me.name || 'Your name' }))
+          : it.kind === 'sticker' ? el('div.k-pv', el('img.k-sticker-big', { src: it.pic, alt: it.name, loading: 'lazy' }))
           : el('div.k-pv', el('b.k-nameprev', { text: me.name || 'Your name' }, K.koinLook.badge(look)), el('img.k-badge-big', { src: it.pic, alt: '' }));
-        const act = own ? el('button.btn.small' + (using ? '.on' : ''), { onclick: async e => {
+        // a sticker isn't worn: once it's yours, send it from the sticker button in Chat
+        const act = own && it.kind === 'sticker' ? el('button.btn.small.on', { disabled: true, title: 'Send it from the sticker button in Chat' }, 'Yours · in Chat stickers')
+          : own ? el('button.btn.small' + (using ? '.on' : ''), { onclick: async e => {
             e.currentTarget.disabled = true;
             try {
               if (it.kind === 'theme') { if (using) { K.theme.usePreset(K.theme.PRESETS[0]); await setLook({ theme: null }); K.toast('Back to the free looks', 'ok'); } else await applyTheme(it.id); }

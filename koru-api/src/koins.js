@@ -4,8 +4,9 @@
 // same transaction as the balance, and balances can't go below zero, so a spend either happens completely or not at all.
 // Real-money buying isn't switched on: Koins come from the sign-up bonus and from grants by a lead.
 import { refreshEarned } from './badges.js';
+import { tip, tipsFor } from './tips.js';
 import { json, err, rand, clean, prof, person, lookExtra } from './util.js';
-import { MK_ID, listed, buy as mkBuy, item as mkItem, lookFor, themeOf } from './market.js';
+import { MK_ID, listed, buy as mkBuy, item as mkItem, lookFor, themeOf, picUrl } from './market.js';
 import { koruId } from './ids.js';
 
 export const KOIN_USD = 0.10;            // what one Koin costs when bought (for showing its value; not a cash-out promise)
@@ -255,6 +256,19 @@ export async function koins({ env, req, path, M, me, url, h }) {
     await h.audit(env, me.id, 'koins.gift', rec?.by_user ?? null, { amount: Number(b.amount), record: rec?.id });
     return json({ ok: true, again: !!r.again, record: rec ? row(rec) : null, to: r.to, wallet: view(await walletOf(env, me.id)) });
   }
+  // tips to the creator of one of Koru's own works (tips.js)
+  if (path === '/koins/tip' && M === 'POST') {
+    const b = await body(), r = await tip(env, me, b, h.blocked);
+    if (r.error) return err(r.status || 400, r.error);
+    if (!r.again) await h.audit(env, me.id, 'koins.tip', null, { work: String(b.work), amount: Number(b.amount), record: r.record?.id });
+    return json(r);
+  }
+  // the creator stickers you can send in chat: ones you bought, and your own once the team approved them (market.js)
+  if (path === '/koins/stickers' && M === 'GET') {
+    const rows = (await env.DB.prepare("SELECT i.id, i.name, i.pic FROM market_items i WHERE i.kind = 'sticker' AND i.status != 'removed' AND i.pic IS NOT NULL AND (EXISTS (SELECT 1 FROM koin_owned o WHERE o.user_id = ?1 AND o.item = i.id) OR (i.creator_id = ?1 AND i.listed_at IS NOT NULL)) ORDER BY i.name LIMIT 200").bind(me.id).all()).results;
+    return json({ stickers: rows.map(r => ({ item: r.id, name: r.name, url: picUrl(url.origin, r.pic) })) }, 200, { 'Cache-Control': 'no-store' });
+  }
+  if (path === '/koins/tips' && M === 'GET') return json(await tipsFor(env, me), 200, { 'Cache-Control': 'no-store' });
   if (path === '/koins/history' && M === 'GET') {
     const before = Number(url.searchParams.get('before')) || Number.MAX_SAFE_INTEGER, limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit')) || 50));
     const kind = url.searchParams.get('kind');

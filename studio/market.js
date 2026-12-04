@@ -1,14 +1,15 @@
-// Koru Studio: Koru Market. Creators make themes, name effects, frames and badges; the team checks each one; they're sold
+// Koru Studio: Koru Market. Creators make themes, name effects, frames, badges and stickers; the team checks each one; they're sold
 // for Koins in the Koin Shop (Reader and Studio). The creator gets 90% of every sale. The server checks everything again.
 'use strict';
 (function () {
   const { el, get, post, act, field, tag, when, toast } = ST, { head, link, val, area, select, sure } = ST.ui;
-  const KINDS = { theme: 'Theme', name: 'Name effect', frame: 'Frame', badge: 'Badge' };
+  const KINDS = { theme: 'Theme', name: 'Name effect', frame: 'Frame', badge: 'Badge', sticker: 'Sticker' };
   const ABOUT = {
     theme: 'Colours for the whole app, with a moving background if you like.',
     name: 'Your colours on someone\'s name in chat and on their profile.',
     frame: 'A picture around someone\'s profile picture. Use a square PNG with a see-through middle.',
-    badge: 'A small picture next to someone\'s name in chat and on their profile. Use a square PNG.'
+    badge: 'A small picture next to someone\'s name in chat and on their profile. Use a square PNG.',
+    sticker: 'A picture people send in chat. Use a square PNG, WebP or GIF (it can move).'
   };
   const STATUS = { draft: ['Draft', ''], review: ['With the team', 'warn'], listed: ['In the shop', 'ok'], rejected: ['Needs changes', 'bad'], removed: ['Removed', 'bad'] };
   const THEME_KEYS = [['bg', 'Background'], ['bg2', 'Background 2'], ['accent', 'Accent'], ['accent2', 'Accent 2'], ['text', 'Text'], ['glow', 'Glow']];
@@ -25,6 +26,7 @@
     if (it.kind === 'theme') { const c = d.colors || {}; box.classList.add('theme'); box.append(el('i', { dataset: { fx: d.fx ?? pv.fx ?? '' }, style: { '--bg': c.bg || pv.bg || '#111', '--a': c.accent || pv.accent || '#888', '--b': c.accent2 || pv.accent2 || '#ccc' } })); }
     else if (it.kind === 'frame') box.append(it.pic ? el('span.k-face' + K.koinLook.face(look), { style: K.koinLook.vars(look) }, u.avatar ? el('img', { src: u.avatar, alt: '', referrerpolicy: 'no-referrer' }) : el('b', { text: (u.name || '?').charAt(0).toUpperCase() })) : el('span.muted', { text: 'Add the picture' }));
     else if (it.kind === 'name') box.append(el('b.k-nameprev' + K.koinLook.name(look), { style: K.koinLook.nameVars(look), text: u.name || 'Your name' }));
+    else if (it.kind === 'sticker') box.append(it.pic ? el('img.k-sticker-big', { src: it.pic, alt: '' }) : el('span.muted', { text: 'Add the picture' }));
     else box.append(it.pic ? el('b.k-nameprev', { text: u.name || 'Your name' }, K.koinLook.badge(look)) : el('span.muted', { text: 'Add the picture' }), it.pic ? el('img.k-badge-big', { src: it.pic, alt: '' }) : null);
     return box;
   }
@@ -36,7 +38,7 @@
     if (sub === 'new') return editor(null, j.rules);
     if (sub) { const it = j.items.find(x => x.id === sub); return it ? editor(it, j.rules) : [head('Market'), el('div.panel.glass.empty', el('p.muted', { text: 'That item isn\'t yours or was deleted.' }), link('#/market', 'Back to Market'))]; }
     const listed = j.items.filter(i => i.status === 'listed').length;
-    return [head('Market', 'Make themes, name effects, frames and badges. The Koru team checks each one, then it\'s sold in the Koin Shop.'),
+    return [head('Market', 'Make themes, name effects, frames, badges and stickers. The Koru team checks each one, then it\'s sold in the Koin Shop.'),
       el('div.panels',
         el('div.panel.glass.s3', el('p.muted', { text: 'In the shop' }), el('div.num', { text: String(listed) })),
         el('div.panel.glass.s3', el('p.muted', { text: 'Sales' }), el('div.num', { text: fmt(j.totals.sales) })),

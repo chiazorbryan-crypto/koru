@@ -8,12 +8,13 @@ import { json, err, clean, rand } from './util.js';
 import { walletOf, moveStmts, why, view, row, split } from './koins.js';
 
 export const MK = { min: 5, max: 500, fee: 0.10, items: 30, waiting: 5 };   // price range, Koru's share, items a creator can have, items waiting for the team at once
-export const MK_ID = /^(theme|name|frame|badge)\.mk-[a-z0-9]{10}$/;
-const KINDS = { theme: 'Theme', name: 'Name effect', frame: 'Frame', badge: 'Badge' };
+export const MK_ID = /^(theme|name|frame|badge|sticker)\.mk-[a-z0-9]{10}$/;
+export const STICKER_ID = /^sticker\.mk-[a-z0-9]{10}$/;   // stickers aren't a look: people send them in chat (conversation.js checks they own it)
+const KINDS = { theme: 'Theme', name: 'Name effect', frame: 'Frame', badge: 'Badge', sticker: 'Sticker' };
 const HEX = /^#[0-9a-f]{6}$/i;
 const FX = ['', 'petals', 'rain', 'rays'];
 const THEME_KEYS = ['bg', 'bg2', 'accent', 'accent2', 'text', 'glow'];
-const PIC = { frame: 400 * 1024, badge: 200 * 1024 };
+const PIC = { frame: 400 * 1024, badge: 200 * 1024, sticker: 500 * 1024 };
 const TYPES = { 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
 const id36 = n => [...crypto.getRandomValues(new Uint8Array(n))].map(x => 'abcdefghijklmnopqrstuvwxyz0123456789'[x % 36]).join('');
 
@@ -35,13 +36,13 @@ export function cleanData(kind, d) {
     if (c.length < 2 || c.length > 3 || c.length !== d.colors.length) return null;
     return { colors: c, move: d.move === true };
   }
-  return {};   // frames and badges are their picture
+  return {};   // frames, badges and stickers are their picture
 }
 // a creator's theme in the Reader's theme format (the same shape as Koru's own premium themes)
 const BASE = { glass: ['#ffffff', 8], edge: ['#ffffff', 16], shine: ['#ffffff', 22], side: ['#ffffff', 7], card: ['#ffffff', 6] };
 export const themeOf = d => { const c = d.colors; return { colors: { ...BASE, bg: [c.bg, 100], bg2: [c.bg2, 100], bg3: [c.bg2, 100], glow1: [c.glow, 60], glow2: [c.accent2, 44], glow3: [c.accent, 46], accent: [c.accent, 100], accent2: [c.accent2, 100], text: [c.text, 100], muted: [c.text, 72], badge: [c.accent2, 100] }, accentGlow: 34, coverGlow: 40, transition: 'fade', fx: d.fx || '' }; };
 
-const picUrl = (origin, key) => key ? origin + '/v1/market/pic/' + key : null;
+export const picUrl = (origin, key) => key ? origin + '/v1/market/pic/' + key : null;
 // how an item shows in the shop (anyone) and, with `mine`, to its creator in Studio
 export function show(i, origin, mine = false) {
   const d = parse(i.data) || {};
@@ -62,7 +63,8 @@ export function lookFor(i, origin) {
   if (i.kind === 'frame') return { frame: i.id, frameImg: picUrl(origin, i.pic) };
   if (i.kind === 'badge') return { badge: i.id, badgeImg: picUrl(origin, i.pic) };
   if (i.kind === 'name') return { name: i.id, nameColors: d.colors, ...(d.move ? { nameMove: true } : {}) };
-  return { theme: i.id };
+  if (i.kind === 'theme') return { theme: i.id };
+  return null;   // a sticker isn't something you wear
 }
 export const clearSlot = (look, kind) => { for (const k of SLOT[kind] || []) delete look[k]; };
 
@@ -104,6 +106,7 @@ export async function buy(env, me, id, request, expect = null) {
 
 // Takes a creator item off everyone's profile (when the team removes it)
 async function scrub(env, i) {
+  if (!SLOT[i.kind]) return;   // stickers aren't worn: nothing to take off profiles (sending them stops at once)
   const keys = (SLOT[i.kind] || []).map(k => `'$.look.${k}'`).join(', ');
   await st(env, `UPDATE users SET profile = json_remove(profile, ${keys}) WHERE json_valid(profile) AND json_extract(profile, '$.look.${i.kind}') = ?`, i.id).run();
 }
@@ -161,7 +164,7 @@ export async function marketStudio({ env, req, p, M, me, url, ctx, creator, staf
     ctx.waitUntil(audit(env, me.id, 'market.create', id));
     return json({ item: await out(id) });
   }
-  if ((m = p.match(/^\/market\/([a-z]{4,5}\.mk-[a-z0-9]{10})$/)) && M === 'POST') {   // change it
+  if ((m = p.match(/^\/market\/([a-z]{4,7}\.mk-[a-z0-9]{10})$/)) && M === 'POST') {   // change it
     await creator();
     const i = await mine(m[1]); if (!i) return err(404, 'Not found');
     if (i.status === 'review') return err(409, 'The team is checking it. Take it back first to change it.');
@@ -176,10 +179,10 @@ export async function marketStudio({ env, req, p, M, me, url, ctx, creator, staf
     await st(env, `UPDATE market_items SET ${Object.keys(set).map(k => k + ' = ?').join(', ')}, updated = ? WHERE id = ?`, ...Object.values(set), now, i.id).run();
     return json({ item: await out(i.id) });
   }
-  if ((m = p.match(/^\/market\/([a-z]{4,5}\.mk-[a-z0-9]{10})\/pic$/)) && M === 'POST') {   // the picture of a frame or badge (the raw file)
+  if ((m = p.match(/^\/market\/([a-z]{4,7}\.mk-[a-z0-9]{10})\/pic$/)) && M === 'POST') {   // the picture of a frame or badge (the raw file)
     await creator();
     const i = await mine(m[1]); if (!i) return err(404, 'Not found');
-    if (!PIC[i.kind]) return err(400, 'Only frames and badges have a picture.');
+    if (!PIC[i.kind]) return err(400, 'Only frames, badges and stickers have a picture.');
     if (!['draft', 'rejected'].includes(i.status)) return err(409, 'Take it out of the shop or back from the team to change the picture.');
     if (i.listed_at) return err(409, 'The team approved this picture, and people may own it. For a new picture, make a new item.');
     if ((await one(env, "SELECT COUNT(*) AS n FROM audit_log WHERE actor = ? AND action = 'market.pic' AND at > ?", me.id, now - 864e5)).n >= 40) return err(429, 'That\'s a lot of pictures today. Try again tomorrow.');
@@ -196,7 +199,7 @@ export async function marketStudio({ env, req, p, M, me, url, ctx, creator, staf
     ctx.waitUntil(audit(env, me.id, 'market.pic', i.id, { size: buf.length }));
     return json({ item: await out(i.id) });
   }
-  if ((m = p.match(/^\/market\/([a-z]{4,5}\.mk-[a-z0-9]{10})\/(submit|back|unlist|delete)$/)) && M === 'POST') {
+  if ((m = p.match(/^\/market\/([a-z]{4,7}\.mk-[a-z0-9]{10})\/(submit|back|unlist|delete)$/)) && M === 'POST') {
     await creator();
     const i = await mine(m[1]); if (!i) return err(404, 'Not found');
     const what = m[2];
@@ -232,7 +235,7 @@ export async function marketStudio({ env, req, p, M, me, url, ctx, creator, staf
     const rows = await all(env, WITH_NAME + ` WHERE i.status = ? ORDER BY i.updated ${s === 'review' ? 'ASC' : 'DESC'} LIMIT 100`, s);
     return json({ items: rows.map(i => ({ ...show(i, origin, true), mineToo: i.creator_id === me.id })) }, 200, { 'Cache-Control': 'no-store' });
   }
-  if ((m = p.match(/^\/staff\/market\/([a-z]{4,5}\.mk-[a-z0-9]{10})$/)) && M === 'POST') {
+  if ((m = p.match(/^\/staff\/market\/([a-z]{4,7}\.mk-[a-z0-9]{10})$/)) && M === 'POST') {
     if (!team) return err(403, 'Not allowed');
     const i = await item(env, m[1]); if (!i) return err(404, 'Not found');
     const b = await body(), act = String(b.action || ''), note = str(b.note, 300);
