@@ -39,7 +39,8 @@
           r.what === 'creator' && r.shown && (s.reviewer || s.lead) ? act('Hide the page', async () => { await post(`/staff/creators/${r.creator}/profile`, { hide: true, note: need() }); toast('Hidden', 'ok'); ST.render(); }, '.bad') : null,
           act('Done', close(r, 'done', note), '.primary'), act('Nothing wrong', close(r, 'dismissed', note)))] : el('p.muted.fine', { text: `${r.status === 'done' ? 'Done' : 'Nothing wrong'} · ${r.closed_by || 'Someone'} · ${K.ago(r.closed_at)}${r.note ? ' · ' + r.note : ''}` }));
     };
-    return el('div.panels', el('div.panel.glass.s4', field('Show', pickS)), d.reports.length ? d.reports.map(item) : el('div.panel.glass.empty', el('p.muted', { text: open ? 'No open reports.' : 'Nothing here.' })),
+    const comments = open && ST.teamComments ? await ST.teamComments() : null;
+    return el('div.panels', el('div.panel.glass.s4', field('Show', pickS)), comments, d.reports.length ? d.reports.map(item) : el('div.panel.glass.empty', el('p.muted', { text: open ? 'No open reports.' : 'Nothing here.' })),
       d.chat.length ? el('div.panel.glass', el('h2', { text: 'From chat' }), el('ul.list', d.chat.map(c => el('li', el('div.grow', el('b', { text: c.about || 'Someone' }), el('p.rep-t', { text: c.reason }), c.message ? el('p.muted.fine', { text: 'Message: ' + c.message }) : null, el('span.muted.fine', { text: `from ${c.by || 'someone'} · ${K.ago(c.created)}` })), el('div.row', act('Done', async () => { await post('/staff/reports/chat/' + c.id, { status: 'done' }); ST.render(); }), act('Nothing wrong', async () => { await post('/staff/reports/chat/' + c.id, { status: 'dismissed' }); ST.render(); })))))) : null);
   };
 
