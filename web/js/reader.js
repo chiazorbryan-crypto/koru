@@ -1268,6 +1268,7 @@
         if (opt.mode === 'paged') show = Math.max(s.page, s.pageEnd ?? 0) >= s.pages.length - 1;
         else { const g = segOf(s.page); show = s.page >= g.start + g.count - 2 || pagesBox.scrollTop + pagesBox.clientHeight * 2 >= pagesBox.scrollHeight; }
       }
+      if (show && end.isConnected) { const r = end.getBoundingClientRect(); if (r.top < window.innerHeight - 40 && r.bottom > 0) show = false; }   // the end card's own button is on screen
       if (show && nextPill.dataset.for !== nx.slug) { nextPill.dataset.for = nx.slug; nextPill.replaceChildren(el('span', el('b', { text: 'Next chapter' }), el('small', { text: short(nx.name) })), icon('next')); }
       if (nextPill.hidden === show) nextPill.hidden = !show;
     };
