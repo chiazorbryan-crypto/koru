@@ -299,7 +299,7 @@
           if (K.data.settings.koinEmail !== em) { K.data.settings.koinEmail = em; K.save('settings'); }
           close(); openOut(j.url); waitPay(j, after);
         } catch (er) { say(er.message); b.disabled = false; }
-      } }, K.koin(30), el('b', { text: fmt(p.koins) + ' Koins' }), el('span.k-ngn', { text: naira(p.ngn) }), el('small.muted', { text: '≈ $' + p.usd + (cur() !== 'USD' && money(p.koins) ? ' · ' + money(p.koins) : '') })))),
+      } }, K.koin(30), el('b', { text: fmt(p.koins) + ' Koins' }), el('span.k-ngn', { text: naira(p.ngn) }), el('small.muted', { text: '≈ $' + p.usd + (!['USD', 'NGN'].includes(cur()) && money(p.koins) ? ' · ≈ ' + money(p.koins) : '') })))),
       out,
       el('small.muted', { text: `Up to 1,000 Koins a day. Bought Koins can be spent or sent as gifts; they can't be turned into money yet.` }),
       el('div.row', { style: { justifyContent: 'flex-end' } }, el('button.btn', { onclick: close }, 'Close'))]);
