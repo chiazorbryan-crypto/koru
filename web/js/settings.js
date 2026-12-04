@@ -351,6 +351,7 @@
         upd,
         K.native() ? toggle('Download updates by itself', K.data.settings.autoUpdate !== false, v => { K.data.settings.autoUpdate = v; K.save('settings'); if (v) K.autoUpdate?.(); },
           K.info?.platform === 'android' ? 'Koru checks for new versions and asks to install them.' : 'New versions download quietly in the background, then Koru asks you to restart. Later installs it when you close Koru.') : null,
+        K.onboarding ? el('div.row', el('button.btn.small', { type: 'button', onclick: () => K.onboarding.show() }, icon('sparkle'), 'Show the welcome guide')) : null,
         el('p.muted', { style: { fontSize: '.85em', marginTop: '12px' }, text: 'Koru reads each site\'s public pages. Paid or locked chapters stay locked. Please support the scan groups on their sites.' }),
         el('p', { style: { fontSize: '.85em', marginTop: '10px', fontWeight: 600, opacity: .8 }, text: 'Made by B0nX' })));
       return K.setUI.organize([...grid.children].flatMap(p => (p.querySelector('h3')?.textContent || '').trim() === 'Reader' ? splitReader(p) : [p]), SECTIONS, 'koru-set-section');
