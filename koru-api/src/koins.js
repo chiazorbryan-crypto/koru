@@ -3,7 +3,8 @@
 // ("buy item X") and shows the answer. Every change is a ledger row that is never edited (migration 0017), written in the
 // same transaction as the balance, and balances can't go below zero, so a spend either happens completely or not at all.
 // Real-money buying isn't switched on: Koins come from the sign-up bonus and from grants by a lead.
-import { json, err, rand, clean, prof, person } from './util.js';
+import { json, err, rand, clean, prof, person, lookExtra } from './util.js';
+import { MK_ID, listed, buy as mkBuy, item as mkItem, lookFor, themeOf } from './market.js';
 import { koruId } from './ids.js';
 
 export const KOIN_USD = 0.10;            // what one Koin costs when bought (for showing its value; not a cash-out promise)
@@ -52,7 +53,7 @@ export async function walletOf(env, uid) {
   return one(env, 'SELECT * FROM koin_wallets WHERE user_id = ?', uid);
 }
 export const view = w => ({ balance: w.promo + w.earned + w.bought, promo: w.promo, earned: w.earned, bought: w.bought, held: w.held, sendable: w.earned + w.bought });
-export const row = r => ({ id: r.id, kind: r.kind, amount: r.promo + r.earned + r.bought, promo: r.promo, earned: r.earned, bought: r.bought, balance: r.balance, item: r.item, itemName: ITEMS[r.item]?.name || null, ref: r.ref, note: r.note, by: r.by_user && r.by_user !== r.user_id ? r.by_user : null, at: r.created });
+export const row = r => ({ id: r.id, kind: r.kind, amount: r.promo + r.earned + r.bought, promo: r.promo, earned: r.earned, bought: r.bought, balance: r.balance, item: r.item, itemName: ITEMS[r.item]?.name || (r.kind === 'buy' && MK_ID.test(r.item || '') ? r.note : null), ref: r.ref, note: r.note, by: r.by_user && r.by_user !== r.user_id ? r.by_user : null, at: r.created });
 
 // One movement: the balance change and its ledger row, together. `extra` statements run in the same transaction.
 // The wallet row must exist first (walletOf): every caller opens it before moving Koins.
@@ -74,7 +75,7 @@ export const why = e => {
   return null;
 };
 // Take `price` Koins: free Koins first, then earned, then bought (so a later refund or chargeback only touches bought ones)
-const split = (w, price) => { const promo = Math.min(w.promo, price), earned = Math.min(w.earned, price - promo), bought = price - promo - earned; return bought > w.bought ? null : { promo, earned, bought }; };
+export const split = (w, price) => { const promo = Math.min(w.promo, price), earned = Math.min(w.earned, price - promo), bought = price - promo - earned; return bought > w.bought ? null : { promo, earned, bought }; };
 const earlier = async (env, uid, request) => request ? one(env, 'SELECT * FROM koin_ledger WHERE user_id = ? AND request = ?', uid, request) : null;
 
 // The sign-up bonus: once per account, the first time the wallet opens.
@@ -194,18 +195,22 @@ export async function rates(env, ctx) {
   return res;
 }
 
-const LOOK_KINDS = { frame: 'frame', name: 'name', theme: 'theme' };
+const LOOK_KINDS = { frame: 'frame', name: 'name', theme: 'theme', badge: 'badge' };
+const LOOK_EXTRA = { frame: ['frameImg'], badge: ['badgeImg'], name: ['nameColors', 'nameMove'], theme: [] };   // what a creator item brings along (market.js lookFor)
+const okLook = (k, v) => typeof v === 'string' && (ITEMS[v]?.kind === LOOK_KINDS[k] || (MK_ID.test(v) && v.startsWith(LOOK_KINDS[k] + '.')));
 const HEX = /^#[0-9a-f]{6}$/i;
 export const cleanLook = l => {
-  const o = {}; if (l && typeof l === 'object') for (const k of Object.keys(LOOK_KINDS)) if (typeof l[k] === 'string' && ITEMS[l[k]]?.kind === LOOK_KINDS[k]) o[k] = l[k];
-  if (o.frame && ITEMS[o.frame].color && HEX.test(l.frameColor || '')) o.frameColor = l.frameColor.toLowerCase();   // the custom frame's colour
+  const o = {}; if (!l || typeof l !== 'object') return null;
+  for (const k of Object.keys(LOOK_KINDS)) if (okLook(k, l[k])) o[k] = l[k];
+  if (o.frame && ITEMS[o.frame]?.color && HEX.test(l.frameColor || '')) o.frameColor = l.frameColor.toLowerCase();   // the custom frame's colour
+  lookExtra(l, o);   // creator items: their picture or colours
   return Object.keys(o).length ? o : null;
 };
 
 // Public routes (no sign-in): the price list and currency rates
-export async function koinsPublic({ env, path, M, ctx }) {
+export async function koinsPublic({ env, path, M, ctx, url }) {
   if (path === '/koins/rates' && M === 'GET') return rates(env, ctx);
-  if (path === '/koins/items' && M === 'GET') return json({ items: Object.entries(ITEMS).map(([id, x]) => ({ id, ...x })), perKoin: KOIN_USD }, 200, { 'Cache-Control': 'public, max-age=300' });
+  if (path === '/koins/items' && M === 'GET') return json({ items: Object.entries(ITEMS).map(([id, x]) => ({ id, ...x })), market: url ? await listed(env, url.origin) : [], perKoin: KOIN_USD }, 200, { 'Cache-Control': 'public, max-age=300' });
   return null;
 }
 
@@ -246,10 +251,17 @@ export async function koins({ env, req, path, M, me, url, h }) {
   }
   if (path === '/koins/store' && M === 'GET') {
     const w = await walletOf(env, me.id);
-    return json({ items: Object.entries(ITEMS).map(([id, x]) => ({ id, ...x })), owned: await owned(), wallet: view(w), look: cleanLook(prof(me).look), perKoin: KOIN_USD }, 200, { 'Cache-Control': 'no-store' });
+    return json({ items: Object.entries(ITEMS).map(([id, x]) => ({ id, ...x })), market: await listed(env, url.origin), owned: await owned(), wallet: view(w), look: cleanLook(prof(me).look), perKoin: KOIN_USD, me: me.id }, 200, { 'Cache-Control': 'no-store' });
   }
   if (path === '/koins/buy' && M === 'POST') {
     const b = await body(), it = ITEMS[b.item], request = typeof b.request === 'string' && REQ_RE.test(b.request) ? b.request : null;
+    if (MK_ID.test(String(b.item || ''))) {   // something a creator made (market.js): the creator is paid, minus Koru's fee
+      if (!request) return err(400, 'Bad request');
+      const r = await mkBuy(env, me, b.item, request);
+      if (r.error) return err(r.status || 400, r.error);
+      if (!r.again) await h.audit?.(env, me.id, 'koins.buy', b.item);
+      return json(r);
+    }
     if (!it) return err(400, 'That isn\'t in the store.');
     if (!request) return err(400, 'Bad request');
     const prev = await earlier(env, me.id, request); if (prev) return json({ ok: true, again: true, record: row(prev), wallet: view(await walletOf(env, me.id)), owned: await owned() });
@@ -285,10 +297,13 @@ export async function koins({ env, req, path, M, me, url, h }) {
   // what others see: your frame, name effect and premium theme (only ones you own)
   if (path === '/koins/look' && M === 'POST') {
     const b = await body(), have = await owned(), cur = cleanLook(prof(me).look) || {}, next = { ...cur };
+    const drop = k => { delete next[k]; for (const x of LOOK_EXTRA[k]) delete next[x]; };
     for (const k of Object.keys(LOOK_KINDS)) if (k in b) {
-      if (b[k] === null) delete next[k];
-      else if (ITEMS[b[k]]?.kind === LOOK_KINDS[k] && have[b[k]]) next[k] = b[k];
-      else return err(403, 'You don\'t own that.');
+      const v = b[k];
+      if (v === null) drop(k);
+      else if (!okLook(k, v) || !have[v]) return err(403, 'You don\'t own that.');
+      else if (ITEMS[v]) { drop(k); next[k] = v; }
+      else { const i = await mkItem(env, v); if (!i || i.status === 'removed') return err(403, 'That item was taken down.'); drop(k); Object.assign(next, lookFor(i, url.origin)); }
     }
     // the custom colour frame: any colour, changed as often as you like, once you own it
     if ('frameColor' in b) {
@@ -303,7 +318,12 @@ export async function koins({ env, req, path, M, me, url, h }) {
   }
   // a premium theme's colours, only for its owner
   let m;
-  if ((m = path.match(/^\/koins\/theme\/(theme\.[a-z-]{1,30})$/)) && M === 'GET') {
+  if ((m = path.match(/^\/koins\/theme\/(theme\.[a-z0-9-]{1,30})$/)) && M === 'GET') {
+    if (MK_ID.test(m[1])) {   // a creator's theme
+      const i = await mkItem(env, m[1]); if (!i || i.status === 'removed') return err(404, 'Not found');
+      if (!(await owned())[m[1]]) return err(403, 'You don\'t own that theme.');
+      return json({ id: m[1], name: i.name, by: i.pen_name || null, theme: themeOf(JSON.parse(i.data)) }, 200, { 'Cache-Control': 'private, no-store' });
+    }
     if (!THEMES[m[1]]) return err(404, 'Not found');
     if (!(await owned())[m[1]]) return err(403, 'You don\'t own that theme.');
     return json({ id: m[1], name: ITEMS[m[1]].name, theme: THEMES[m[1]] }, 200, { 'Cache-Control': 'private, no-store' });

@@ -204,3 +204,25 @@ html[data-ws=team] .ws-tag { color: var(--accent); border-color: currentColor; }
 .vf-checks li { gap: 10px; align-items: center; } .vf-mark { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: rgba(220, 70, 70, .2); color: #e46a6a; flex: none; } .vf-mark.ok { background: rgba(47, 166, 106, .22); color: #3cc27f; } .vf-mark svg { width: 12px; height: 12px; }
 .vf-req { align-items: flex-start; gap: 14px; } .vf-req .vf-checks { margin: 8px 0; }
 .vtick { display: inline-grid; place-items: center; width: 1.05em; height: 1.05em; margin: 0 .25em; vertical-align: -.12em; border-radius: 50%; background: #2f8cff; color: #fff; } .vtick svg { width: 68%; height: 68%; }
+/* Koru Market (market.js): previews are the Reader's shop previews (reader/koins.css) */
+.mk-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+.mk-card, .mk-rev { display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 14px; color: inherit; text-decoration: none; }
+.mk-rev { align-items: flex-start; }
+.mk-card:hover { outline: 1px solid var(--accent); }
+.mk-card-t { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }
+.mk-card-t .tag { align-self: flex-start; }
+.mk-pv { width: 96px; min-width: 96px; height: 72px; display: grid; place-items: center; border-radius: 12px; }
+.mk-pv.big { width: 180px; min-width: 180px; height: 120px; }
+.mk-note { color: var(--bad, #ff8a8a); }
+.mk-edit { display: flex; gap: 18px; flex-wrap: wrap; align-items: flex-start; margin: 10px 0; }
+.mk-look { flex: 1; min-width: 260px; display: flex; flex-direction: column; gap: 10px; }
+.mk-cols { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.mk-c { display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 12px; }
+.mk-col { width: 44px; height: 34px; border: 0; padding: 0; background: none; cursor: pointer; }
+.mk-acts { margin-top: 12px; gap: 8px; }
+.mk-top { justify-content: space-between; align-items: center; margin-bottom: 10px; }
+.mk-top h2 { margin: 0; }
+.mk-list.rev { grid-template-columns: 1fr; }
+.mk-rev .row { gap: 8px; flex-wrap: wrap; }
+.mk-rev .row input.txt { flex: 1; min-width: 240px; }
+.mk-teamnote p { margin: 6px 0 0; }

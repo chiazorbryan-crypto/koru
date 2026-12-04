@@ -23,6 +23,7 @@ import { passwordAuth, myPassword, hasPassword } from './password.js';
 import { gate, twofaFinish, myTwofa, twofaState } from './twofa.js';
 import { comments, commentList } from './comments.js';
 import { koins, koinsPublic } from './koins.js';
+import { pic as mkPic } from './market.js';
 import { pay, payPublic, settlePending } from './pay.js';
 import { friends, friendsOf, ensureDm, areFriends, openCard, unfriend, crewsToFriends } from './friends.js';
 import { googleOn, googleStart, googlePoll, googleUser, isGoogleDevice, GOOGLE_LOGIN } from './google.js';
@@ -217,10 +218,11 @@ async function route(req, env, ctx) {
     ctx.waitUntil(cache.put(key, res.clone()));
     return res;
   }
+  if ((m = path.match(/^\/market\/pic\/(mk\/[a-z0-9.-]{1,40}\/[a-z0-9]{8,24}\.(?:png|webp|gif))$/)) && M === 'GET') return mkPic(env, m[1]);   // creator items' pictures (market.js)
   if (path === '/memes' && M === 'GET') return memes(env, url, origin, ctx);
   if (path === '/count/open' && M === 'POST') return countOpen(req, env);
   if (path === '/count/day' && M === 'POST') return countDay(req, env);
-  if (path.startsWith('/koins/') && M === 'GET' && (path === '/koins/rates' || path === '/koins/items')) return koinsPublic({ env, path, M, ctx });
+  if (path.startsWith('/koins/') && M === 'GET' && (path === '/koins/rates' || path === '/koins/items')) return koinsPublic({ env, path, M, ctx, url });
   if (path.startsWith('/pay/')) { const r = await payPublic({ env, req, path, M, audit }); if (r) return r; }   // Paystack's webhook and the after-payment page (pay.js)   // Koins: prices and currency rates   // how many people use Koru, nothing about them
   if (/^\/v1\/recruit(\/|$)/.test(url.pathname)) return recruitPublic({ env, req, path, M });   // joining the team: closed unless RECRUIT=1
 

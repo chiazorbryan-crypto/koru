@@ -27,8 +27,16 @@ export const MAX_MEDIA = 14 * 1024 * 1024;
 
 export const prof = u => { try { return JSON.parse(u.profile || '{}') || {}; } catch { return {}; } };
 // the Koin store's frame, name effect and premium theme someone shows (set only through koins.js, which checks they own it)
-const LOOK_RE = { frame: /^frame\.[a-z-]{1,30}$/, name: /^name\.[a-z-]{1,30}$/, theme: /^theme\.[a-z-]{1,30}$/ };
-const lookOf = l => { const o = {}; if (l && typeof l === 'object') { for (const k of Object.keys(LOOK_RE)) if (typeof l[k] === 'string' && LOOK_RE[k].test(l[k])) o[k] = l[k]; if (o.frame === 'frame.custom' && /^#[0-9a-f]{6}$/i.test(l.frameColor || '')) o.frameColor = l.frameColor.toLowerCase(); } return Object.keys(o).length ? o : null; };   // the custom frame's colour comes with it
+const LOOK_RE = { frame: /^frame\.[a-z0-9-]{1,30}$/, name: /^name\.[a-z0-9-]{1,30}$/, theme: /^theme\.[a-z0-9-]{1,30}$/ };
+// creator items (market.js) carry what's needed to draw them; one whose picture or colours don't check out is dropped
+const MK_RE = /^(theme|name|frame|badge)\.mk-[a-z0-9]{10}$/, MK_PIC = /^https?:\/\/[^/\s]{1,80}\/v1\/market\/pic\/mk\/[a-z0-9.-]{1,40}\/[a-z0-9]{8,24}\.(png|webp|gif)$/;
+export const lookExtra = (l, o) => {
+  if (o.frame && MK_RE.test(o.frame)) { if (MK_PIC.test(l.frameImg || '')) o.frameImg = l.frameImg; else delete o.frame; }
+  if (typeof l.badge === 'string' && MK_RE.test(l.badge) && l.badge.startsWith('badge.') && MK_PIC.test(l.badgeImg || '')) { o.badge = l.badge; o.badgeImg = l.badgeImg; } else delete o.badge;
+  if (o.name && MK_RE.test(o.name)) { const c = Array.isArray(l.nameColors) ? l.nameColors.filter(x => /^#[0-9a-f]{6}$/i.test(x || '')).slice(0, 3) : []; if (c.length >= 2) { o.nameColors = c.map(x => x.toLowerCase()); if (l.nameMove === true) o.nameMove = true; } else delete o.name; }
+  return o;
+};
+const lookOf = l => { const o = {}; if (l && typeof l === 'object') { for (const k of Object.keys(LOOK_RE)) if (typeof l[k] === 'string' && LOOK_RE[k].test(l[k])) o[k] = l[k]; if (o.frame === 'frame.custom' && /^#[0-9a-f]{6}$/i.test(l.frameColor || '')) o.frameColor = l.frameColor.toLowerCase(); lookExtra(l, o); } return Object.keys(o).length ? o : null; };   // the custom frame's colour comes with it
 // how someone shows up in lists
 export const person = u => {
   const p = prof(u);
