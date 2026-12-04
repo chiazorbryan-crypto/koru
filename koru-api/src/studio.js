@@ -21,6 +21,7 @@ import { ids, koruId, teamOf, onGitHub, hashOf } from './ids.js';
 import { recruitStaff } from './recruit.js';
 import { activeStaff } from './active.js';
 import { hasPassword } from './password.js';
+import { twofaState } from './twofa.js';
 import { workspaces, setWorkspace, teamView, SHARED } from './workspace.js';
 
 export const RIGHTS = ['ownership', 'publishing', 'distribution', 'hosting', 'display', 'offline', 'translation', 'commercial', 'adaptation', 'merchandise', 'promotion'];
@@ -183,7 +184,7 @@ export async function studio({ env, req, path, M, me, url, ctx, h }) {
       device: String(f.device).slice(0, 40), name: clean(f.name || 'Device', 60), studio: f.device === 'koru-studio', at: at[f.device] || 0,
       has: { look: any(f.prefs?.look), library: ['library', 'liked', 'bookmarks', 'history', 'read', 'notes', 'shelves'].some(k => any(f.data?.[k])), streaks: any(f.stats?.days), sources: any(f.prefs?.sources) }
     })).sort((a, b) => b.at - a.at);
-    return json({ user: { ...person(me), named: !!me.nick }, koruId: await koruId(env, me), team: teamOf(me), github: onGitHub(me), teamId: (await one(env, 'SELECT tail FROM team_ids WHERE user_id = ? AND revoked_at IS NULL', me.id))?.tail || null, joined: me.joined || null, devices, password: await hasPassword(env, me) }, 200, { 'Cache-Control': 'private, no-store' });
+    return json({ user: { ...person(me), named: !!me.nick }, koruId: await koruId(env, me), team: teamOf(me), github: onGitHub(me), teamId: (await one(env, 'SELECT tail FROM team_ids WHERE user_id = ? AND revoked_at IS NULL', me.id))?.tail || null, joined: me.joined || null, devices, password: await hasPassword(env, me), twofa: await twofaState(env, me.id) }, 200, { 'Cache-Control': 'private, no-store' });
   }
 
   // ---- look sync: only the look part of a person's own sync files, never their library or history ----

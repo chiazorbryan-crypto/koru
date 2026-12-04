@@ -24,8 +24,13 @@ ST.api = async function (path, { method = 'GET', body } = {}) {
   }
   if (r.status === 403 && path.startsWith('/studio/staff')) setTimeout(() => ST.checkAccess?.(), 0);
   if (!r.ok) { const e = new Error(j.error || 'Something went wrong on the server (' + r.status + ').'); e.status = r.status; throw e; }
+  if (j.twofa && j.challenge && path.startsWith('/auth/') && path !== '/auth/2fa' && K.twofa) return K.twofa.ask(j);   // two-step sign-in: the code first (reader/js/twofa.js)
   return j;
 };
+// two-step sign-in uses Studio's server calls; whether it's on comes with the account (account.js)
+K.twofaApi = (p, o) => ST.api(p, o);
+K.twofaState = () => ST.twofa;
+K.twofaSet = v => { ST.twofa = v; };
 ST.get = p => ST.api('/studio' + p);
 ST.post = (p, body = {}) => ST.api('/studio' + p, { method: 'POST', body });
 // upload one picture, with progress; a dropped connection is tried again, a refusal isn't

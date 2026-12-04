@@ -66,6 +66,7 @@
         el('div.acc-me', face(a.user), el('div.grow', el('b', { text: a.user.name }), el('div.muted', { text: `@${a.user.login} · ${kind(a)}` })), ST.tag(reader.length ? ['Linked with Koru Reader', 'ok'] : ['Koru Reader not linked yet', 'warn'])),
         a.koruId ? el('div.idline', el('div.grow', el('div.cap', { text: 'Koru ID' }), el('b.mono', { text: a.koruId }), el('small.muted', { text: 'The same in Reader and Studio. Safe to share: it isn\'t a password.' })), el('button.btn.small', { type: 'button', onclick: () => navigator.clipboard?.writeText(a.koruId).then(() => K.toast('Koru ID copied', 'ok'), () => {}) }, icon('copy'), 'Copy')) : null,
         a.koruId ? passForm(a, redraw) : null,
+        (ST.twofa = a.twofa || { on: false }, K.twofa ? K.twofa.box(redraw) : null),
         ST.nameForm(a.user, redraw),
         el('div.row', ST.act('Sign out', signOut))),
       teamPanel(a, redraw),

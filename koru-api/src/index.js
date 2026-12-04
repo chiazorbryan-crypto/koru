@@ -20,6 +20,7 @@ import { catalogue } from './catalogue.js';
 import { recruitPublic } from './recruit.js';
 import { countOpen } from './active.js';
 import { passwordAuth, myPassword, hasPassword } from './password.js';
+import { gate, twofaFinish, myTwofa, twofaState } from './twofa.js';
 import { koins, koinsPublic } from './koins.js';
 import { pay, payPublic, settlePending } from './pay.js';
 import { friends, friendsOf, ensureDm, areFriends, openCard, unfriend, crewsToFriends } from './friends.js';
@@ -88,6 +89,13 @@ async function session(env, token) {
   // refreshed at most once an hour (the old server wrote on every single request)
   if (now - r.s_last > TOUCH_MS) await run(env, 'UPDATE sessions SET last = ?, expires = ? WHERE hash = ?', now, nextExpiry(r.s_created, now), hash);
   return r;
+}
+// a new session after a sign-in that worked, or with two-step sign-in on, a ticket for its code first (twofa.js)
+async function newSession(env, user, { label = null, via = null, extra = {}, checked = false } = {}) {
+  if (!checked) { const g = await gate(env, user, { via, label, extra }); if (g) return g; }
+  const token = rand(40), t = Date.now();
+  await run(env, 'INSERT INTO sessions (hash, user_id, label, created, last, expires, via) VALUES (?, ?, ?, ?, ?, ?, ?)', await sha256(token), user.id, label, t, t, nextExpiry(t, t), via);
+  return json({ token, user: person(user), ...extra }, 200, { 'Cache-Control': 'no-store' });
 }
 const isAdmin = (env, u) => u.roles?.split(' ').includes('admin') || (env.ADMIN_LOGINS || '').toLowerCase().split(/[\s,]+/).includes(u.login.toLowerCase());
 
@@ -233,9 +241,7 @@ async function route(req, env, ctx) {
       if (g.wait) return json({ wait: true, ...g.wait });
       const gu = await googleUser(env, g.sub);
       if (!gu) return err(500, 'Couldn\'t make your account. Try again.');
-      const token = rand(40), t = Date.now();
-      await run(env, 'INSERT INTO sessions (hash, user_id, label, created, last, expires) VALUES (?, ?, ?, ?, ?, ?)', await sha256(token), gu.id, clean(b.label || '', 60) || null, t, t, nextExpiry(t, t));
-      return json({ token, user: person(gu), provider: 'google', suggest: gu.nick ? undefined : clean(g.name, 32) || undefined });
+      return newSession(env, gu, { label: clean(b.label || '', 60) || null, extra: { provider: 'google', suggest: gu.nick ? undefined : clean(g.name, 32) || undefined } });
     }
     const { j } = await ghForm(env, '/login/oauth/access_token', { client_id: env.GITHUB_CLIENT_ID, device_code: b.device, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' });
     if (j.error === 'authorization_pending') return json({ wait: true });
@@ -246,26 +252,26 @@ async function route(req, env, ctx) {
     const gh = await ghGet(env, '/user', j.access_token);   // then the GitHub token is dropped: Koru never keeps it
     if (gh.status !== 200 || !gh.j?.id) return err(502, 'Couldn\'t read your GitHub profile. Try again.');
     const u = await saveUser(env, { id: gh.j.id, login: gh.j.login, name: gh.j.name || gh.j.login, avatar: gh.j.avatar_url || null });
-    const token = rand(40), t = Date.now();
-    await run(env, 'INSERT INTO sessions (hash, user_id, label, created, last, expires) VALUES (?, ?, ?, ?, ?, ?)', await sha256(token), u.id, clean(b.label || '', 60) || null, t, t, nextExpiry(t, t));
-    return json({ token, user: person(u) });
+    return newSession(env, u, { label: clean(b.label || '', 60) || null });
   }
 
   // ---- signing in with a Team ID (the Koru team; no GitHub needed) ----
   if (path === '/auth/team' && M === 'POST') {
     const r = await teamLogin({ env, req, ctx, h: { one, run, audit, notify, body } });
     if (r.error) return r.error;
-    const token = rand(40), t = Date.now();
-    await run(env, 'INSERT INTO sessions (hash, user_id, label, created, last, expires, via) VALUES (?, ?, ?, ?, ?, ?, \'team\')', await sha256(token), r.user.id, r.label || null, t, t, nextExpiry(t, t));
-    return json({ token, user: person(r.user), named: !!r.user.nick, koruId: await koruId(env, r.user), team: teamOf(r.user) }, 200, { 'Cache-Control': 'no-store' });
+    return newSession(env, r.user, { label: r.label || null, via: 'team', extra: { named: !!r.user.nick, koruId: await koruId(env, r.user), team: teamOf(r.user) } });
   }
   // ---- a Koru ID and a password (password.js): register, or sign in ----
   if ((path === '/auth/register' || path === '/auth/koru') && M === 'POST') {
     const r = await passwordAuth({ env, req, path, h: { one, body }, koruId });
     if (r.error) return r.error;
-    const token = rand(40), t = Date.now();
-    await run(env, "INSERT INTO sessions (hash, user_id, label, created, last, expires, via) VALUES (?, ?, ?, ?, ?, ?, 'koru')", await sha256(token), r.user.id, r.label || null, t, t, nextExpiry(t, t));
-    return json({ token, user: person(r.user), named: !!r.user.nick, koruId: await koruId(env, r.user), team: teamOf(r.user), made: !!r.made }, 200, { 'Cache-Control': 'no-store' });
+    return newSession(env, r.user, { label: r.label || null, via: 'koru', extra: { named: !!r.user.nick, koruId: await koruId(env, r.user), team: teamOf(r.user), made: !!r.made } });
+  }
+  // ---- the second step of a sign-in with two-step sign-in on (twofa.js) ----
+  if (path === '/auth/2fa' && M === 'POST') {
+    const r = await twofaFinish({ env, req, h: { one, body } });
+    if (r.error) return r.error;
+    return newSession(env, r.user, { label: r.label, via: r.via, extra: r.extra, checked: true });
   }
 
   // ---- test sign-in: ONLY on the test server (ENVIRONMENT=dev plus the TEST_LOGIN_KEY secret). Makes fake people
@@ -337,8 +343,9 @@ async function route(req, env, ctx) {
   }
 
   // ---- you ----
-  if (path === '/me' && M === 'GET') return json({ user: person(me), profile: card(me), ...(await friendsOf(H, env, me)), crews: await convsFor(env, me.id), admin: isAdmin(env, me) || undefined, koruId: studioOn(env) ? await koruId(env, me) : undefined, team: studioOn(env) ? teamOf(me) : undefined, password: await hasPassword(env, me) });
+  if (path === '/me' && M === 'GET') return json({ user: person(me), profile: card(me), ...(await friendsOf(H, env, me)), crews: await convsFor(env, me.id), admin: isAdmin(env, me) || undefined, koruId: studioOn(env) ? await koruId(env, me) : undefined, team: studioOn(env) ? teamOf(me) : undefined, password: await hasPassword(env, me), twofa: await twofaState(env, me.id) });
   if (path === '/me/password' && M === 'POST') return myPassword({ env, req, me, h: { one, body, koruId } });
+  if (path.startsWith('/me/2fa/') && M === 'POST') return myTwofa({ env, req, me, path, h: { body } });
   if (path === '/me/sessions' && M === 'GET') {
     const rows = await all(env, 'SELECT hash, label, created, last FROM sessions WHERE user_id = ? ORDER BY last DESC', me.id);
     return json({ sessions: rows.map(r => ({ id: r.hash.slice(0, 12), label: r.label, created: r.created, last: r.last, current: r.hash === me.s_hash })) });
