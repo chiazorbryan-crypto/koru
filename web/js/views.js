@@ -461,7 +461,7 @@
     const bar = el('div.row', { style: { marginBottom: '18px', gap: '12px' } },
       segmented([['latest', 'Latest', 'clock'], ['popular', 'Popular', 'sparkle'], ...(K.disc ? [['trending', 'Trending', 'chart']] : [])], sort, v => { sort = v; sessionStorage.setItem('koru-sort', v); load(true); }),
       K.disc?.doneChip?.(() => load(true)) || null);
-    root.append(K.fans?.row?.() || '', K.disc?.recsRow?.() || '', srcRow, bar);   // More like this, Trending, Completed only: discover.js
+    root.append(K.fans?.row?.() || '', K.creators?.row?.() || '', K.disc?.recsRow?.() || '', srcRow, bar);   // More like this, Trending, Completed only: discover.js
     const grid = el('div.grid'), more = el('div', { style: { height: '60px' } });
     root.append(grid, more);
     let page = 1, hasMore = true, busy = false, gen = 0, dry = 0, quiet = 0, said = false;   // quiet: pages in a row with nothing to show (Completed only); said: a card on this source had a status
