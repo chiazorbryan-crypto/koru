@@ -146,6 +146,7 @@
     const fm = ST.formatPicker(p.formats || [], true), adult = el('input', { type: 'checkbox' });
     return [head('Creator profile', isNew ? 'This is the same Koru account as the Reader. Studio can\'t see your library, history or chats.' : `Creator since ${when(p.created)}.`),
       isNew || !p.shown ? null : el('div.panel.glass.s8', await ST.shownPanel(p)),
+      isNew || !ST.verifyPanel ? null : await ST.verifyPanel(),
       el('div.panel.glass.s8', form([field('Pen name', pen, from), field('About you', bio, from), field('Links', links, 'One per line, starting with https://. Up to 6.'), field('Languages', lang), el('div.f', el('span', { text: 'What you make' }), fm, el('small', { text: 'Pick as many as you like, and add your own.' })),
         isNew ? el('p.muted.fine', 'Koru\'s ', el('a', { href: ST.SITE + 'terms.html', target: '_blank', rel: 'noopener', text: 'terms' }), ' and ', el('a', { href: ST.SITE + 'privacy.html', target: '_blank', rel: 'noopener', text: 'privacy page' }), ' apply.') : null,
         isNew ? el('label.c', adult, el('span', 'I\'m 18 or over. ', el('span.muted', { text: 'Ages 15 to 17 need a verified guardian, and that system isn\'t open yet.' }))) : null],

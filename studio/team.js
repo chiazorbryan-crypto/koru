@@ -46,7 +46,7 @@
 
   // ---------- creators ----------
   let q = '', sort = 'active';
-  ST.teamCreators = async id => id ? creator(id) : el('div', await creatorsList());
+  ST.teamCreators = async id => id ? creator(id) : el('div', ST.teamVerify ? await ST.teamVerify() : null, await creatorsList());
   async function creatorsList() {
     const box = el('div.panel.glass'), more = el('div.row');
     const inp = val(q, { placeholder: 'Find a creator', 'aria-label': 'Find a creator', oninput: K.debounce(() => { q = inp.value.trim(); load(1); }, 250) });
