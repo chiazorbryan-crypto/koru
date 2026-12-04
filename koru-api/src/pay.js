@@ -118,7 +118,13 @@ export async function pay({ env, req, path, M, me, url, ctx, audit }) {
     let d; try {
       d = await paystack(env, '/transaction/initialize', { email, amount, currency: 'NGN', reference, channels: ['card'], callback_url: origin + '/v1/pay/done',
         metadata: { koru_user: me.id, pack: b.pack, koins: p.koins, custom_fields: [{ display_name: 'Koins', variable_name: 'koins', value: String(p.koins) }] } });
-    } catch (e) { await st(env, "UPDATE koin_payments SET status = 'failed' WHERE reference = ?", reference).run(); return err(502, 'Paystack didn\'t start the payment. Try again.'); }
+    } catch (e) {
+      // Paystack's own reason is kept (audit log) and shown: it's what the owner needs to fix it in the Paystack dashboard
+      const said = String(e.message || '').slice(0, 200);
+      await st(env, "UPDATE koin_payments SET status = 'failed' WHERE reference = ?", reference).run();
+      await audit?.(env, me.id, 'koins.pay.start.failed', reference, { said, mode });
+      return err(502, 'Paystack didn\'t start the payment' + (said ? `: ${said}` : '.') + ' Try again later.');
+    }
     return json({ ok: true, reference, url: d.authorization_url, ngn: price.ngn, koins: p.koins, mode });
   }
   if (path === '/koins/pay/check' && M === 'GET') {
