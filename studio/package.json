@@ -32,7 +32,7 @@
       "build/icon.ico",
       "package.json",
       { "from": "../electron", "to": "electron", "filter": ["discord.js"] },
-      { "from": "../web", "to": "web", "filter": ["koru.css", "lively.css", "extras.css", "img/**/*", "js/core.js", "js/theme.js", "js/look-preview.js", "js/look-settings.js", "js/sync-prefs.js", "js/koins.js", "koins.css"] }
+      { "from": "../web", "to": "web", "filter": ["koru.css", "lively.css", "extras.css", "img/**/*", "js/core.js", "js/theme.js", "js/look-preview.js", "js/look-settings.js", "js/sync-prefs.js", "js/koins.js", "js/twofa.js", "koins.css"] }
     ],
     "win": { "target": "nsis", "icon": "build/icon.ico" },
     "nsis": {
