@@ -14,7 +14,7 @@ export const PACKS = {
   'pack.500': { koins: 500, usd: 50 }
 };
 const MARKUP = 1;               // no markup: Paystack's card fee is paid by the buyer on top, at checkout (the owner's choice, 4 December 2026)
-const DAY_KOINS = 1000;         // at most this many Koins bought per account per 24 hours (stolen cards)
+const DAY_KOINS = Infinity;     // no daily cap for now (owner, 2026-12-04); set a number (e.g. 1000) to bring it back
 const HOUR_STARTS = 10;         // checkouts started per hour
 const DAY = 864e5;
 const one = (env, sql, ...a) => env.DB.prepare(sql).bind(...a).first();
