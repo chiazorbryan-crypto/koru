@@ -580,7 +580,8 @@
         cd ? null : el('p.muted', { text: appendErr ? appendErr.message : nx ? 'Up next: ' + nx.name : 'No newer free chapter yet.' }),
         appending ? el('div.spinner', { style: { margin: '6px auto' } }) : el('div.row', { style: { justifyContent: 'center' } },
           nx ? el('button.btn.primary', { onclick: () => (seamless ? appendNext() : goChapter(nx)) }, appendErr ? 'Try again' : 'Next chapter', icon('next')) : null,
-          el('button.btn', { onclick: () => K.closeReader() }, 'Back to series'))].filter(Boolean));
+          el('button.btn', { onclick: () => K.closeReader() }, 'Back to series')),
+        !cd && s.provider === 'koru' && K.comments ? el('div.row.cm-endrow', K.comments.button(s.slug, last.slug)) : null].filter(Boolean));   // comments on Koru's own works (comments.js)
     }
     // Next-chapter countdown: 3, 2, 1, then the next chapter. A click, a key or scrolling up stops it.
     // Only transform and opacity move, so it stays smooth on any PC.
