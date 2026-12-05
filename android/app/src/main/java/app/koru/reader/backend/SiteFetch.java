@@ -34,6 +34,7 @@ final class SiteFetch {
     "myanimelist.net"};   // Settings → Import from another app (a public MyAnimeList list)
 
   private static final int ATTEMPT_MS = 45000;
+  private static final long PICTURE_MS = 300000;   // a picture that keeps arriving, however slowly (copyTo)
   private static final int[] BUSY = {502, 503, 504, 522, 524};
 
   /**
@@ -134,7 +135,7 @@ final class SiteFetch {
         c.setInstanceFollowRedirects(false);
         c.setUseCaches(false);
         c.setConnectTimeout(Math.min(20000, left));
-        c.setReadTimeout(left);
+        c.setReadTimeout(Math.min(30000, left));   // nothing for 30 seconds: stalled
         c.setRequestProperty("User-Agent", USER_AGENT);
         c.setRequestProperty("Accept", accept == null || accept.isEmpty() ? "application/json" : accept);
         c.setRequestProperty("Accept-Encoding", "gzip");
@@ -208,15 +209,19 @@ final class SiteFetch {
     }
 
     /** Copies the body; gives up past the attempt's time limit or `max` bytes. */
-    long copyTo(OutputStream out, long max) throws IOException {
+    long copyTo(OutputStream out, long max) throws IOException { return copyTo(out, max, false); }
+    /** Pictures (downloads, pages): a slow site that keeps sending gets up to 5 minutes; it gives up only when the
+     *  sending stops (the read timeout) or past 5 minutes. A big page from a slow server used to fail at 45 seconds,
+     *  three times over, and take its whole chapter with it. */
+    long copyTo(OutputStream out, long max, boolean picture) throws IOException {
       InputStream s = body();
       byte[] buf = new byte[32 * 1024];
-      long total = 0;
+      long total = 0, until = picture ? Math.max(deadline, System.currentTimeMillis() + PICTURE_MS) : deadline;
       int n;
       while ((n = s.read(buf)) != -1) {
         total += n;
         if (total > max) throw new IOException("The answer was too large.");
-        if (System.currentTimeMillis() > deadline) throw new IOException("Timed out");
+        if (System.currentTimeMillis() > until) throw new IOException("Timed out");
         out.write(buf, 0, n);
       }
       consumed = true;

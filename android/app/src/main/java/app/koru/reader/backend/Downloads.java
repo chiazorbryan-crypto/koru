@@ -273,7 +273,7 @@ final class Downloads {
                 }
                 String name = Js.pad4(i + 1) + "." + ext;
                 long got;
-                try (OutputStream out = new FileOutputStream(new File(part, name))) { got = r.copyTo(out, MAX_PAGE); }
+                try (OutputStream out = new FileOutputStream(new File(part, name))) { got = r.copyTo(out, MAX_PAGE, true); }
                 files[i] = name;
                 bytes.addAndGet(got);
                 job.done.incrementAndGet();

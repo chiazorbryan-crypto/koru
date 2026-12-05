@@ -98,7 +98,7 @@ final class PageCache {
       File tmp = new File(dir, k + "." + Thread.currentThread().getId() + ".part");
       long n;
       try {
-        try (FileOutputStream o = new FileOutputStream(tmp)) { n = r.copyTo(o, MAX_PAGE); }
+        try (FileOutputStream o = new FileOutputStream(tmp)) { n = r.copyTo(o, MAX_PAGE, true); }
         if (n <= 0) throw new IOException("Empty answer");
         File f = new File(dir, k + "." + ext);
         if (!tmp.renameTo(f)) throw new IOException("Couldn't keep the page");

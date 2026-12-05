@@ -148,16 +148,27 @@ export function createBackend({ dataDir, downloadsDir, version = '0.0.0', platfo
   }
 
   // Slow or patchy connections: wait longer and try again before giving up.
-  async function siteFetch(u, accept = 'application/json') {
+  // opts.picture: the answer can take its time as long as it keeps arriving (readBody): it's stopped when nothing
+  // comes for 30 seconds, or after 5 minutes. A big page from a slow server used to fail at 45 seconds.
+  async function siteFetch(u, accept = 'application/json', opts = {}) {
     if (!allowedUrl(u)) throw Object.assign(new Error('That site is not one of Koru\'s sources.'), { status: 403 });
     let lastErr;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const headers = { 'User-Agent': USER_AGENT, Accept: accept };
         const ref = refererFor(u); if (ref) headers.Referer = ref;
-        const r = await fetchImpl(u, { headers, signal: AbortSignal.timeout(45000), redirect: 'follow' });
+        let signal = AbortSignal.timeout(45000), watch = null;
+        if (opts.picture) {
+          const ctl = new AbortController(), stop = () => ctl.abort(new Error('Timed out'));
+          let stall = setTimeout(stop, 45000); const cap = setTimeout(stop, 300000);
+          watch = { kick: () => { clearTimeout(stall); stall = setTimeout(stop, 30000); }, done: () => { clearTimeout(stall); clearTimeout(cap); } };
+          signal = ctl.signal;
+        }
+        let r;
+        try { r = await fetchImpl(u, { headers, signal, redirect: 'follow' }); } catch (e) { watch?.done(); throw e; }
+        if (watch) { watch.kick(); r.watch = watch; }
         if (r.url && !allowedUrl(r.url)) throw Object.assign(new Error('The site redirected somewhere unexpected.'), { status: 502, final: true });
-        if ([502, 503, 504, 522, 524].includes(r.status) && attempt < 2) { lastErr = new Error('The site is busy (' + r.status + ').'); await new Promise(res => setTimeout(res, 1500 * (attempt + 1))); continue; }
+        if ([502, 503, 504, 522, 524].includes(r.status) && attempt < 2) { r.watch?.done(); lastErr = new Error('The site is busy (' + r.status + ').'); await new Promise(res => setTimeout(res, 1500 * (attempt + 1))); continue; }
         return r;
       } catch (e) {
         if (e.final) throw e;
@@ -167,6 +178,15 @@ export function createBackend({ dataDir, downloadsDir, version = '0.0.0', platfo
     }
     const host = (() => { try { return new URL(u).hostname.replace(/^api\./, ''); } catch { return 'the site'; } })();
     throw Object.assign(new Error(`Couldn't reach ${host}. Your connection may be slow, or the site may be down. Try again in a moment.`), { status: 504, cause: lastErr });
+  }
+
+  // a picture's bytes, read in pieces so a slow but steady site isn't cut off (siteFetch opts.picture)
+  async function readBody(r) {
+    if (!r.watch || !r.body?.getReader) { try { return Buffer.from(await r.arrayBuffer()); } finally { r.watch?.done(); } }
+    const rd = r.body.getReader(), parts = [];
+    try { for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(Buffer.from(value)); r.watch.kick(); } }
+    finally { r.watch.done(); }
+    return Buffer.concat(parts);
   }
 
   // ---------- downloads ----------
@@ -221,11 +241,11 @@ export function createBackend({ dataDir, downloadsDir, version = '0.0.0', platfo
         let lastErr;
         for (let attempt = 0; attempt < 3 && !job.cancelled; attempt++) {
           try {
-            const r = await siteFetch(job.pages[i], 'image/*');
-            if (!r.ok) throw new Error('HTTP ' + r.status);
+            const r = await siteFetch(job.pages[i], 'image/*', { picture: true });
+            if (!r.ok) { r.watch?.done(); throw new Error('HTTP ' + r.status); }
             const type = (r.headers.get('content-type') || '').split(';')[0];
             const ext = IMG_TYPES[type] || (job.pages[i].match(/\.(jpe?g|png|webp|gif|avif)(?:$|\?)/i)?.[1] || 'jpg').toLowerCase().replace('jpeg', 'jpg');
-            const buf = Buffer.from(await r.arrayBuffer());
+            const buf = await readBody(r);
             const name = String(i + 1).padStart(4, '0') + '.' + ext;
             await fsp.writeFile(path.join(part, name), buf);
             files[i] = name; job.bytes += buf.length; job.done++;
@@ -406,9 +426,10 @@ export function createBackend({ dataDir, downloadsDir, version = '0.0.0', platfo
         return { status: r.status, type: r.headers.get('content-type') || 'application/json', body: Buffer.from(await r.arrayBuffer()) };
       }
       if (p === '/k/fetch' && method === 'GET') {
-        const r = await siteFetch(query.get('u') || '', query.get('accept') || 'application/json');
+        const accept = query.get('accept') || 'application/json';
+        const r = await siteFetch(query.get('u') || '', accept, { picture: accept.startsWith('image/') });   // pages while reading: slow is fine, stalled isn't
         const type = r.headers.get('content-type') || 'application/octet-stream';
-        return { status: r.status, type, body: Buffer.from(await r.arrayBuffer()), cache: r.ok && type.startsWith('image/') };
+        return { status: r.status, type, body: await readBody(r), cache: r.ok && type.startsWith('image/') };
       }
 
       const store = p.match(/^\/k\/store\/([a-z0-9-]{1,40})$/);
