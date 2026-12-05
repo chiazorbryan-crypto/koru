@@ -27,7 +27,7 @@
   const ls = { get: (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 
   const T = K.together = { ws: null, state: 'off', crews: null, crew: null, members: [], msgs: ls.get(CACHE, []), rt: {}, typing: {}, hosting: false, follow: null, paused: false, hasOlder: true, view: null, replyTo: null, editing: null, detached: false, profile: null,
-    friends: [], incoming: [], outgoing: [], live: new Map(), kept: new Map(), links: new Map() };   // live: what's known of each chat that isn't open; kept: messages of chats opened before; links: friends you're reading together with
+    friends: [], incoming: [], outgoing: [], live: new Map(), kept: new Map(), links: new Map(), doing: new Map(), asking: null };   // doing: what each friend is reading on their own; asking: your "Ask to read together" waiting for an answer   // live: what's known of each chat that isn't open; kept: messages of chats opened before; links: friends you're reading together with
   const plain = u => String(u || '').trim().replace(/\/+$/, '');
   const ownServer = () => { const s = plain(cfg().server); return s && s !== DEFAULT_SERVER && s !== NEW_SERVER ? s : ''; };   // one you typed yourself stays
   const server = () => ownServer() || (cfg().team ? TEAM_SERVER : cfg().moved ? NEW_SERVER : DEFAULT_SERVER);
@@ -194,6 +194,7 @@
         pongT = setTimeout(() => { if (T.ws === ws) { try { ws.close(); } catch {} ws.onclose?.({ code: 1006 }); } }, 8000);
       }, 20000);
       if (idleNow) send({ t: 'idle', on: true });
+      if (doingNow && isDm()) send({ t: 'doing', doing: doingNow });
       flushQueue();
       paint();
     };
@@ -244,12 +245,14 @@
     let ws; try { ws = socket(id, l.ticket, { lite: '1' }); } catch { return; }
     l.ticket = null;
     l.ws = ws;
-    ws.onopen = () => { l.tries = 0; clearInterval(l.ping); l.ping = setInterval(() => { if (ws.readyState === 1) ws.send('ping'); }, 30000); };
+    ws.onopen = () => { l.tries = 0; clearInterval(l.ping); l.ping = setInterval(() => { if (ws.readyState === 1) ws.send('ping'); }, 30000); if (doingNow && dms()) ws.send(JSON.stringify({ t: 'doing', doing: doingNow })); };
     ws.onmessage = e => {
       if (e.data === 'pong') return;
       let m; try { m = JSON.parse(e.data); } catch { return; }
+      if (side(id, m)) return;
       if (m.t === 'lite') {
         l.last = Math.max(l.last || 0, m.lastId || 0);
+        if (dms() && m.members) takeDoing(id, m.doing);
         if (dms() && m.members) { const r = Object.entries(m.reading || {}).find(([u]) => Number(u) !== meId()); setLive(id, { members: m.members, reading: r ? r[1] : null, lastId: m.lastId, read: m.read, last: m.last, unread: !!m.last && m.last.user !== meId() && m.last.id > Math.max(m.read || 0, ls.get(SEEN + ':' + id, 0)) }); }
         return;
       }
@@ -269,7 +272,11 @@
       if (x.user !== meId() && !x.deleted) {
         const c = T.crews?.find(y => y.id === id);
         K.setNavBadge?.('chat', true);
-        try { if ((document.hidden || !document.hasFocus()) && typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification((x.name || 'Someone') + ' · ' + (c?.name || 'Koru'), { body: x.text || ({ sticker: 'sent a meme', image: 'sent a picture', voice: 'sent a voice message', together: 'is reading', share: 'shared a series' }[x.kind] || 'sent a message') }).onclick = () => { window.focus?.(); setCfg({ crew: id }); disconnect(); T.msgs = []; ls.set(CACHE, []); ls.set(SEEN, 0); refresh().then(() => K.go('/chat')); }; } catch {}
+        const body = x.text || ({ sticker: 'sent a meme', image: 'sent a picture', voice: 'sent a voice message', together: 'is reading', share: 'shared a series' }[x.kind] || 'sent a message');
+        const title = (x.name || 'Someone') + (c && c.kind !== 'dm' ? ' · ' + c.name : '');
+        if (reading()) { if (readNotify()) sysNote(title, body, '/chat/' + id); }   // a Windows or phone notification while you read
+        else if (K.info?.platform === 'android' && document.hidden) sysNote(title, body, '/chat/' + id);
+        else try { if ((document.hidden || !document.hasFocus()) && typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification((x.name || 'Someone') + ' · ' + (c?.name || 'Koru'), { body }).onclick = () => { window.focus?.(); setCfg({ crew: id }); disconnect(); T.msgs = []; ls.set(CACHE, []); ls.set(SEEN, 0); refresh().then(() => K.go('/chat')); }; } catch {}
       }
     };
     ws.onclose = e => { clearInterval(l.ping); if (l.stop || lite.get(id) !== l) return; if (e.code === 4003) { lite.delete(id); refresh().catch(() => {}); return; } l.retry = setTimeout(() => openLite(id, l), Math.min(30000, 1000 * 2 ** ++l.tries)); };
@@ -284,8 +291,9 @@
     return i < 0;
   }
   function on(m) {
+    if (side(cfg().crew, m)) return;
     if (m.t === 'init') {
-      T.members = m.members || []; T.rt = m.rt || {}; if (isDm()) K.friends?.paint();
+      T.members = m.members || []; T.rt = m.rt || {}; if (isDm()) { takeDoing(cfg().crew, m.doing); K.friends?.paint(); }
       if (m.crew) T.crew = { ...T.crew, ...m.crew };
       if (m.me) setCfg({ user: { ...me(), ...m.me } });
       const have = T.detached ? 0 : lastId();
@@ -366,20 +374,31 @@
   function notify(x) {
     if (chatOpen()) return;
     if (T.profile?.status === 'dnd') return;
-    const text = preview(x);
-    if (document.hidden || !document.hasFocus()) {
-      try {
-        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-          const n = new Notification(x.name, { body: String(text).slice(0, 140), silent: false });
-          n.onclick = () => { window.focus?.(); K.go('/chat'); };
-        }
-      } catch {}
-    } else if (!document.documentElement.classList.contains('reading')) K.toast(x.name + ': ' + String(text).slice(0, 80));
+    const text = preview(x), title = x.name + (T.crew && !isDm() ? ' · ' + T.crew.name : '');
+    if (reading()) { if (readNotify()) sysNote(title, text, '/chat/' + (cfg().crew || '')); }
+    else if (document.hidden || !document.hasFocus()) sysNote(title, text, '/chat/' + (cfg().crew || ''));
+    else K.toast(x.name + ': ' + String(text).slice(0, 80));
   }
+  // A message while you read: a Windows notification on a PC, a phone notification on Android (who sent it and the
+  // message), so the page isn't covered. Settings → Reading → While you read → "Message notifications while reading"
+  // turns them off for reading without interruptions.
+  const reading = () => document.documentElement.classList.contains('reading') && !document.hidden;
+  const readNotify = () => K.readerSettings?.().msgNotify !== false;
+  function sysNote(title, body, go) {
+    body = String(body || '').slice(0, 300);
+    if (K.info?.platform === 'android') { K.api.post('/k/notify', { title: String(title).slice(0, 80), body, go }).catch(() => {}); return; }
+    try {
+      if (typeof Notification !== 'undefined' && Notification.permission !== 'denied') {
+        const n = new Notification(String(title).slice(0, 80), { body: body.slice(0, 140), silent: false });
+        n.onclick = () => { window.focus?.(); K.go(go || '/chat'); };
+      }
+    } catch {}
+  }
+  T.sysNote = sysNote;
 
   // someone started reading: a small card that lets you join
   function invite(key) {
-    if (T.follow) return;
+    if (T.follow || joining === String(key)) return;
     const r = T.rt[key]; if (!r?.pos) return;
     document.querySelector('.tg-invite')?.remove();
     const card = el('div.tg-invite.glass',
@@ -393,7 +412,7 @@
 
   // the same, from a friend whose chat isn't open
   function inviteFrom(conv, user, r) {
-    if (T.follow || T.profile?.status === 'dnd') return;
+    if (T.follow || joining === String(user) || T.profile?.status === 'dnd') return;
     const f = T.friends.find(x => x.id === user); if (!f) return;
     document.querySelector('.tg-invite')?.remove();
     const card = el('div.tg-invite.glass', r.cover ? el('img', { src: r.cover, alt: '', loading: 'lazy' }) : null,
@@ -403,12 +422,116 @@
     document.body.append(card); setTimeout(() => card.remove(), 20000);
   }
   // open their chat's connection, then follow them
-  async function joinFriend(conv, user) {
+  let joining = null;
+  async function joinFriend(conv, user, ms = 8000) {
     if (conv !== cfg().crew) open(conv);
-    for (let i = 0; i < 40 && cfg().crew === conv; i++) { if (T.rt[String(user)]?.pos) { follow(user); return; } await wait(200); }
-    if (cfg().crew === conv) K.toast('They aren\'t reading right now.');
+    joining = String(user);
+    try {
+      for (let i = 0; i < ms / 200 && cfg().crew === conv; i++) { if (T.rt[String(user)]?.pos) { follow(user); return; } await wait(200); }
+      if (cfg().crew === conv) K.toast("They aren't reading right now.");
+    } finally { if (joining === String(user)) joining = null; }
   }
   T.joinFriend = joinFriend;
+
+  // ---------- what friends are reading on their own, and "Ask to read together" ----------
+  // While you read a chapter, your friends see its name in Chat (Settings: your status menu, "Show friends what I'm
+  // reading"). They can ask to read together; you get a pop-up, and if you say yes you become the host and they follow
+  // your page. You choose whether they can turn the pages too (and can change it any time from the bar).
+  let doingNow = null, doingKey = '', askT = 0, askCard = null;
+  const shareDoing = () => cfg().showReading !== false;
+  const brief = p => p ? { title: p.title, chapterName: p.chapterName, cover: p.cover || null, provider: p.provider, slug: p.slug, chapterSlug: p.chapterSlug } : null;
+  function tellDoing(force) {
+    if (!signedIn() || !dms()) return;
+    const on = shareDoing() && T.profile?.status !== 'invisible' && !K.incognito?.() && document.documentElement.classList.contains('reading');
+    const p = on ? brief(K.readerPos?.()) : null;
+    if (on && !p) return;   // a chapter is loading: keep the last one
+    const k = p ? p.provider + '|' + p.slug + '|' + p.chapterSlug : '';
+    if (!force && k === doingKey) return;
+    doingKey = k; doingNow = p;
+    const o = JSON.stringify({ t: 'doing', doing: p });
+    for (const l of lite.values()) if (l.ws?.readyState === 1) l.ws.send(o);
+    if (isDm() && T.ws?.readyState === 1) T.ws.send(o);
+  }
+  T.tellDoing = tellDoing;
+  setInterval(() => tellDoing(), 2500);
+  window.addEventListener('hashchange', () => setTimeout(() => tellDoing(), 500));
+  // the friend in a direct chat, from its id
+  const friendOf = conv => T.friends.find(f => f.conv === conv) || null;
+  function takeDoing(conv, map) {
+    const f = friendOf(conv); if (!f) return;
+    const d = map?.[f.id] || map?.[String(f.id)];
+    if (d) T.doing.set(f.id, d); else T.doing.delete(f.id);
+  }
+  const sockOf = conv => conv === cfg().crew ? T.ws : lite.get(conv)?.ws;
+  function paintAsk() { K.friends?.paint(); paintReading(); paintHead(); }
+  // things both kinds of connection can bring; true when it was one of them
+  function side(conv, m) {
+    if (m.t === 'doing') { if (m.user !== meId()) { if (m.doing) T.doing.set(m.user, m.doing); else T.doing.delete(m.user); paintAsk(); } return true; }
+    if (m.t === 'ask') { asked(conv, m); return true; }
+    if (m.t === 'ask-done') { if (askCard?.id === m.id) askCard.close(); return true; }
+    if (m.t === 'ask-sent') return true;
+    if (m.t === 'ask-no') {
+      if (T.asking?.conv === conv) { const n = T.asking.name; T.asking = null; clearTimeout(askT); paintAsk(); K.toast(m.why === 'wait' ? 'Wait a moment before asking again.' : m.why === 'dnd' ? n + ' is on Do Not Disturb.' : n + " isn't on Koru right now."); }
+      return true;
+    }
+    if (m.t === 'ask-reply') { answered(conv, m); return true; }
+    return false;
+  }
+  function askRead(f) {
+    if (!f?.conv) return;
+    if (T.asking && Date.now() - T.asking.at < 60000) { K.toast('Waiting for ' + T.asking.name + ' to answer…'); return; }
+    const ws = sockOf(f.conv);
+    if (ws?.readyState !== 1) { K.toast('Not connected yet. Try again in a moment.', 'error'); return; }
+    ws.send(JSON.stringify({ t: 'ask' }));
+    T.asking = { conv: f.conv, user: f.id, name: f.name, at: Date.now() };
+    clearTimeout(askT); askT = setTimeout(() => { if (T.asking?.conv === f.conv) { T.asking = null; paintAsk(); K.toast(f.name + " didn't answer."); } }, 60000);
+    K.toast('Asked ' + f.name + ' to read together. Waiting for them…', 'ok');
+    paintAsk();
+  }
+  T.askRead = askRead;
+  // the button: in the friends list (just the icon), the direct chat and profiles
+  T.askBtn = (f, small) => { const w = T.asking?.user === f.id; return el('button.btn.small.tg-askbtn' + (small ? '.icon' : '.primary'), { type: 'button', disabled: w, title: w ? 'Asked ' + f.name + '. Waiting for them…' : 'Ask ' + f.name + ' to read together', 'aria-label': 'Ask ' + f.name + ' to read together', onclick: e => { e.stopPropagation(); askRead(f); } }, icon('users'), small ? null : w ? 'Asked…' : 'Ask to read together'); };
+  function answered(conv, m) {
+    if (!T.asking || T.asking.user !== m.user) return;
+    const n = T.asking.name; T.asking = null; clearTimeout(askT); paintAsk();
+    if (!m.ok) { K.toast(m.why === 'notreading' ? n + ' stopped reading. Ask again when they open a chapter.' : n + " can't read together right now."); return; }
+    K.toast(n + ' said yes! Joining…', 'ok');
+    joinFriend(conv, m.user, 20000);
+  }
+  // a friend asks you: a pop-up, wherever you are in Koru (also on your other devices; answering on one puts it away on all)
+  function asked(conv, m) {
+    const f = T.friends.find(x => x.id === m.user) || { id: m.user, name: m.name, conv };
+    const reply = (ok, why) => { try { sockOf(conv)?.send(JSON.stringify({ t: 'ask-reply', id: m.id, ok, why })); } catch {} };
+    if (T.profile?.status === 'dnd') { reply(false, 'busy'); return; }
+    if (T.links.has(conv)) { reply(true); return; }   // already reading together with them
+    askCard?.close();
+    document.querySelector('.tg-invite')?.remove();
+    const p = K.readerPos?.();
+    const letBoth = el('input', { type: 'checkbox', checked: both() });
+    const card = el('div.tg-invite.tg-askc.glass', { role: 'alertdialog', 'aria-label': f.name + ' wants to read with you' },
+      face({ ...f, presence: 'online' }, '', false),
+      el('div.tg-it', el('b', { text: f.name + ' wants to read with you' }), el('span', { text: p ? p.title + ' · ' + p.chapterName : 'Open a chapter to read together' }),
+        el('label.tg-askboth', letBoth, el('span', { text: 'Let ' + f.name + ' turn the pages too' }))),
+      el('div.tg-askbtns', el('button.btn.small.primary', { onclick: () => yes() }, icon('users'), 'Read together'), el('button.btn.small', { onclick: () => no() }, 'Not now')));
+    let t = 0;
+    const close = () => { clearTimeout(t); card.remove(); if (askCard === me2) askCard = null; };
+    const me2 = askCard = { id: m.id, close };
+    const yes = () => { close(); if (!K.readerPos?.()) { reply(false, 'notreading'); K.toast('Open a chapter first, then ask ' + f.name + ' to try again.'); return; } reply(true); hostWith(f, letBoth.checked); };
+    const no = () => { close(); reply(false); };
+    t = setTimeout(() => { close(); reply(false, 'missed'); }, 45000);
+    document.body.append(card);
+    try { navigator.vibrate?.(30); } catch {}
+    try { if ((document.hidden || !document.hasFocus()) && typeof Notification !== 'undefined' && Notification.permission === 'granted') new Notification(f.name + ' wants to read with you', { body: 'Open Koru to say yes' }).onclick = () => window.focus?.(); } catch {}
+  }
+  // say yes: you host, they follow; `letBoth`: they can turn the pages too
+  function hostWith(f, letBoth) {
+    setCfg({ both: !!letBoth });
+    if (T.follow) stopFollow(true);
+    if (!T.hosting) { T.hosting = true; lastSent = ''; clearInterval(posT); posT = setInterval(() => sharePos(), 150); }
+    if (!T.links.has(f.conv)) linkUp(f.conv, f.name); else sharePos(true);
+    K.toast('Reading together with ' + f.name + (letBoth ? ' · you both turn the pages' : ' · only you turn the pages'), 'ok');
+    paintPill(); paintReaderBtn(); pushStats(true);
+  }
 
   // ---------- reading together ----------
   let posT = 0, lastSent = '', driveUntil = 0, quietUntil = 0, drove = false, driveT = 0;
@@ -454,7 +577,7 @@
     try { if (l.ws?.readyState === 1) l.ws.send(JSON.stringify({ t: 'pos', pos: null })); l.ws?.close(); } catch {}
     if (T.hosting && !T.links.size) { stopHosting(); paintReaderBtn(); K.toast('Stopped reading together'); } else paintPill();
   }
-  function stopHosting() { for (const c of [...T.links.keys()]) { const l = T.links.get(c); l.stop = true; clearTimeout(l.retry); clearInterval(l.ping); try { if (l.ws?.readyState === 1) l.ws.send(JSON.stringify({ t: 'pos', pos: null })); l.ws?.close(); } catch {} } T.links.clear(); if (T.hosting) { T.hosting = false; clearInterval(posT); lastSent = ''; paintPill(); } }
+  function stopHosting() { for (const c of [...T.links.keys()]) { const l = T.links.get(c); l.stop = true; clearTimeout(l.retry); clearInterval(l.ping); try { if (l.ws?.readyState === 1) l.ws.send(JSON.stringify({ t: 'pos', pos: null })); l.ws?.close(); } catch {} } T.links.clear(); if (T.hosting) { T.hosting = false; clearInterval(posT); lastSent = ''; paintPill(); paintReaderBtn(); } }
   async function hostFriends() {
     if (T.hosting) { stopHosting(); K.toast('Stopped reading together'); paintReaderBtn(); pushStats(true); return; }
     const list = T.friends.filter(f => f.conv);
@@ -486,11 +609,12 @@
     const r = T.rt[key]; if (!r?.pos) { K.toast(nameOf(key) + ' isn\'t reading right now.'); return; }
     if (T.hosting) T.toggleHost();
     T.follow = key; T.paused = false;
+    document.querySelector('.tg-invite:not(.tg-askc)')?.remove();
     K.readerGoto?.(r.pos);
-    paintPill();
+    paintPill(); paintReaderBtn();
   }
   T.followUser = follow;
-  function stopFollow(quiet) { if (!T.follow) return; T.follow = null; T.paused = false; clearInterval(driveT); driveT = 0; if (drove) { drove = false; send({ t: 'pos', pos: null }); } paintPill(); if (!quiet) K.toast('Stopped following'); }
+  function stopFollow(quiet) { if (!T.follow) return; T.follow = null; T.paused = false; clearInterval(driveT); driveT = 0; if (drove) { drove = false; send({ t: 'pos', pos: null }); } paintPill(); paintReaderBtn(); if (!quiet) K.toast('Stopped following'); }
   // can the person you follow be moved by you? (they started with both turning the pages)
   const shared = () => !!(T.follow && T.rt[T.follow]?.pos?.both);
   // you scrolled, tapped or pressed a key in the pages
@@ -522,9 +646,19 @@
     if (T.hosting) T.toggleHost();
     if (T.follow) stopFollow(true);
   }, 300));
+  // On phones the bar fades away after 5 seconds (it covers the pages); it comes back when something changes, and stays
+  // while you're paused so "Catch up" is there. Stopping is in the hold-the-page menu: "Stop read together".
+  let pillSig = '', pillT = 0;
+  function pillFade(pill) {
+    if (!document.documentElement.classList.contains('android')) return;
+    const sig = pill.textContent + (T.paused ? '|p' : '');
+    if (sig === pillSig) return;
+    pillSig = sig; clearTimeout(pillT); pill.classList.remove('tg-hide');
+    if (!T.paused) pillT = setTimeout(() => pill.classList.add('tg-hide'), 5000);
+  }
   function paintPill() {
     let pill = document.querySelector('.tg-pill');
-    if (!T.hosting && !T.follow) { pill?.remove(); return; }
+    if (!T.hosting && !T.follow) { pill?.remove(); pillSig = ''; clearTimeout(pillT); return; }
     if (!pill) { pill = el('div.tg-pill.glass'); document.body.append(pill); }
     const others = T.members.filter(m => m.online && m.id !== meId()).map(m => m.name);
     const bothBtn = () => el('button.btn.small.tg-both' + (both() ? '.on' : ''), { title: both() ? 'Both of you can turn the pages. Click so only you can.' : 'Only you turn the pages. Click so both of you can.', 'aria-pressed': String(both()), onclick: () => { setCfg({ both: !both() }); sharePos(true); paintPill(); K.toast(both() ? 'Both of you can turn the pages' : 'Only you turn the pages now', 'ok'); } }, icon('users'), both() ? 'Both turn pages' : 'Only me');
@@ -535,9 +669,13 @@
     else pill.replaceChildren(...[el('i.tg-live' + (T.paused ? '.off' : '')), el('span', { text: (T.paused ? 'Paused · ' : 'Following ') + nameOf(T.follow) }),
       T.paused ? el('button.btn.small.primary', { onclick: () => { T.paused = false; const r = T.rt[T.follow]; if (r?.pos) K.readerGoto?.(r.pos); paintPill(); } }, 'Catch up') : null,
       el('button.btn.small', { onclick: () => stopFollow() }, 'Stop')].filter(Boolean));
+    pillFade(pill);
   }
-  T.readerButton = () => inCrew() || dms() ? el('button.btn.icon.tg-rbtn' + (T.hosting ? '.on' : ''), { title: 'Read together: ' + (dms() ? 'friends you pick' : 'your crew') + ' can follow your page', onclick: () => T.toggleHost() }, icon('users')) : null;
-  function paintReaderBtn() { document.querySelectorAll('.tg-rbtn').forEach(b => b.classList.toggle('on', T.hosting)); }
+  // while reading together (hosting or following) it's "Stop read together" (also in the phone's hold-the-page menu)
+  const together = () => !!(T.hosting || T.follow);
+  const rbTitle = () => together() ? 'Stop read together' : 'Read together: ' + (dms() ? 'friends you pick' : 'your crew') + ' can follow your page';
+  T.readerButton = () => inCrew() || dms() ? el('button.btn.icon.tg-rbtn' + (together() ? '.on' : ''), { title: rbTitle(), onclick: () => { if (T.follow && !T.hosting) stopFollow(); else T.toggleHost(); paintReaderBtn(); } }, icon('users')) : null;
+  function paintReaderBtn() { document.querySelectorAll('.tg-rbtn').forEach(b => { b.classList.toggle('on', together()); b.title = rbTitle(); }); }
 
   // ---------- your Koru info on your profile (streak, badges, chapters, top series) ----------
   let statsSent = '';
@@ -957,15 +1095,17 @@
     if (isDm()) {
       const f = T.members.find(m => m.id !== meId());
       v.who?.replaceChildren(...(f ? [face(f, '', true)] : []));
-      if (v.sub) v.sub.textContent = T.crew.closed ? 'Not friends any more' : !f ? '' : T.rt[String(f.id)]?.pos ? '📖 Reading ' + T.rt[String(f.id)].pos.title : f.custom || (f.online ? PRESENCE[f.presence] : f.last ? 'Last seen ' + K.ago(f.last) : 'Offline');
+      if (v.sub) v.sub.textContent = T.crew.closed ? 'Not friends any more' : !f ? '' : T.rt[String(f.id)]?.pos ? '📖 Reading ' + T.rt[String(f.id)].pos.title : T.doing.get(f.id) ? '📖 Reading ' + T.doing.get(f.id).title : f.custom || (f.online ? PRESENCE[f.presence] : f.last ? 'Last seen ' + K.ago(f.last) : 'Offline');
     }
     v.status.textContent = T.state === 'on' ? '' : T.state === 'connecting' ? 'Connecting…' : 'Offline, reconnecting…';
   }
   function paintReading() {
     const v = T.view; if (!v?.reading?.isConnected) return;
     const list = Object.entries(T.rt).filter(([k, r]) => k !== String(meId()) && r.pos);
+    const f = isDm() && !T.crew?.closed ? friendOf(cfg().crew) : null, d = f && !T.rt[String(f.id)] ? T.doing.get(f.id) : null;
     v.reading.replaceChildren(...list.map(([k, r]) => el('div.tg-now', el('div.tg-who2', { text: '📖 ' + r.name + ' is reading now' }), card(r.pos, 'Open'),
-      el('button.btn.small.primary', { onclick: () => follow(k) }, icon('users'), 'Read with them'))));
+      el('button.btn.small.primary', { onclick: () => follow(k) }, icon('users'), 'Read with them'))),
+      ...(d ? [el('div.tg-now', el('div.tg-who2', { text: '📖 ' + f.name + ' is reading' }), card(d, 'Open'), T.askBtn(f))] : []));
   }
   function paintTyping() {
     const v = T.view; if (!v?.typing?.isConnected) return;
@@ -1222,6 +1362,7 @@
       el('hr'),
       item('pencil', 'Edit Profile', editProfile),
       item('users', 'View Profile', () => showProfile(meId(), ev.currentTarget || document.body)),
+      dms() ? el('button.tg-mi', { role: 'menuitemcheckbox', 'aria-checked': String(shareDoing()), title: 'While you read a chapter, your friends see its name and can ask to read together', onclick: () => { close(); setCfg({ showReading: !shareDoing() }); tellDoing(true); K.toast(shareDoing() ? 'Friends can see what you read' : "Friends don't see what you read now", 'ok'); } }, icon(shareDoing() ? 'check' : 'book'), el('span', { text: "Show friends what I'm reading" + (shareDoing() ? ' ✓' : '') })) : null,
       ...(dms() ? [item('lock', 'Blocked People', () => K.friends.blocked())] : crewItems(ev, item)),
       T.crew && !dms() ? item('plus', 'Add New Crew', () => { T.makeNew = true; route(); }) : null,
       el('hr'),
@@ -1252,7 +1393,8 @@
   function profileCard(p, id, preview) {
     const s = p.stats || {};
     const fconv = dms() ? T.friends.find(f => f.id === id)?.conv : null;
-    const reading = T.rt[String(id)]?.pos || (fconv && T.live.get(fconv)?.reading) || (id === meId() && T.hosting ? K.readerPos?.() : null);
+    const hosting = T.rt[String(id)]?.pos || (fconv && T.live.get(fconv)?.reading) || null, alone = id !== meId() && !hosting && fconv ? T.doing.get(id) : null;
+    const reading = hosting || alone || (id === meId() && T.hosting ? K.readerPos?.() : null);
     const banner = el('div.tg-banner', { style: { background: p.color || `hsl(${hue(id)} 45% 35%)` } }, p.banner ? el('img', { src: p.banner, alt: '' }) : null);
     const th = Array.isArray(p.theme) ? p.theme : null;
     return [el('div.tg-pwrap' + (th ? '.themed' : ''), { style: th ? { background: `linear-gradient(180deg, ${th[0]}, ${th[1]})`, '--ring': th[0] } : {} },
@@ -1269,7 +1411,7 @@
           el('div', el('b', { text: '🔥 ' + (s.streak || 0) }), el('small', { text: 'day streak' })),
           el('div', el('b', { text: String(s.chapters || 0) }), el('small', { text: 'chapters' })),
           el('div', el('b', { text: (s.hours || 0) + 'h' }), el('small', { text: 'reading' }))),
-        reading ? el('div.tg-psec', el('small', { text: 'READING NOW' }), card(reading, 'Open'), id !== meId() && (T.rt[String(id)] || fconv) ? el('button.btn.small.primary', { onclick: () => { document.querySelector('.tg-prof')?.remove(); if (fconv && !T.rt[String(id)]) joinFriend(fconv, id); else follow(id); } }, icon('users'), 'Read with them') : null)
+        reading ? el('div.tg-psec', el('small', { text: 'READING NOW' }), card(reading, 'Open'), alone ? T.askBtn(T.friends.find(f => f.id === id)) : id !== meId() && hosting && (T.rt[String(id)] || fconv) ? el('button.btn.small.primary', { onclick: () => { document.querySelector('.tg-prof')?.remove(); if (fconv && !T.rt[String(id)]) joinFriend(fconv, id); else follow(id); } }, icon('users'), 'Read with them') : null)
           : s.reading ? el('div.tg-psec', el('small', { text: 'LAST READ TOGETHER' }), el('span', { text: s.reading.title + ' · ' + s.reading.chapterName })) : null,
         p.bio ? el('div.tg-psec', el('small', { text: 'ABOUT ME' }), el('p', { text: p.bio })) : null,
         s.top?.length ? el('div.tg-psec', el('small', { text: 'TOP SERIES' }), el('div.tg-ptop', ...s.top.map(t => el('button', { title: t.title, onclick: () => { if (K.providers[t.provider]) { document.querySelector('.tg-prof')?.remove(); K.go(`/series/${t.provider}/${encodeURIComponent(t.slug)}`); } } },

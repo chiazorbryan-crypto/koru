@@ -2,6 +2,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- a phone notification when a friend messages you while you read (web/js/together.js, backend/Phone.java) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:label="Koru"
@@ -53,6 +55,11 @@
             android:icon="@mipmap/ic_look_neonnight" android:roundIcon="@mipmap/ic_look_neonnight">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity-alias>
+        <!-- Lets Koru see which song is playing, once you allow it (the reader's song chip). Reads no notifications. -->
+        <service android:name=".KoruMediaListener" android:label="Koru: show your song while reading"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:exported="true">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService" /></intent-filter>
+        </service>
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="app.koru.reader.files"

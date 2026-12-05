@@ -3,7 +3,7 @@
 'use strict';
 (function () {
   const { el, icon } = K;
-  const DEFAULTS = { mode: 'strip', rtl: false, gap: 0, width: 760, autoNext: true, preload: 4, tapZones: true, ambient: true, ambStrength: 55, ambBlur: 90, ambMode: 'page', ambSat: 170, ambEase: 45, ambCalm: true, fps: false, zen: false, autoSpeed: 90, autoSecs: 8, autoStart: false, autoDl: 1, autoDlClean: true, countdown: true, clock: true,
+  const DEFAULTS = { mode: 'strip', rtl: false, gap: 0, width: 760, autoNext: true, preload: 4, tapZones: true, ambient: true, ambStrength: 55, ambBlur: 90, ambMode: 'page', ambSat: 170, ambEase: 45, ambCalm: true, fps: false, zen: false, autoSpeed: 90, autoSecs: 8, autoStart: false, autoDl: 1, autoDlClean: true, countdown: true, clock: true, msgNotify: true, songChip: true,
     night: false, nightWarm: 50, nightDim: 80, nightAuto: false, nightFrom: 21, nightTo: 7, spread: 'auto', spreadCover: true };
   K.readerSettings = () => ({ ...DEFAULTS, ...(K.data.settings.reader || {}) });
   const setReader = patch => { K.data.settings.reader = { ...K.readerSettings(), ...patch }; K.save('settings'); };
@@ -1397,6 +1397,8 @@
         el('div.ctl', el('div.lab', 'Zen mode', el('small', { text: 'Full screen, just the pages. Z or Esc to leave' })),
           el('button.btn.small', { onclick: () => K.toggleZen() }, icon('zen'), 'Enter')),
         tog('Show the time', 'clock', 'A small clock in the top bar, and in the corner when the bars hide', true),
+        tog('Message notifications while reading', 'msgNotify', K.info?.platform === 'android' ? 'A phone notification when a friend messages you. Off: read without interruptions' : 'A Windows notification when a friend messages you. Off: read without interruptions'),
+        K.native?.() ? tog('Show the song when you tap the page', 'songChip', 'What you\'re listening to (Spotify, YouTube Music, YouTube, Boomplay…) for a moment when you tap') : null,
         tog('Show frame rate', 'fps', 'A small meter in the corner, to check for lag', true)));
     }
 

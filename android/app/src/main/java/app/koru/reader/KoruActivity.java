@@ -126,6 +126,7 @@ public class KoruActivity extends Activity implements KoruBackend.Opener {
 
         if (state != null) web.restoreState(state);
         else web.loadUrl(ORIGIN + "/index.html");
+        goFrom(getIntent());   // opened by tapping a message notification
     }
 
     // The page's WebView. Made again (at the same spot) if Android ends it to free memory, instead of Koru closing.
@@ -203,6 +204,15 @@ public class KoruActivity extends Activity implements KoruBackend.Opener {
     // the icon switches only while Koru is off the screen: some launchers close an app whose icon changes
     @Override protected void onStop() { super.onStop(); KoruIcons.apply(this); }
     @Override protected void onResume() { super.onResume(); web.onResume(); }
+    // a message notification was tapped (backend/Phone.java): open that chat
+    @Override protected void onNewIntent(Intent i) { super.onNewIntent(i); setIntent(i); goFrom(i); }
+    private void goFrom(Intent i) {
+        String go = i == null ? null : i.getStringExtra("koru_go");
+        if (go == null || web == null || !go.matches("^/chat(/[A-Za-z0-9_-]{1,64})?$")) return;
+        i.removeExtra("koru_go");
+        String js = "(function(){var g=" + org.json.JSONObject.quote(go) + ",n=0;(function t(){if(window.K&&K.go&&K.data){K.go(g)}else if(n++<40)setTimeout(t,250)})()})()";
+        web.evaluateJavascript(js, null);
+    }
     @Override protected void onDestroy() { web.destroy(); super.onDestroy(); }
 
     // Back: the page decides first (close the reader, a sheet, or go back a page); at the Library it leaves.

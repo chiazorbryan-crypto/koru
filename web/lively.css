@@ -137,3 +137,19 @@ html.nogpu:not(.lite) .cele.out, html.nogpu:not(.lite) .foxpop.out { animation: 
 .streak.restore { background: linear-gradient(90deg, rgba(80, 220, 160, .2), rgba(60, 160, 255, .18)); border-color: rgba(90, 210, 170, .45); }
 .streak.pausebtn { background: rgba(255, 255, 255, .05); border-color: var(--edge, rgba(255, 255, 255, .16)); font-weight: 500; opacity: .85; }
 .streak.pausebtn:hover, .streak.restore:hover { opacity: 1; filter: brightness(1.15); }
+
+/* the song you're listening to, for a moment after a tap in the reader (songchip.js). See-through, but in a deep accent
+   colour with white text so it reads on white manga pages as well as dark ones. */
+.rd-song { position: fixed; z-index: 140; left: 50%; display: flex; align-items: center; gap: 9px; max-width: min(420px, calc(100vw - 32px));
+  padding: 7px 14px 7px 9px; border-radius: 999px; pointer-events: none; color: #fff;
+  background: color-mix(in srgb, color-mix(in srgb, var(--accent-solid, #7c6cff) 70%, #000) 78%, transparent);
+  border: 1px solid rgba(255,255,255,.28); box-shadow: 0 6px 18px -6px rgba(0,0,0,.45); text-shadow: 0 1px 2px rgba(0,0,0,.35);
+  opacity: 0; transform: translate(-50%, -8px); transition: opacity .3s ease, transform .3s ease; }
+.rd-song.in { opacity: 1; transform: translate(-50%, 0); }
+.rd-song-ic { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; font-style: normal; font-size: 14px;
+  background: rgba(255,255,255,.2); }
+.rd-song-t { display: flex; flex-direction: column; min-width: 0; line-height: 1.2; }
+.rd-song-t b, .rd-song-t span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rd-song-t b { font-size: 13.5px; font-weight: 650; }
+.rd-song-t span { font-size: 12px; opacity: .85; }
+@media (prefers-reduced-motion: reduce) { .rd-song { transition: opacity .2s; transform: translate(-50%, 0); } }

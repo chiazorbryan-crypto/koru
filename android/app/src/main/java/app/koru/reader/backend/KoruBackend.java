@@ -32,6 +32,7 @@ import java.util.regex.Pattern;
  *   POST /k/open-external {url}, /k/open-downloads, /k/window-icon, /k/fullscreen, /k/relaunch
  *   /k/sync/*                       GitHub sync (no folder mode on Android)
  *   /k/app-update/*                 updates from the GitHub releases' .apk
+ *   GET  /k/media, /k/media/access, POST /k/media/access, POST /k/notify   the song playing, and message notifications (Phone.java)
  *
  * handle() is safe to call from several WebView threads at once and never returns null.
  */
@@ -212,6 +213,10 @@ public final class KoruBackend {
           "status", Js.obj("gpu_compositing", "enabled", "rasterization", "enabled"), "devices", new org.json.JSONArray()));
       if (method.equals("PUT")) return Res.json(200, Js.obj("saved", now));   // nothing to change on Android
     }
+    if (p.equals("/k/media") && method.equals("GET")) return Res.json(200, Phone.media(ctx));
+    if (p.equals("/k/media/access") && method.equals("GET")) return Res.json(200, Js.obj("granted", Phone.access(ctx)));
+    if (p.equals("/k/media/access") && method.equals("POST")) return Res.json(200, Phone.openAccess(ctx, Js.parseBody(body).optBoolean("appInfo", false)));
+    if (p.equals("/k/notify") && method.equals("POST")) return Res.json(200, Phone.notify(ctx, Js.parseBody(body)));
     if (p.equals("/k/window-icon") && method.equals("POST")) return Res.ok();
     if (p.equals("/k/open-downloads") && method.equals("POST")) return Res.ok();
     if (p.equals("/k/fullscreen") && method.equals("POST")) return Res.ok();

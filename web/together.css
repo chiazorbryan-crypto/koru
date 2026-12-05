@@ -240,6 +240,18 @@ html.nogpu .tg-dots i { animation: none; }
 /* ---------- in the reader ---------- */
 .tg-rbtn.on { color: var(--on-accent); background: var(--accent-grad); }
 .tg-pill { position: fixed; z-index: 150; left: 50%; bottom: 74px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 6px 8px 6px 14px; border-radius: 99px; font-size: .88em; white-space: nowrap; }
+/* phones: the read-together bar fades away after 5 seconds (together.js pillFade) */
+.tg-pill { transition: opacity .35s ease, transform .35s ease; }
+.tg-pill.tg-hide { opacity: 0; transform: translate(-50%, 14px); pointer-events: none; }
+/* "Ask to read together": the pop-up for the one who's reading, and the buttons */
+.tg-askc { flex-wrap: wrap; align-items: center; }
+.tg-askc .tg-it { flex: 1 1 180px; min-width: 0; }
+.tg-askc .tg-askboth { display: flex; align-items: center; gap: 6px; margin-top: 6px; font-size: .85em; cursor: pointer; }
+.tg-askc .tg-askboth input { margin: 0; accent-color: var(--accent-solid, #7c6cff); }
+.tg-askbtns { display: flex; gap: 6px; margin-left: auto; }
+.tg-frow .tg-askbtn.icon { flex: none; width: 30px; height: 30px; padding: 0; }
+.tg-askbtn:disabled { opacity: .6; }
+@media (prefers-reduced-motion: reduce) { .tg-pill { transition: none; } }
 .tg-live { width: 9px; height: 9px; border-radius: 50%; background: #3ee6a0; box-shadow: 0 0 10px #3ee6a0; }
 .tg-live.off { background: #ffb547; box-shadow: none; }
 .tg-invite { position: fixed; z-index: 160; right: 18px; bottom: 18px; display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: var(--radius); max-width: min(440px, calc(100vw - 36px)); }

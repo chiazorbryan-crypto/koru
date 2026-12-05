@@ -12,7 +12,7 @@
     const open = T.crew?.id === f.conv, l = T.live.get(f.conv) || {};
     const m = ((open ? T.members : l.members) || []).find(x => x.id === f.id);
     const lastMsg = open ? [...T.msgs].reverse().find(x => x.id && !x.deleted) : l.last;
-    return { presence: m?.presence || 'offline', custom: m?.custom ?? f.custom, reading: open ? T.rt[String(f.id)]?.pos || null : l.reading || null, last: lastMsg || null, unread: open ? !T.chatOpen() && T.unread() > 0 : !!l.unread, open };
+    return { presence: m?.presence || 'offline', custom: m?.custom ?? f.custom, reading: open ? T.rt[String(f.id)]?.pos || null : l.reading || null, doing: T.doing?.get(f.id) || null, last: lastMsg || null, unread: open ? !T.chatOpen() && T.unread() > 0 : !!l.unread, open };
   }
 
   async function act(path, method, body) {
@@ -90,9 +90,9 @@
   // ---------- the list on the left ----------
   function row(p, sub, ...tail) { return el('div.tg-frow', { onclick: e => T.showProfile(p.id, e.currentTarget) }, T.face({ ...p, presence: 'offline' }), el('div.tg-mtext', el('b', { text: p.name }), el('small', { text: sub })), el('div.tg-fbtns', ...tail)); }
   function friendRow({ f, n }) {
-    const sub = n.reading ? '📖 ' + n.reading.title : n.last ? (n.last.user === T.meId() ? 'You: ' : '') + String(T.preview(n.last) || '').slice(0, 60) : n.custom || (n.presence === 'offline' ? '@' + f.login : T.PRESENCE[n.presence]);
+    const sub = n.reading ? '📖 ' + n.reading.title : n.doing ? '📖 ' + n.doing.title + (n.doing.chapterName ? ' · ' + n.doing.chapterName : '') : n.last ? (n.last.user === T.meId() ? 'You: ' : '') + String(T.preview(n.last) || '').slice(0, 60) : n.custom || (n.presence === 'offline' ? '@' + f.login : T.PRESENCE[n.presence]);
     return el('div.tg-frow.tg-friend' + (n.open && document.querySelector('.tg-dm.open') ? '.cur' : '') + (n.unread ? '.new' : ''), { role: 'button', tabIndex: 0, dataset: { id: f.id }, onclick: () => chat(f), onkeydown: e => { if (e.key === 'Enter') chat(f); } },
-      T.face({ ...f, presence: n.presence }, '', true), el('div.tg-mtext', el('b', { text: f.name }), el('small', { text: sub })), n.unread ? el('i.tg-newdot', { title: 'New message' }) : null);
+      T.face({ ...f, presence: n.presence }, '', true), el('div.tg-mtext', el('b', { text: f.name }), el('small', { text: sub })), n.doing && !n.reading && n.presence !== 'offline' && T.askBtn ? T.askBtn(f, true) : null, n.unread ? el('i.tg-newdot', { title: 'New message' }) : null);
   }
   const head = (t, n) => el('small.tg-mhead', { text: t + (n ? ' — ' + n : '') });
   function list(side) {

@@ -15,13 +15,30 @@
     { id: 'music', name: 'Music', ic: 'music', sub: 'Songs from YouTube Music inside Koru: how the player shows, volume and your Glasswave library.', has: ['Music'] },
     { id: 'about', name: 'About', ic: 'sparkle', sub: 'Your version and updates.', has: ['About'] }
   ];
+  // "Show the song when you tap the page" (songchip.js). On Android the phone has to let Koru see what's playing.
+  function songRow(ro, setR) {
+    const t = toggle('Show the song when you tap the page', ro.songChip, v => { setR({ songChip: v }); paint(); }, 'Tap while reading: the song and artist you\'re listening to (Spotify, YouTube Music, YouTube, Boomplay, Audiomack…) show for a moment, then fade');
+    if (K.info?.platform !== 'android') return t;
+    const note = el('div.row.songacc', { style: { marginTop: '6px', alignItems: 'center', gap: '8px', flexWrap: 'wrap' } });
+    const paint = async () => {
+      if (K.readerSettings().songChip === false || !K.songChip) { note.replaceChildren(); return; }
+      const ok = await K.songChip.access();
+      note.replaceChildren(ok ? el('small.muted', { text: 'Koru can see what\'s playing.' })
+        : el('small.muted', { text: 'Your phone asks first: allow Koru to see what\'s playing. Koru only reads the song and artist, never your notifications.' }),
+        ok ? null : el('button.btn.small.primary', { onclick: async () => { await K.songChip.allow(); setTimeout(paint, 1500); } }, icon('check'), 'Allow'),
+        ok ? null : el('small.muted', { text: 'If the switch is greyed out ("Restricted setting"): open App info, tap ⋮ → Allow restricted settings, then tap Allow again.' }),
+        ok ? null : el('button.btn.small', { onclick: () => K.api.post('/k/media/access', { appInfo: true }).catch(() => {}) }, icon('settings'), 'App info'));
+    };
+    paint(); document.addEventListener('visibilitychange', () => { if (!document.hidden && note.isConnected) paint(); });
+    t.append(note); return t;
+  }
   // the Reader panel's many rows, sorted into smaller cards (each row keeps working: it's moved, not rebuilt)
   const READER_CARDS = [
     ['Pages and layout', 'pages', 'How pages sit on the screen.', ['Layout', 'Page width', 'Gap between pages', 'Right to left', 'Two pages side by side', 'First page alone', 'Tap sides to turn', 'Zen mode']],
     ['Moving through chapters', 'scroll', 'Auto-scroll, what comes next, and saving ahead.', ['Auto-scroll speed', 'Auto page turn', 'Start auto-scroll on every chapter', 'Next-chapter countdown', 'Keep reading into the next chapter', 'Pages to load ahead', 'Download next chapters while reading', 'Remove those after reading']],
     ['Ambient light', 'sparkle', 'The colours of the page glowing around it.', ['Ambient light', 'Ambient follows', 'Ambient strength', 'Ambient softness', 'Ambient colour', 'Ambient smoothness', 'Calm bright pages']],
     ['Night filter', 'eyeoff', 'Warmer, dimmer pages at night.', ['Night filter', 'Night warmth', 'Night brightness', 'Turn the night filter on by itself', 'Night starts at', 'Night ends at']],
-    ['While you read', 'book', 'Sounds, sharpening, translation and little extras.', []]
+    ['While you read', 'book', 'Sounds, sharpening, translation, messages, your song and little extras.', []]
   ];
   function splitReader(p) {
     const rows = [...p.querySelectorAll(':scope > .ctl, :scope > *:not(h3):not(p)')];
@@ -86,6 +103,8 @@
         select('Night ends at', Array.from({ length: 24 }, (_, h) => [String(h), new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: 'numeric' })]), String(ro.nightTo), v => setR({ nightTo: Number(v) })),
         toggle('Show the time', ro.clock, v => setR({ clock: v }),'A small clock while you read: in the top bar, and in the corner when the bars hide as you scroll or in zen mode'),
         toggle('Show frame rate', ro.fps, v => setR({ fps: v }), 'A small meter while reading, to check for lag'),
+        toggle('Message notifications while reading', ro.msgNotify, v => setR({ msgNotify: v }), (K.info?.platform === 'android' ? 'A phone notification' : 'A Windows notification') + ' with who messaged you and what they said, while you read. Off: read without interruptions'),
+        K.native?.() ? songRow(ro, setR) : null,
         select('Download next chapters while reading', [['0', 'Off'], ['1', 'Next chapter'], ['2', 'Next 2 chapters'], ['3', 'Next 3 chapters']], String(ro.autoDl), v => setR({ autoDl: Number(v) })),
         toggle('Remove those after reading', ro.autoDlClean, v => setR({ autoDlClean: v }), 'Chapters Koru saved by itself are deleted once read. Ones you download yourself always stay')));
 
