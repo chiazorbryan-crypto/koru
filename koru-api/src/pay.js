@@ -33,6 +33,19 @@ async function paystack(env, path, body) {
   return j.data;
 }
 
+// When a checkout won't start: what Paystack says about this key, to tell a wrong key from a setting (audit 'koins.pay.diag',
+// at most once an hour). Which key (its last 4 characters only), whether its business has any transactions and which
+// currencies, and whether a checkout starts without the card-only limit, or for a small amount. The two test checkouts are
+// never paid: Paystack lists them as abandoned.
+async function payDiag(env, email, amount) {
+  const raw = async (path, body) => { const r = await fetch(API(env) + path, { method: body ? 'POST' : 'GET', headers: { Authorization: 'Bearer ' + env.PAYSTACK_SECRET, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined }); const j = await r.json().catch(() => ({})); return { ok: r.ok && !!j.status, said: String(j.message || r.status).slice(0, 120), j }; };
+  const tx = await raw('/transaction?perPage=1'), bal = await raw('/balance');
+  const anyWay = await raw('/transaction/initialize', { email, amount, currency: 'NGN', reference: 'KRPDIAG_A' + rand(10).toUpperCase() });
+  const small = await raw('/transaction/initialize', { email, amount: 10000, currency: 'NGN', channels: ['card'], reference: 'KRPDIAG_S' + rand(10).toUpperCase() });
+  return { key: String(env.PAYSTACK_SECRET || '').slice(0, 8) + '…' + String(env.PAYSTACK_SECRET || '').slice(-4), transactions: tx.ok ? tx.j.meta?.total ?? null : tx.said,
+    currencies: bal.ok ? (bal.j.data || []).map(b => b.currency) : bal.said, withoutCardOnly: anyWay.ok ? 'started' : anyWay.said, card100Naira: small.ok ? 'started' : small.said };
+}
+
 // what each pack costs in Naira today: the dollar price at today's rate, rounded up to ₦50 (Paystack adds its fee at checkout)
 export async function packPrices(env, ctx) {
   const r = await (await rates(env, ctx)).json().catch(() => ({}));
@@ -151,6 +164,8 @@ export async function pay({ env, req, path, M, me, url, ctx, audit }) {
       const said = String(e.message || '').slice(0, 200);
       await st(env, "UPDATE koin_payments SET status = 'failed' WHERE reference = ?", reference).run();
       await audit?.(env, me.id, 'koins.pay.start.failed', reference, { said, mode });
+      if (!(await one(env, "SELECT 1 AS x FROM audit_log WHERE action = 'koins.pay.diag' AND at > ?", Date.now() - 3600e3)))
+        await audit?.(env, me.id, 'koins.pay.diag', reference, await payDiag(env, email, amount).catch(x => ({ error: String(x.message).slice(0, 120) })));
       return err(502, 'Paystack didn\'t start the payment' + (said ? `: ${said}` : '.') + ' Try again later.');
     }
     return json({ ok: true, reference, url: d.authorization_url, ngn: price.ngn, koins: p.koins, mode });
