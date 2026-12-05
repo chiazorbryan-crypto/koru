@@ -242,7 +242,7 @@
     const out = el('p.err', { hidden: true });
     const say = t => { out.hidden = !t; out.textContent = t || ''; };
     dialog(close => [el('div.k-dlg-coin', K.koin(56, '.spin')), el('h3', { text: 'Send Koins' }),
-      g.owner ? el('p.muted', { text: 'Send a gift to anyone's Koru ID. As Koru's owner you can send any of your Koins, any amount, as often as you like. They arrive as free Koins.' }) : el('p.muted', { text: `Send a gift to anyone's Koru ID. Only Koins you bought or earned can be sent, up to ${fmt(g.max)} at a time and ${fmt(g.day)} a day. They arrive as free Koins: for spending, not for sending on.` }),
+      g.owner ? el('p.muted', { text: 'Send a gift to anyone’s Koru ID. As Koru’s owner you can send any of your Koins, any amount, as often as you like. They arrive as free Koins.' }) : el('p.muted', { text: `Send a gift to anyone's Koru ID. Only Koins you bought or earned can be sent, up to ${fmt(g.max)} at a time and ${fmt(g.day)} a day. They arrive as free Koins: for spending, not for sending on.` }),
       el('div.k-dlg-sum', el('span', { text: 'You can send' }), amountEl(Math.max(0, can)), el('span', { text: 'Left today' }), g.owner ? el('b', { text: 'No limit' }) : amountEl(g.left)),
       el('label.k-field', el('span', { text: 'Their Koru ID' }), id), el('label.k-field', el('span', { text: 'Koins' }), n), el('label.k-field', el('span', { text: 'Note' }), note), out,
       el('div.row', { style: { justifyContent: 'flex-end', gap: '8px' } }, el('button.btn', { onclick: close }, 'Cancel'),
