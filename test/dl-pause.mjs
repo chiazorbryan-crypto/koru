@@ -16,9 +16,10 @@ try {
   for (const ch of ['c1', 'c2']) await call('POST', '/k/dl/start', { provider: 'mangadex', seriesSlug: 's1', seriesTitle: 'Series One', chapterSlug: ch, chapterName: 'Chapter ' + ch, pages: pages(ch, 40) });
   await call('POST', '/k/dl/start', { provider: 'mangadex', seriesSlug: 's2', seriesTitle: 'Series Two', chapterSlug: 'c1', chapterName: 'Chapter 1', pages: pages('s2c1', 10) });
   await until(async () => (await q()).find(j => j.chapterSlug === 'c1' && j.seriesSlug === 's1')?.done >= 8);
+  ok('two chapters download at once', (await q()).filter(j => j.state === 'downloading').length === 2, await q());
   const pr = await call('POST', '/k/dl/pause', { series: 'mangadex:s1' });
   ok('pause answers with the queue', pr.ok && pr.jobs.length === 3, pr);
-  ok('a waiting chapter of the series is paused at once', (await q()).find(j => j.chapterSlug === 'c2').state === 'paused');
+  ok('the other chapter of the series (two download at once) pauses too', await until(async () => (await q()).find(j => j.id === 'mangadex:s1:c2').state === 'paused'));
   ok('the running chapter stops after the pages in flight', await until(async () => (await q()).find(j => j.id === 'mangadex:s1:c1').state === 'paused'));
   const at = (await q()).find(j => j.id === 'mangadex:s1:c1').done;
   ok('…keeping the pages it has', at >= 8 && at < 40, at);

@@ -171,7 +171,7 @@ export function createBackend({ dataDir, downloadsDir, version = '0.0.0', platfo
 
   // ---------- downloads ----------
   const queue = [];          // jobs waiting or running, in order
-  let running = null;
+  const running = new Set();   // chapters downloading now
   const live = j => j.state === 'queued' || j.state === 'downloading' || j.state === 'paused';   // still in the queue
   const seriesKey = j => j.provider + ':' + j.seriesSlug;
 
@@ -180,7 +180,13 @@ export function createBackend({ dataDir, downloadsDir, version = '0.0.0', platfo
       chapterSlug: j.chapterSlug, done: j.done, total: j.pages.length, state: j.state, error: j.error || null, auto: !!j.auto };
   }
 
-  async function saveCover(job) {
+  const seriesLocks = new Map();   // one series.json write at a time per series
+  function saveCover(job) {
+    const key = job.provider + ':' + job.seriesSlug, p = (seriesLocks.get(key) || Promise.resolve()).then(() => saveCover1(job));
+    seriesLocks.set(key, p.catch(() => {}));
+    return p;
+  }
+  async function saveCover1(job) {
     const dir = seriesDir(job.provider, job.seriesSlug);
     await fsp.mkdir(dir, { recursive: true });
     const metaFile = path.join(dir, 'series.json');
@@ -225,7 +231,7 @@ export function createBackend({ dataDir, downloadsDir, version = '0.0.0', platfo
             files[i] = name; job.bytes += buf.length; job.done++;
             lastErr = null;
             break;
-          } catch (e) { lastErr = e; await new Promise(r => setTimeout(r, 800 * (attempt + 1))); }
+          } catch (e) { lastErr = e; if (attempt < 2 && !job.cancelled) await new Promise(r => setTimeout(r, 800 * (attempt + 1))); }
         }
         if (lastErr) throw lastErr;
       }
@@ -254,13 +260,20 @@ export function createBackend({ dataDir, downloadsDir, version = '0.0.0', platfo
     }
   }
 
+  // Two chapters download at once, like the phone app (3 pages at a time each); a series' own files are written one at a time.
+  const AT_ONCE = 2;
   async function pump() {
-    if (running) return;
-    const job = queue.find(j => j.state === 'queued');
-    if (!job) return;
-    running = job;
+    while (running.size < AT_ONCE) {
+      const job = queue.find(j => j.state === 'queued');
+      if (!job) return;
+      job.state = 'downloading';
+      running.add(job);
+      runOne(job);
+    }
+  }
+  async function runOne(job) {
     try { await runJob(job); } finally {
-      running = null;
+      running.delete(job);
       // Finished jobs stay visible for a minute so the Downloads page can show them.
       if (!live(job)) setTimeout(() => { const i = queue.indexOf(job); if (i >= 0 && !live(job)) queue.splice(i, 1); }, 60000);
       pump();

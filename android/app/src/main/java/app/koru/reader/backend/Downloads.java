@@ -282,7 +282,7 @@ final class Downloads {
               break;
             } catch (Exception e) {
               last = e;
-              try { Js.sleep(800L * (attempt + 1)); } catch (IOException ie) { break; }
+              if (attempt < 2 && !job.cancelled) try { Js.sleep(800L * (attempt + 1)); } catch (IOException ie) { break; }   // no wait after the last try
             }
           }
           if (last != null) { fail.compareAndSet(null, last); break; }

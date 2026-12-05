@@ -141,6 +141,55 @@
     } catch {}
     document.dispatchEvent(new CustomEvent('koru-downloads'));
   };
+  // ---------- smooth download progress (5 December 2026) ----------
+  // The queue answers in whole pages every half second or so. In between, each bar and ring glides towards where the
+  // download is by now (from how fast its pages have been coming), so progress moves all the time instead of in jumps.
+  // Bars only change transform (or a ring's stroke), which costs almost nothing; the loop stops when nothing moves.
+  K.dl.prog ||= {};
+  K.dl.frac = j => {
+    if (!j) return 1;
+    if (j.state === 'done') return 1;
+    if (!j.total) return 0;
+    const p = K.dl.prog[j.id];
+    let d = j.done || 0;
+    if (p && j.state === 'downloading' && p.rate > 0) d = Math.min(d + p.rate * (performance.now() - p.t) / 1000, d + 0.92, j.total - 0.08);
+    return Math.max(0, Math.min(1, d / j.total));
+  };
+  function noteProgress(jobs) {
+    const now = performance.now();
+    for (const j of jobs) {
+      let p = K.dl.prog[j.id];
+      if (!p) p = K.dl.prog[j.id] = { done: j.done || 0, t: now, rate: 0 };
+      if ((j.done || 0) !== p.done) {
+        const r = ((j.done || 0) - p.done) / Math.max(0.05, (now - p.t) / 1000);
+        p.rate = r > 0 ? (p.rate ? p.rate * 0.55 + r * 0.45 : r) : 0; p.done = j.done || 0; p.t = now;
+      }
+      if (j.state !== 'downloading') p.rate = 0;
+      if (j.state === 'done' && !p.doneAt) p.doneAt = Date.now();
+    }
+  }
+  const bars = new Set();
+  let raf = 0, lastT = 0;
+  const kick = () => { if (!raf && bars.size && document.visibilityState === 'visible') { lastT = performance.now(); raf = requestAnimationFrame(tick); } };
+  function tick(t) {
+    raf = 0;
+    const dt = Math.min(64, t - lastT); lastT = t;
+    const k = 1 - Math.exp(-dt / 170);
+    let moving = false;
+    for (const b of bars) {
+      if (!b.node.isConnected) { bars.delete(b); continue; }
+      const want = b.target();
+      let c = want < b.cur - 0.25 ? want : b.cur + (want - b.cur) * k;   // a big step back (cancelled, started over) is shown at once
+      if (Math.abs(want - c) < 0.0006) c = want; else moving = true;
+      if (c !== b.cur) { b.cur = c; b.apply(c); }
+    }
+    if (bars.size && (moving || K.dl.jobs.some(j => j.state === 'downloading'))) kick();
+  }
+  document.addEventListener('visibilitychange', kick);
+  // a bar (or ring) that follows target() (0 to 1) smoothly; apply(v) draws it
+  K.dlBar = (node, target, apply) => { const b = { node, target, apply, cur: target() }; apply(b.cur); bars.add(b); kick(); return b; };
+  let refreshTimer = 0;
+  const refreshSoon = () => { clearTimeout(refreshTimer); refreshTimer = setTimeout(() => K.refreshDownloads(), 250); };
   let polling = false;
   async function pollQueue() {
     if (polling) return;
@@ -151,14 +200,17 @@
         const { jobs } = await K.api.get('/k/dl/queue');
         const before = new Set(K.dl.jobs.filter(j => j.state === 'downloading' || j.state === 'queued').map(j => j.id));
         K.dl.jobs = jobs;
+        noteProgress(jobs);
         const active = jobs.some(j => j.state === 'downloading' || j.state === 'queued');
-        if (jobs.some(j => j.state === 'done' && before.has(j.id))) await K.refreshDownloads();
+        if (jobs.some(j => j.state === 'done' && before.has(j.id))) refreshSoon();   // the library catches up on its own, without holding up progress
         for (const j of jobs) if (j.state === 'failed' && before.has(j.id) && !j.auto) K.toast(`${j.chapterName}: ${j.error || 'download failed'}`, 'error');
         document.dispatchEvent(new CustomEvent('koru-queue'));
+        kick();
         K.setNavBadge('downloads', active);
-        if (!active) { if (wasActive && !jobs.some(j => j.state === 'paused') && jobs.some(j => !j.auto)) K.toast('Downloads finished', 'ok'); break; }
+        if (!active) { if (wasActive && !jobs.some(j => j.state === 'paused') && jobs.some(j => !j.auto)) K.toast('Downloads finished', 'ok'); setTimeout(() => document.dispatchEvent(new CustomEvent('koru-queue')), 2700); break; }
         wasActive = true;
-        await new Promise(r => setTimeout(r, 1200));
+        // quicker while you can see progress (the Downloads page, a ring on a series page), slower in the background
+        await new Promise(r => setTimeout(r, bars.size && document.visibilityState === 'visible' ? 450 : 1200));
       }
     } catch {} finally { polling = false; }
   }
@@ -166,10 +218,18 @@
   // opts.auto: Koru saved it by itself (next chapters while reading); those are quiet and can be cleaned up
   K.downloadChapters = async function (series, chapters, opts = {}) {
     let queued = 0;
-    for (const c of chapters) {
-      if (c.locked || K.dl.index.has(`${series.provider}:${series.slug}:${c.slug}`)) continue;
+    const todo = chapters.filter(c => !c.locked && !K.dl.index.has(`${series.provider}:${series.slug}:${c.slug}`));
+    // up to 3 page lists at a time (gentle on the site), so the downloader never sits waiting for the next chapter
+    let busy = 0; const wait = [];
+    const lists = todo.map(async c => {
+      while (busy >= 3) await new Promise(r => wait.push(r));
+      busy++;
+      try { return await P(series.provider).pages(series.slug, c.slug); } finally { busy--; wait.shift()?.(); }
+    });
+    lists.forEach(p => p.catch(() => {}));
+    for (const [i, c] of todo.entries()) {
       try {
-        const pages = await P(series.provider).pages(series.slug, c.slug);
+        const pages = await lists[i];
         await K.api.post('/k/dl/start', { provider: series.provider, seriesSlug: series.slug, seriesTitle: series.title, cover: series.cover,
           chapterSlug: c.slug, chapterName: c.name, number: c.number, pages: pages.map(p => p.url), auto: !!opts.auto });
         queued++;
@@ -658,13 +718,16 @@
       const id = `${provider}:${slug}:${c.slug}`;
       const b = el('button.dlbtn', { title: 'Download' });
       const job = K.dl.jobs.find(j => j.id === id && (j.state === 'downloading' || j.state === 'queued' || j.state === 'paused'));
-      b.dataset.sig = K.dl.index.has(id) ? 'done' : job ? 'job' + job.state + job.done : 'none';
-      if (K.dl.index.has(id)) { b.classList.add('done'); b.title = 'Downloaded'; b.append(icon('check')); }
+      const saved = K.dl.index.has(id) || K.dl.jobs.some(j => j.id === id && j.state === 'done');
+      b.dataset.sig = saved ? 'done' : job ? 'job' + job.state : 'none';
+      if (saved) { b.classList.add('done'); b.title = 'Downloaded'; b.append(icon('check')); }
       else if (job) {
-        const pct = job.total ? job.done / job.total : 0, C = 2 * Math.PI * 14;
+        const C = 2 * Math.PI * 14;
         const ring = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
         ring.setAttribute('viewBox', '0 0 34 34'); ring.setAttribute('class', 'ring');
-        ring.innerHTML = `<circle class="tr" cx="17" cy="17" r="14"/><circle class="pr" cx="17" cy="17" r="14" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - pct)}"/>`;
+        ring.innerHTML = `<circle class="tr" cx="17" cy="17" r="14"/><circle class="pr" cx="17" cy="17" r="14" stroke-dasharray="${C}" stroke-dashoffset="${C}"/>`;
+        const pr = ring.lastChild;
+        K.dlBar(pr, () => K.dl.frac(K.dl.jobs.find(j => j.id === id)), v => pr.setAttribute('stroke-dashoffset', (C * (1 - v)).toFixed(2)));
         b.append(ring, icon('x')); b.title = job.state === 'paused' ? 'Paused (resume it in Downloads). Cancel' : 'Cancel';
         if (job.state === 'paused') b.classList.add('paused');
         b.onclick = e => { e.stopPropagation(); K.api.post('/k/dl/cancel', { id }).then(pollQueue); };
@@ -752,8 +815,8 @@
         const old = row.querySelector('.dlbtn');
         if (!old) continue;
         const id = `${provider}:${slug}:${c.slug}`, job = K.dl.jobs.find(j => j.id === id && (j.state === 'downloading' || j.state === 'queued' || j.state === 'paused'));
-        const sig = K.dl.index.has(id) ? 'done' : job ? 'job' + job.state + job.done : 'none';
-        if (old.dataset.sig !== sig) old.replaceWith(dlButton(c));
+        const sig = K.dl.index.has(id) || K.dl.jobs.some(j => j.id === id && j.state === 'done') ? 'done' : job ? 'job' + job.state : 'none';
+        if (old.dataset.sig !== sig) { const nb = dlButton(c); if (sig === 'done' && old.dataset.sig.startsWith('job')) nb.classList.add('pop'); old.replaceWith(nb); }
       }
     };
     document.addEventListener('koru-queue', refreshButtons);
@@ -833,36 +896,85 @@
       paint();
     }
 
+    // The queue is drawn once and then only updated: bars glide (K.dlBar) and nothing flickers or jumps. A chapter that
+    // finishes stays a moment with a tick, then slides away, and its series bar never goes backwards.
+    const Q = { root: null, groups: new Map(), toolSig: '' };
+    const going = j => j.state === 'downloading' || j.state === 'queued';
+    const pauseBtn = (series, paused, small) => el('button.btn.small' + (small ? '.icon' : ''), { title: paused ? 'Resume' : 'Pause', 'aria-label': paused ? 'Resume' : 'Pause',
+      onclick: async e => { e.currentTarget.disabled = true; await K.api.post(paused ? '/k/dl/resume' : '/k/dl/pause', { series }).catch(() => {}); if (paused) pollQueue(); else K.api.get('/k/dl/queue').then(q => { K.dl.jobs = q.jobs; noteProgress(q.jobs); document.dispatchEvent(new CustomEvent('koru-queue')); K.setNavBadge('downloads', q.jobs.some(going)); }).catch(() => {}); } },
+      icon(paused ? 'play' : 'pause'), small ? null : (paused ? 'Resume' : 'Pause'));
+    const leaving = (node, then) => { node.classList.add('gone'); setTimeout(() => { node.remove(); then?.(); }, 380); };
+    const etaText = s => s < 60 ? `about ${Math.max(1, Math.round(s / 5) * 5)} s left` : `about ${Math.round(s / 60)} min left`;
+    function makeGroup(key, j0) {
+      const cover = j0.cover || K.data.library[key]?.cover;
+      const G = { key, rows: new Map(), goneDone: 0, goneTotal: 0, pk: '' };
+      G.meta = el('span.muted.qmeta'); G.pause = el('span.qpause'); G.fill = el('i'); G.rowsBox = el('div.qrows');
+      G.el = el('div.qgroup.glass', el('div.th', img(cover, j0.seriesTitle)),
+        el('div.qbody', el('div.row', { style: { justifyContent: 'space-between', gap: '8px' } }, el('b', { text: j0.seriesTitle }), el('span', { style: { flex: 1 } }), G.meta, G.pause),
+          el('div.qbar', G.fill), G.rowsBox));
+      K.dlBar(G.fill, () => { let d = G.goneDone, t = G.goneTotal; for (const R of G.rows.values()) { if (R.leaving) continue; const n = R.job.total || 0; d += K.dl.frac(R.job) * n; t += n; } return t ? d / t : 0; },
+        v => { G.fill.style.transform = `scaleX(${v.toFixed(4)})`; });
+      return G;
+    }
+    function makeRow(j) {
+      const R = { job: j, st: '', info: el('small.muted'), act: el('span.qact'), fill: el('i') };
+      R.el = el('div.qrow-w', el('div.qrow', el('span.qname', { text: j.chapterName.replace(/ — .*/, '') }), R.info, R.act, el('div.qbar.thin', R.fill)));
+      K.dlBar(R.fill, () => K.dl.frac(R.job), v => { R.fill.style.transform = `scaleX(${v.toFixed(4)})`; });
+      return R;
+    }
+    function updateRow(R, j) {
+      R.job = j;
+      R.info.textContent = j.state === 'queued' ? 'Waiting' : j.state === 'paused' ? `Paused · ${j.done} / ${j.total} pages` : j.state === 'failed' ? (j.error || 'Failed') : j.state === 'done' ? 'Saved' : `${j.done} / ${j.total} pages`;
+      if (R.st === j.state) return;
+      R.st = j.state;
+      R.el.dataset.state = j.state;
+      R.act.replaceChildren(j.state === 'done' ? el('span.qdone', icon('check')) : j.state === 'failed' ? '' : el('button.btn.small.icon', { title: 'Cancel', 'aria-label': 'Cancel', onclick: () => K.api.post('/k/dl/cancel', { id: j.id }).then(pollQueue) }, icon('x')));
+    }
     function drawQueue() {
-      const jobs = K.dl.jobs.filter(j => j.state === 'downloading' || j.state === 'queued' || j.state === 'paused' || j.state === 'failed');
-      if (!jobs.length) { body.replaceChildren(el('div.empty', K.fox(), el('h3', { text: 'Nothing downloading' }), el('p', { text: 'Chapters you download show up here with their progress.' }))); return; }
+      const now = Date.now();
+      const shown = j => going(j) || j.state === 'paused' || j.state === 'failed' || (j.state === 'done' && now - (K.dl.prog[j.id]?.doneAt || 0) < 2600);
+      const jobs = K.dl.jobs.filter(shown);
+      if (!Q.root?.isConnected) {
+        Q.groups.clear(); Q.toolSig = '';
+        Q.tools = el('div.row.qtools', { style: { justifyContent: 'flex-end', gap: '8px', marginBottom: '10px' } }); Q.list = el('div.qlist');
+        Q.empty = el('div.empty', K.fox(), el('h3', { text: 'Nothing downloading' }), el('p', { text: 'Chapters you download show up here with their progress.' }));
+        Q.root = el('div.qwrap', Q.tools, Q.list, Q.empty);
+        body.replaceChildren(Q.root);
+      }
+      Q.empty.hidden = jobs.length > 0 || Q.groups.size > 0;
+      const live = jobs.filter(j => j.state !== 'done'), anyGoing = live.some(going), anyPaused = live.some(j => j.state === 'paused');
+      const sig = live.length ? `${anyGoing}${anyPaused}` : '';
+      if (sig !== Q.toolSig) {
+        Q.toolSig = sig;
+        Q.tools.replaceChildren(...(live.length ? [
+          anyGoing ? el('button.btn.small', { onclick: () => pauseBtn('*', false).click() }, icon('pause'), 'Pause all') : null,
+          anyPaused ? el('button.btn.small', { onclick: () => pauseBtn('*', true).click() }, icon('play'), 'Resume all') : null,
+          el('button.btn.small', { onclick: () => K.api.post('/k/dl/cancel', { id: '*' }).then(pollQueue) }, icon('x'), 'Cancel all')].filter(Boolean) : []));
+      }
       const groups = new Map();
       for (const j of jobs) { const k = `${j.provider}:${j.seriesSlug}`; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(j); }
-      // pause and resume, per series or all at once (Kotatsu style): a paused chapter keeps the pages it has
-      const going = j => j.state === 'downloading' || j.state === 'queued', anyGoing = jobs.some(going), anyPaused = jobs.some(j => j.state === 'paused');
-      const pauseBtn = (series, paused, small) => el('button.btn.small' + (small ? '.icon' : ''), { title: paused ? 'Resume' : 'Pause', 'aria-label': paused ? 'Resume' : 'Pause',
-        onclick: async e => { e.currentTarget.disabled = true; await K.api.post(paused ? '/k/dl/resume' : '/k/dl/pause', { series }).catch(() => {}); if (paused) pollQueue(); else K.api.get('/k/dl/queue').then(q => { K.dl.jobs = q.jobs; document.dispatchEvent(new CustomEvent('koru-queue')); K.setNavBadge('downloads', q.jobs.some(going)); }).catch(() => {}); } },
-        icon(paused ? 'play' : 'pause'), small ? null : (paused ? 'Resume' : 'Pause'));
-      body.replaceChildren(el('div.row', { style: { justifyContent: 'flex-end', gap: '8px', marginBottom: '10px' } },
-        anyGoing ? el('button.btn.small', { onclick: e => pauseBtn('*', false).click() }, icon('pause'), 'Pause all') : null,
-        anyPaused ? el('button.btn.small', { onclick: e => pauseBtn('*', true).click() }, icon('play'), 'Resume all') : null,
-        el('button.btn.small', { onclick: () => K.api.post('/k/dl/cancel', { id: '*' }).then(pollQueue) }, icon('x'), 'Cancel all')),
-        ...[...groups.values()].map(js => {
-          const j0 = js[0], done = js.reduce((a, j) => a + (j.done || 0), 0), total = js.reduce((a, j) => a + (j.total || 0), 0);
-          const paused = js.every(j => j.state === 'paused' || j.state === 'failed') && js.some(j => j.state === 'paused'), canPause = js.some(going);
-          const cover = j0.cover || K.data.library[`${j0.provider}:${j0.seriesSlug}`]?.cover;
-          return el('div.qgroup.glass' + (paused ? '.paused' : ''),
-            el('div.th', img(cover, j0.seriesTitle)),
-            el('div.qbody',
-              el('div.row', { style: { justifyContent: 'space-between', gap: '8px' } }, el('b', { text: j0.seriesTitle }), el('span', { style: { flex: 1 } }),
-                el('span.muted', { text: (paused ? 'Paused · ' : '') + `${js.length} chapter${js.length > 1 ? 's' : ''}` }),
-                paused || canPause ? pauseBtn(`${j0.provider}:${j0.seriesSlug}`, paused) : null),
-              el('div.bar', el('i', { style: { width: (total ? Math.round(done / total * 100) : 0) + '%' } })),
-              ...js.map(j => el('div.qrow',
-                el('span', { text: j.chapterName.replace(/ — .*/, '') }),
-                el('small.muted', { text: j.state === 'queued' ? 'Waiting' : j.state === 'paused' ? `Paused · ${j.done} / ${j.total} pages` : j.state === 'failed' ? (j.error || 'Failed') : `${j.done} / ${j.total} pages` }),
-                j.state === 'failed' ? null : el('button.btn.small.icon', { title: 'Cancel', onclick: () => K.api.post('/k/dl/cancel', { id: j.id }).then(pollQueue) }, icon('x'))))));
-        }));
+      for (const [k, G] of Q.groups) if (!groups.has(k) && !G.leaving) { G.leaving = true; leaving(G.el, () => { Q.groups.delete(k); if (!Q.groups.size && !K.dl.jobs.some(shown)) Q.empty.hidden = false; }); }
+      for (const [k, js] of groups) {
+        let G = Q.groups.get(k);
+        if (!G || G.leaving) { G = makeGroup(k, js[0]); Q.groups.set(k, G); Q.list.append(G.el); }
+        const ids = new Set(js.map(j => j.id));
+        for (const [id, R] of G.rows) if (!ids.has(id) && !R.leaving) {
+          R.leaving = true;
+          if (R.job.state === 'done' || R.st === 'done') { G.goneDone += R.job.total || 0; G.goneTotal += R.job.total || 0; }
+          leaving(R.el, () => G.rows.delete(id));
+        }
+        for (const j of js) {
+          let R = G.rows.get(j.id);
+          if (!R || R.leaving) { R = makeRow(j); G.rows.set(j.id, R); G.rowsBox.append(R.el); }
+          updateRow(R, j);
+        }
+        const lj = js.filter(j => j.state !== 'done'), paused = lj.length > 0 && lj.every(j => j.state === 'paused' || j.state === 'failed') && lj.some(j => j.state === 'paused'), canPause = lj.some(going);
+        G.el.classList.toggle('paused', paused);
+        const left = lj.reduce((a, j) => a + Math.max(0, (j.total || 0) - (j.done || 0)), 0), rate = lj.reduce((a, j) => a + (K.dl.prog[j.id]?.rate || 0), 0);
+        G.meta.textContent = (paused ? 'Paused · ' : '') + (lj.length ? `${lj.length} chapter${lj.length > 1 ? 's' : ''}` : 'Done') + (!paused && rate > 0.05 && left ? ' · ' + etaText(left / rate) : '');
+        const pk = paused ? 'p' : canPause ? 'g' : '';
+        if (pk !== G.pk) { G.pk = pk; G.pause.replaceChildren(pk ? pauseBtn(k, paused) : ''); }
+      }
     }
 
     drawStore(); drawTabs(); drawBody();

@@ -324,7 +324,7 @@ html.title-grad .head h1, html.title-grad .hero h1, html.title-grad .section h2,
 .dlbtn svg.ring { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
 .dlbtn svg.ring circle { fill: none; stroke-width: 3; }
 .dlbtn svg.ring .tr { stroke: rgba(255,255,255,.12); }
-.dlbtn svg.ring .pr { stroke: var(--accent-solid); stroke-linecap: round; transition: stroke-dashoffset var(--t); }
+.dlbtn svg.ring .pr { stroke: var(--accent-solid); stroke-linecap: round; }   /* glides by itself (views.js K.dlBar) */
 .dlbtn.paused svg.ring .pr { stroke: var(--muted); }
 .selbar { position: sticky; bottom: 10px; display: flex; align-items: center; gap: 10px; padding: 10px 14px; margin-top: 14px; z-index: 5; animation: rise-in var(--t) var(--ease); }
 
@@ -569,7 +569,28 @@ html.plain .nav-btn .dotb, html.plain .card .newb { box-shadow: none; }
 .qgroup .qbody > .row .btn.small { flex: none; }
 .qgroup .th img { width: 100%; height: 100%; object-fit: cover; }
 .qgroup .qbody { flex: 1; min-width: 0; display: grid; gap: 8px; align-content: start; }
-.qrow { display: grid; grid-template-columns: 1fr auto auto; gap: 10px; align-items: center; font-size: .9em; }
+.qrow { display: grid; grid-template-columns: 1fr auto auto; gap: 4px 10px; align-items: center; font-size: .9em; min-height: 0; overflow: hidden; }
+/* the queue's bars: drawn by transform only (views.js K.dlBar), so they glide without redrawing the page */
+.qbar { height: 5px; border-radius: 9px; background: rgba(255,255,255,.12); overflow: hidden; contain: paint; }
+.qbar > i { display: block; width: 100%; height: 100%; border-radius: inherit; background: var(--accent-line); transform-origin: left center; transform: scaleX(0); will-change: transform; }
+.qbar.thin { grid-column: 1 / -1; height: 3px; opacity: .85; }
+.qgroup.paused .qbar > i { background: color-mix(in srgb, var(--muted) 70%, transparent); }
+.qname { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qmeta { font-variant-numeric: tabular-nums; }
+.qrows { display: grid; }
+/* rows come in, finish with a tick, and fold away smoothly */
+.qrow-w { display: grid; grid-template-rows: 1fr; padding: 3px 0; transition: grid-template-rows .32s var(--ease-move, ease), opacity .25s, padding .32s; animation: q-in .3s var(--ease-move, ease) both; }
+.qrow-w.gone { grid-template-rows: 0fr; opacity: 0; padding: 0; }
+.qrow-w[data-state=done] .qname { color: var(--accent-solid); }
+.qrow-w[data-state=done] .qbar.thin > i { background: var(--accent-solid); }
+.qdone { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; color: var(--on-accent, #fff); background: var(--accent-solid); animation: q-pop .45s var(--ease, ease) both; }
+.qdone .ic { width: 15px; height: 15px; }
+.qgroup { transition: opacity .32s, transform .32s var(--ease-move, ease); animation: q-in .32s var(--ease-move, ease) both; }
+.qgroup.gone { opacity: 0; transform: translate3d(0, -6px, 0) scale(.98); }
+@keyframes q-in { from { opacity: 0; transform: translate3d(0, 6px, 0); } }
+@keyframes q-pop { 0% { transform: scale(.3); opacity: 0; } 60% { transform: scale(1.15); opacity: 1; } 100% { transform: scale(1); } }
+.dlbtn.pop > .ic { animation: q-pop .45s var(--ease, ease) both; }
+html.no-anim .qrow-w, html.no-anim .qgroup, html.no-anim .qdone, html.no-anim .dlbtn.pop > .ic { animation: none; transition: none; }
 .chlist .item .check { width: 22px; height: 22px; border-radius: 7px; border: 2px solid var(--edge); display: grid; place-items: center; flex: none; }
 .chlist .item.picked .check { background: var(--accent-solid); border-color: transparent; color: var(--on-accent); }
 .chlist .item .check .ic { width: 14px; height: 14px; }
