@@ -7,7 +7,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), PORT = 8799;
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), PORT = Number(process.env.PORT || 8799);
 const ri = process.argv.indexOf('--remote'), REMOTE = ri > 0 ? process.argv[ri + 1].replace(/\/+$/, '') : null;
 const API = REMOTE || `http://127.0.0.1:${PORT}`, KEY = REMOTE ? fs.readFileSync(path.join(os.homedir(), '.koru-secrets', 'test-login.key'), 'utf8').trim() : 'local-test-login-key-0123456789abcdef0123';
 const sleep = ms => new Promise(r => setTimeout(r, ms)); const results = [];
@@ -102,6 +102,21 @@ async function flow() {
   ok('nor left, or invited to', (await api(a, `/crews/${conv}/members/${a.id}`, { method: 'DELETE' })).http === 400 && (await api(a, `/crews/${conv}/invites`, { method: 'POST', body: {} })).http === 403);
   B2.send({ t: 'del', id: 1 }); await sleep(500); ok('you can\'t delete the other\'s messages', !(B2.got.some(m => m.t === 'upd' && m.m.deleted)));
 
+  // what a friend is reading on their own, and asking to read together
+  const A4 = await sock(a, conv, true); await A4.wait(m => m.t === 'lite');
+  A4.send({ t: 'doing', doing: { provider: 'asura', slug: 'y', chapterSlug: '7', title: 'Garden', chapterName: 'Chapter 7', page: 3 } });
+  const dg = await B.wait(m => m.t === 'doing' && m.doing); ok('a friend sees what you are reading on your own', dg?.user === a.id && dg.doing.title === 'Garden' && dg.doing.page === undefined && !!(await B2.wait(m => m.t === 'doing' && m.doing)), dg);
+  B.got = []; A4.send({ t: 'doing', doing: { provider: 'asura', slug: 'y', chapterSlug: '7', title: 'Garden', chapterName: 'Chapter 7', page: 9 } }); await sleep(500); ok('turning pages does not tell it again', !B.got.some(m => m.t === 'doing'));
+  const B3 = await sock(b, conv); const i4 = await B3.wait(m => m.t === 'init'); ok('opening the chat says it too', i4?.doing?.[a.id]?.chapterName === 'Chapter 7', i4?.doing); B3.close();
+  const B4 = await sock(b, conv, true); const l4 = await B4.wait(m => m.t === 'lite'); ok('so does the light connection', l4?.doing?.[a.id]?.title === 'Garden', l4); B4.close();
+  B2.send({ t: 'ask' }); const sent = await B2.wait(m => m.t === 'ask-sent'), got = await A4.wait(m => m.t === 'ask'); ok('asking to read together reaches them', !!sent && got?.user === b.id && got.id === sent.id && got.name === tag + ' Ben', got);
+  B2.send({ t: 'ask' }); ok('not again straight away', (await B2.wait(m => m.t === 'ask-no'))?.why === 'wait');
+  const A5 = await sock(a, conv, true); await A5.wait(m => m.t === 'lite');
+  A4.send({ t: 'ask-reply', id: got?.id, ok: true }); const yes = await B2.wait(m => m.t === 'ask-reply'); ok('their yes comes back', yes?.ok === true && yes.id === got?.id && yes.user === a.id && !!(await B.wait(m => m.t === 'ask-reply')), yes);
+  ok('their other device puts the request away', (await A5.wait(m => m.t === 'ask-done'))?.id === got?.id);
+  A4.close(); A5.close(); ok('closing Koru takes away what they were reading', await (async () => { for (let i = 0; i < 60; i++) { const l = B.got.filter(m => m.t === 'doing').pop(); if (l && l.doing === null) return true; await sleep(100); } return false; })());
+  await sleep(8100); B2.got = []; B2.send({ t: 'ask' }); ok('asking someone who is not on Koru says so', (await B2.wait(m => m.t === 'ask-no'))?.why === 'offline');
+
   // unfriending closes the chat
   const A2 = await sock(a, conv); await A2.wait(m => m.t === 'init'); A2.send({ t: 'pos', pos: { provider: 'asura', slug: 'x', chapterSlug: '6', title: 'Tower', chapterName: 'Chapter 6' } }); await sleep(300);
   r = await api(b, `/friends/${a.id}`, { method: 'DELETE' }); ok('removed', r.state === 'none' && !r.friends.length, r);
@@ -109,7 +124,7 @@ async function flow() {
   ok('reading together stops', await B2.wait(m => m.t === 'pos' && m.pos === null));
   A2.send({ t: 'send', kind: 'text', text: 'sneaky', nonce: 'n9' }); ok('can\'t send in it', (await A2.wait(m => m.t === 'fail' && m.nonce === 'n9')) && !B2.got.some(m => m.m?.text === 'sneaky'));
   ok('not over HTTP either', (await api(a, `/crews/${conv}/messages`, { method: 'POST', body: { text: 'sneaky2' } })).http === 400);
-  A2.got = []; A2.send({ t: 'edit', id: 1, text: 'changed' }); A2.send({ t: 'typing' }); A2.send({ t: 'pos', pos: { provider: 'a', slug: 'b', chapterSlug: 'c', title: 't' } }); await sleep(600); ok('nor edit, type or share a spot', !B2.got.some(m => m.t === 'upd' || m.t === 'typing') && !A2.got.some(m => m.t === 'upd'));
+  A2.got = []; A2.send({ t: 'edit', id: 1, text: 'changed' }); A2.send({ t: 'typing' }); A2.send({ t: 'pos', pos: { provider: 'a', slug: 'b', chapterSlug: 'c', title: 't' } }); A2.send({ t: 'doing', doing: { provider: 'a', slug: 'b', chapterSlug: 'd', title: 't' } }); A2.send({ t: 'ask' }); await sleep(600); ok('nor edit, type, share a spot, say what you read or ask to read together', !B2.got.some(m => ['upd', 'typing', 'doing', 'ask'].includes(m.t)) && !A2.got.some(m => m.t === 'upd' || m.t === 'ask-sent'));
   A2.close(); const A3 = await sock(a, conv); const i3 = await A3.wait(m => m.t === 'init'); ok('the messages can still be read', i3?.msgs.some(m => m.text === 'hello') && i3.crew.closed === true, i3); ok('but not whether they\'re online', i3.members.every(m => !m.online && m.last === 0 && m.presence === 'offline') && !JSON.stringify(i3.crew.members).includes('secret mood'), i3);
   me = await api(a, '/me'); ok('/me says closed, no mood', me.crews[0].closed === true && !JSON.stringify(me.crews).includes('secret mood'), me);
   ok('profile back to the open part', !(await api(a, `/users/${b.id}/profile`)).custom);

@@ -93,6 +93,19 @@ export class Conversation extends DurableObject {
   // what each host is reading, without the spot: for friends who don't have this chat open (direct messages only)
   reading(except) { const o = {}; for (const [id, r] of Object.entries(this.rt(except))) o[id] = brief(r.pos); return o; }
   tellReading(user, pos) { if (this.isDm()) this.broadcast({ t: 'reading', user, reading: brief(pos) }, { to: 'lite' }); }
+  // what each person is reading right now, alone (direct messages only; never stored): their friend sees it in Chat and
+  // can ask to read together. Kept on the connection it came from; someone set to Invisible shows nothing.
+  doing(except) {
+    const o = {};
+    if (!this.isDm() || this.isClosed()) return o;
+    for (const ws of this.ctx.getWebSockets()) if (ws !== except && ws.readyState === 1) {
+      const a = ws.deserializeAttachment();
+      if (a?.doing && this.member(a.user)?.status !== 'invisible' && (!o[a.user] || o[a.user].at < a.doingAt)) o[a.user] = { ...a.doing, at: a.doingAt };
+    }
+    return o;
+  }
+  tellDoing(user, except) { this.broadcast({ t: 'doing', user, doing: this.doing(except)[user] || null }, { to: 'all', except }); }
+  other(user) { return (this.info()?.members || []).find(x => x.id !== user) || null; }
 
   // The Worker has already checked the sign-in and membership; it passes who you are and the conversation.
   async fetch(req) {
@@ -105,8 +118,8 @@ export class Conversation extends DurableObject {
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server, ['u' + user.id, lite ? 'lite' : 'full']);
     server.serializeAttachment({ user: user.id, name: user.name, device: req.headers.get('X-Koru-Device'), idle: false, lite });
-    if (lite) this.send(server, { t: 'lite', lastId: this.lastId(), read: this.readOf(user.id), ...(this.isDm() ? { members: this.members(), reading: this.reading(), last: this.lastMsg() } : {}) });
-    else this.send(server, { t: 'init', me: user, crew: view, members: this.members(), msgs: this.page(null), rt: this.rt(), reads: this.reads(), lastId: this.lastId() });
+    if (lite) this.send(server, { t: 'lite', lastId: this.lastId(), read: this.readOf(user.id), ...(this.isDm() ? { members: this.members(), reading: this.reading(), doing: this.doing(), last: this.lastMsg() } : {}) });
+    else this.send(server, { t: 'init', me: user, crew: view, members: this.members(), msgs: this.page(null), rt: this.rt(), ...(this.isDm() ? { doing: this.doing() } : {}), reads: this.reads(), lastId: this.lastId() });
     this.presenceSoon();
     return new Response(null, { status: 101, webSocket: client, headers: { "Sec-WebSocket-Protocol": WS_PROTOCOL } });
   }
@@ -213,7 +226,7 @@ export class Conversation extends DurableObject {
     const me = ws.deserializeAttachment() || {};
     if (!this.member(me.user)) { try { ws.close(4003, 'removed'); } catch {} return; }
     const t = Date.now();
-    if (this.isClosed() && ['edit', 'react', 'pin', 'pos', 'typing'].includes(m.t)) return;
+    if (this.isClosed() && ['edit', 'react', 'pin', 'pos', 'typing', 'doing', 'ask', 'ask-reply'].includes(m.t)) return;
     if (m.t === 'send') {
       if (!this.allow(me.user)) { if (m.nonce) this.send(ws, { t: 'fail', nonce: clean(m.nonce, 40), error: 'Slow down a little.' }); return; }
       const mk = await this.mkSticker(me.user, m);
@@ -275,6 +288,33 @@ export class Conversation extends DurableObject {
       ws.serializeAttachment({ ...me, pos, posAt: pos ? t : 0 });
       this.broadcast({ t: 'pos', user: me.user, name: me.name, pos, at: t }, { except: ws });
       if (spot(pos) !== spot(me.pos)) this.tellReading(me.user, pos);
+    } else if (m.t === 'doing') {
+      // what you're reading on your own (direct messages): told to your friend only when the chapter changes
+      if (!this.isDm()) return;
+      const doing = m.doing && typeof m.doing === 'object' ? brief(m.doing) : null;
+      if (spot(doing) === spot(me.doing)) return;
+      ws.serializeAttachment({ ...me, doing, doingAt: doing ? t : 0 });
+      this.tellDoing(me.user);
+    } else if (m.t === 'ask') {
+      // "Ask to read together": a request to the friend who's reading. Nothing is stored; their Koru shows it and answers.
+      if (!this.isDm()) return;
+      const o = this.other(me.user); if (!o) return;
+      const ask = (this.asks ||= new Map()), was = ask.get(me.user) || 0;
+      if (t - was < 8000) { this.send(ws, { t: 'ask-no', why: 'wait' }); return; }
+      ask.set(me.user, t);
+      const to = this.socks('u' + o.id).filter(x => x.readyState === 1);
+      if (!to.length || o.status === 'invisible') { this.send(ws, { t: 'ask-no', why: 'offline' }); return; }
+      if (o.status === 'dnd') { this.send(ws, { t: 'ask-no', why: 'dnd' }); return; }
+      const id = crypto.randomUUID().slice(0, 12);
+      for (const x of to) this.send(x, { t: 'ask', id, user: me.user, name: me.name, at: t });
+      this.send(ws, { t: 'ask-sent', id });
+    } else if (m.t === 'ask-reply') {
+      // yes or no, back to the one who asked (all their devices); your other devices put the request away
+      if (!this.isDm()) return;
+      const o = this.other(me.user); if (!o) return;
+      const id = clean(m.id, 12), ok = m.ok === true, why = ok ? undefined : clean(m.why || '', 20) || undefined;
+      for (const x of this.socks('u' + o.id)) this.send(x, { t: 'ask-reply', id, user: me.user, name: me.name, ok, why });
+      for (const x of this.socks('u' + me.user)) if (x !== ws) this.send(x, { t: 'ask-done', id });
     } else if (m.t === 'typing') {
       this.broadcast({ t: 'typing', user: me.user, name: me.name }, { except: ws });
     } else if (m.t === 'idle') {
@@ -287,6 +327,7 @@ export class Conversation extends DurableObject {
     if (me.user) this.sql.exec('INSERT INTO seen (user, at) VALUES (?, ?) ON CONFLICT(user) DO UPDATE SET at = excluded.at', me.user, Date.now());
     // a host who disconnected stops being followed
     if (me.pos) { const pos = this.rt(ws)[me.user]?.pos || null; this.broadcast({ t: 'pos', user: me.user, name: me.name, pos, at: Date.now() }, { except: ws }); if (spot(pos) !== spot(me.pos)) this.tellReading(me.user, pos); }
+    if (me.doing) this.tellDoing(me.user, ws);   // closing Koru: what you were reading goes away too
     this.presenceSoon();
   }
   async webSocketError(ws) { return this.webSocketClose(ws); }
