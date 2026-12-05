@@ -165,6 +165,9 @@ try {
   const big2 = await api('/v1/koins/gift', { to: kp, amount: 7_000_000, request: rq() }, own);
   const pw = await api('/v1/koins/wallet', null, plain);
   ok('owner gifts of millions of free Koins, twice in a day: they arrive as free Koins', big.http === 200 && big2.http === 200 && pw.wallet.promo === 25 + 12_000_000 && pw.wallet.earned === 0 && pw.wallet.sendable === 0, [big, big2, pw.wallet]);
+  const hp = await api('/v1/koins/people', null, own), hq = await api('/v1/koins/people', null, plain);
+  ok('History: the people you sent Koins to, with their Koru ID, times and total', hp.http === 200 && hp.sent.length === 1 && hp.sent[0].koruId === kp && hp.sent[0].times === 2 && hp.sent[0].koins === 12_000_000 && hp.sent[0].note === '' && hp.got.length === 0, hp);
+  ok('…and who sent you Koins', hq.got.length === 1 && hq.got[0].koruId === ow.koruId && hq.got[0].koins === 12_000_000 && hq.sent.length === 0, hq);
   ok('…everyone else keeps the limits (can’t send free Koins)', (await api('/v1/koins/gift', { to: (await api('/v1/koins/wallet', null, own)).koruId, amount: 10, request: rq() }, plain)).http === 402);
   ok('…and a normal lead can’t send free Koins either', !(await api('/v1/koins/wallet', null, lead)).gifts.owner);
   ok('the server is still healthy', (await api('/health')).ok === true);

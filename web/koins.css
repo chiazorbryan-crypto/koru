@@ -106,18 +106,85 @@ html.light .k-cur { color-scheme: light; } html.light .k-cur option { background
 .lk-name-rainbow { background: linear-gradient(90deg, #ff5f6d, #ffc371, #5de6a4, #41a8ff, #b06cff, #ff5f6d) 0 0 / 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent !important; animation: lk-shim 6s linear infinite; }
 @keyframes lk-shim { to { background-position: -250% 0; } }
 
-/* premium themes: their moving backgrounds (a premium theme sets data-fx on <html>) */
-html[data-fx] .bgfx::after { content: ''; position: absolute; inset: -20%; pointer-events: none; opacity: .5; }
-html[data-fx=petals] .bgfx::after { background:
+/* Premium themes: their moving backgrounds (a premium theme sets data-fx on <html>; .k-fx shows one in a preview).
+   Made to stay smooth on modest graphics cards: every effect moves only by transform or opacity, which the graphics card
+   does by itself without drawing anything again, and none uses a blur filter. Each pattern is one tile repeated and moves
+   by exactly one tile, so the loop never jumps. Previews in lists stand still until you point at them. */
+.k-fx { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: inherit; z-index: 1; contain: strict; }
+html[data-fx] .bgfx::after, .k-fx[data-fx]::after { content: ''; position: absolute; inset: 0; pointer-events: none; opacity: .55; will-change: transform; backface-visibility: hidden; }
+html[data-fx=petals] .bgfx::after, .k-fx[data-fx=petals]::after { top: -520px; background:
   radial-gradient(6px 4px at 10% 20%, #ffc7de, transparent), radial-gradient(5px 3px at 30% 70%, #ffd9e8, transparent), radial-gradient(6px 4px at 55% 35%, #ffb3d1, transparent),
   radial-gradient(4px 3px at 75% 80%, #ffe3ef, transparent), radial-gradient(6px 4px at 90% 15%, #ffc7de, transparent), radial-gradient(5px 3px at 42% 92%, #ffd9e8, transparent);
-  background-size: 520px 520px; animation: k-petals 40s linear infinite; }
-html[data-fx=rain] .bgfx::after { background: repeating-linear-gradient(100deg, transparent 0 46px, rgba(140,230,255,.22) 46px 47px); animation: k-rain 1.6s linear infinite; opacity: .6; }
-html[data-fx=rays] .bgfx::after { background: repeating-conic-gradient(from 0deg at 15% -10%, rgba(255,214,140,.16) 0 5deg, transparent 5deg 16deg); animation: k-turn 120s linear infinite; transform-origin: 15% -10%; }
-@keyframes k-petals { to { background-position: 260px 1040px, 200px 1040px, 300px 1040px, 240px 1040px, 280px 1040px, 220px 1040px; } }
-@keyframes k-rain { to { transform: translate(-30px, 140px); } }
+  background-size: 520px 520px; animation: k-down520 34s linear infinite, k-sway 7s ease-in-out infinite alternate; opacity: .5; }
+html[data-fx=rain] .bgfx::after, .k-fx[data-fx=rain]::after { top: -188px; left: -12%; right: -12%; rotate: 10deg; opacity: .5;
+  background: repeating-linear-gradient(90deg, transparent 0 46px, rgba(140,230,255,.45) 46px 47px);
+  -webkit-mask: repeating-linear-gradient(180deg, transparent 0 28px, #000 28px 47px); mask: repeating-linear-gradient(180deg, transparent 0 28px, #000 28px 47px);
+  animation: k-rain 1.1s linear infinite; }
+html[data-fx=rays] .bgfx::after, .k-fx[data-fx=rays]::after { inset: -60%; background: repeating-conic-gradient(from 0deg at 50% 50%, rgba(255,214,140,.16) 0 5deg, transparent 5deg 16deg);
+  -webkit-mask: radial-gradient(closest-side, #000, transparent); mask: radial-gradient(closest-side, #000, transparent); translate: -30% -40%; animation: k-turn 140s linear infinite; }
+html[data-fx=snow] .bgfx::after, .k-fx[data-fx=snow]::after { top: -300px; background:
+  radial-gradient(3px 3px at 12% 18%, #fff, transparent), radial-gradient(2px 2px at 34% 64%, #fff, transparent), radial-gradient(4px 4px at 58% 28%, rgba(255,255,255,.9), transparent),
+  radial-gradient(2px 2px at 76% 82%, #fff, transparent), radial-gradient(3px 3px at 90% 40%, rgba(255,255,255,.85), transparent), radial-gradient(2px 2px at 46% 92%, #fff, transparent);
+  background-size: 300px 300px; animation: k-down300 16s linear infinite, k-sway 5s ease-in-out infinite alternate; opacity: .75; }
+html[data-fx=stars] .bgfx::after, .k-fx[data-fx=stars]::after { will-change: opacity; background:
+  radial-gradient(1.5px 1.5px at 8% 12%, #fff, transparent), radial-gradient(1px 1px at 24% 48%, #fff, transparent), radial-gradient(2px 2px at 40% 22%, #fff, transparent),
+  radial-gradient(1px 1px at 62% 70%, #fff, transparent), radial-gradient(1.5px 1.5px at 78% 30%, #fff, transparent), radial-gradient(1px 1px at 92% 84%, #fff, transparent),
+  radial-gradient(2px 2px at 16% 88%, #fff, transparent), radial-gradient(1px 1px at 54% 6%, #fff, transparent);
+  background-size: 260px 260px; animation: k-twinkle 3.5s ease-in-out infinite alternate; }
+html[data-fx=bubbles] .bgfx::after, .k-fx[data-fx=bubbles]::after { bottom: -340px; background:
+  radial-gradient(circle at 18% 70%, transparent 7px, rgba(255,255,255,.35) 8px, transparent 9.5px), radial-gradient(circle at 52% 30%, transparent 4px, rgba(255,255,255,.3) 5px, transparent 6.5px),
+  radial-gradient(circle at 80% 85%, transparent 10px, rgba(255,255,255,.28) 11px, transparent 12.5px), radial-gradient(circle at 36% 95%, transparent 3px, rgba(255,255,255,.35) 4px, transparent 5.5px);
+  background-size: 340px 340px; animation: k-up340 20s linear infinite, k-sway 6s ease-in-out infinite alternate; }
+html[data-fx=embers] .bgfx::after, .k-fx[data-fx=embers]::after { bottom: -340px; background:
+  radial-gradient(4px 4px at 14% 80%, #ffcf7a, rgba(255,140,40,.4) 45%, transparent), radial-gradient(3px 3px at 38% 40%, #ff8a3d, rgba(255,90,30,.35) 45%, transparent),
+  radial-gradient(4px 4px at 66% 70%, #ffe1a0, rgba(255,150,50,.4) 45%, transparent), radial-gradient(3px 3px at 84% 22%, #ff9b4a, rgba(255,100,30,.35) 45%, transparent),
+  radial-gradient(3px 3px at 50% 96%, #ffcf7a, rgba(255,140,40,.4) 45%, transparent);
+  background-size: 340px 340px; animation: k-up340 11s linear infinite, k-sway 3s ease-in-out infinite alternate; opacity: .8; }
+html[data-fx=fireflies] .bgfx::after, .k-fx[data-fx=fireflies]::after { inset: -60px; will-change: transform, opacity; background:
+  radial-gradient(7px 7px at 20% 30%, rgba(235,255,150,.95), rgba(190,255,90,.25) 45%, transparent), radial-gradient(6px 6px at 70% 60%, rgba(235,255,150,.9), rgba(190,255,90,.2) 45%, transparent),
+  radial-gradient(5px 5px at 44% 84%, rgba(235,255,150,.9), rgba(190,255,90,.2) 45%, transparent), radial-gradient(6px 6px at 88% 16%, rgba(235,255,150,.9), rgba(190,255,90,.2) 45%, transparent);
+  background-size: 420px 420px; animation: k-wander 18s ease-in-out infinite alternate, k-twinkle 2.6s ease-in-out infinite alternate; }
+html[data-fx=aurora] .bgfx::after, .k-fx[data-fx=aurora]::after { left: -50%; right: -50%; opacity: .9; background:
+  linear-gradient(115deg, transparent 22%, rgba(0,255,163,.14) 33%, rgba(65,168,255,.13) 42%, rgba(176,108,255,.11) 51%, transparent 63%),
+  radial-gradient(40% 30% at 35% 20%, rgba(0,255,163,.12), transparent), radial-gradient(40% 30% at 65% 30%, rgba(176,108,255,.1), transparent);
+  animation: k-aurora 24s ease-in-out infinite alternate; }
+@keyframes k-down520 { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(0, 520px, 0); } }
+@keyframes k-down300 { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(0, 300px, 0); } }
+@keyframes k-up340 { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(0, -340px, 0); } }
+@keyframes k-rain { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(0, 188px, 0); } }
+@keyframes k-sway { from { translate: -12px 0; } to { translate: 12px 0; } }
+@keyframes k-twinkle { from { opacity: .25; } to { opacity: .9; } }
+@keyframes k-wander { 0% { transform: translate3d(0, 0, 0); } 50% { transform: translate3d(40px, -30px, 0); } 100% { transform: translate3d(-30px, 20px, 0); } }
+@keyframes k-aurora { from { transform: translate3d(-18%, 0, 0); } to { transform: translate3d(18%, 0, 0); } }
+/* previews in lists hold still until pointed at, so a page full of them costs nothing */
+.k-pv .k-fx::after, .k-pv.theme i::after, .ts-thumb .k-fx::after, .ts-fxpv .k-fx::after, .ts-sw .k-fx::after { animation-play-state: paused; }
+.k-item:hover .k-fx::after, .k-item:hover .k-pv.theme i::after, .mk-card:hover .k-fx::after, .mk-rev:hover .k-fx::after, .ts-fxc:hover .k-fx::after, .ts-fxc.on .k-fx::after, .ts-mood:hover .k-fx::after { animation-play-state: running; }
+/* a full theme's picture in the shop (koins.js themePic) */
+.k-tpv { position: relative; flex: 1; height: 100%; border-radius: 10px; overflow: hidden;
+  background: radial-gradient(70% 70% at 18% 14%, color-mix(in srgb, var(--g1) 75%, transparent), transparent 62%), radial-gradient(70% 70% at 92% 96%, color-mix(in srgb, var(--g2) 70%, transparent), transparent 62%),
+    radial-gradient(50% 50% at 86% 8%, color-mix(in srgb, var(--g3) 65%, transparent), transparent 60%), linear-gradient(135deg, var(--bg), var(--bg2)); }
+.k-mini { position: absolute; left: 14%; right: 14%; top: 20%; bottom: 18%; border-radius: 10px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.18);
+  display: grid; align-content: center; gap: 6px; padding: 10px; z-index: 2; box-shadow: 0 6px 18px rgba(0,0,0,.3); }
+.k-mini em { width: 40%; height: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--a), var(--b)); box-shadow: 0 0 10px var(--a); }
+.k-mini s { height: 5px; border-radius: 3px; background: var(--tx); opacity: .75; } .k-mini s.short { width: 62%; opacity: .45; }
+.k-mini u { justify-self: end; width: 30%; height: 12px; border-radius: 6px; background: var(--a); }
+.k-two { display: flex; gap: 6px; flex-wrap: wrap; }
+/* trying a theme on */
+.k-try { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 9000; display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 999px;
+  border: 1px solid var(--edge); box-shadow: 0 10px 30px rgba(0,0,0,.35); animation: k-in .2s ease; max-width: calc(100vw - 24px); flex-wrap: wrap; justify-content: center; }
+/* the wallet's Gift history */
+.k-tabhead { align-items: center; } .k-tabs { margin: 0; }
+.k-ppl { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+.k-ppl-col { display: grid; gap: 8px; align-content: start; } .k-ppl-col > h3 { margin: 0; } .k-ppl-col > small { margin-top: -6px; }
+.k-person { display: grid; grid-template-columns: 44px 1fr auto; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 14px; background: var(--glass-fill); border: 1px solid var(--edge); }
+.k-person > img, .k-person > .k-ava { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; display: grid; place-items: center; background: color-mix(in srgb, var(--accent) 35%, transparent); font-size: 1.2em; }
+.k-person-t { display: grid; gap: 1px; min-width: 0; } .k-person-t > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.k-pid { display: inline-flex; align-items: center; gap: 4px; }
+.k-copy { border: 0; background: none; color: var(--muted); padding: 2px; border-radius: 6px; cursor: pointer; display: inline-grid; } .k-copy:hover { color: var(--text); background: rgba(255,255,255,.08); } .k-copy .ic { width: 14px; height: 14px; }
+.k-pnote { font-style: italic; opacity: .8; }
+@media (max-width: 520px) { .k-person { grid-template-columns: 40px 1fr; } .k-person > .btn { grid-column: 1 / -1; justify-self: stretch; justify-content: center; } }
 html.lite .bgfx::after, html[data-transition=none] .bgfx::after, html.reading .bgfx::after { animation: none !important; }
-@media (prefers-reduced-motion: reduce) { .lk-frame-aurora, .lk-name-shimmer, .lk-name-rainbow, html[data-fx] .bgfx::after, .k-pv.theme i::after { animation: none !important; } }
+@media (prefers-reduced-motion: reduce) { .lk-frame-aurora, .lk-name-shimmer, .lk-name-rainbow, html[data-fx] .bgfx::after, .k-pv.theme i::after, .k-fx::after { animation: none !important; } }
 @media (max-width: 560px) { .k-hero { grid-template-columns: 1fr; text-align: left; } .k-hero-coin { grid-row: auto; } .k-pots { grid-template-columns: repeat(2, 1fr); } .k-rec-more { padding-left: 14px; } }
 
 /* your Koins over time, and the converter */

@@ -134,15 +134,37 @@
         : `It arrives in about ${wlDays === 1 ? 'a day' : wlDays + ' days'}, when your account is a day old.` }))) : null;
     const seg = el('div.seg.k-filter', ...FILTERS.map(([k, n]) => el('button' + (S.filter === k ? '.on' : ''), { onclick: e => { S.filter = k; seg.querySelectorAll('button').forEach(b => b.classList.toggle('on', b === e.currentTarget)); paintList(); } }, n)));
     const chart = chartCard(), conv = converter();
+    const again = () => { root.replaceChildren(); K.views.wallet(root, r, alive); };
+    const recBox = el('div', seg, list, moreBox), pplBox = el('div.k-pplbox'), dl = el('button.btn.small', { onclick: csv, title: 'Download these records as a spreadsheet (CSV)' }, icon('download'), 'Download');
+    const showTab = t => { S.tab = t; recBox.hidden = dl.hidden = t === 'people'; pplBox.hidden = t !== 'people'; tabs.querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.t === t)); };
+    const tabs = el('div.seg.k-tabs', ...[['records', 'Records'], ['people', 'Gift history']].map(([t, n]) => el('button', { dataset: { t }, onclick: () => { const first = pplBox.hidden && !pplBox.firstChild; showTab(t); if (t === 'people' && first) people(pplBox, again); } }, n)));
+    const tabHead = el('div.section.k-tabhead', tabs, el('span.sp'), dl);
+    showTab(S.tab === 'people' ? 'people' : 'records');
     box.replaceChildren(hero, welcome,
       el('div.row.k-acts', el('a.btn.primary', { href: '#/store' }, K.koin(18), 'Koin Shop'), el('button.btn', { onclick: () => sendKoins(() => { root.replaceChildren(); K.views.wallet(root, r, alive); }) }, icon('send'), 'Send'), el('button.btn', { onclick: () => getKoins(() => { root.replaceChildren(); K.views.wallet(root, r, alive); }) }, icon('plus'), 'Get Koins')),
       S.koruId ? el('div.k-myid', el('small.muted', { text: 'Your Koru ID, for getting gifts' }), el('b.mono', { text: S.koruId }),
         el('button.btn.small', { onclick: () => navigator.clipboard?.writeText(S.koruId).then(() => K.toast('Koru ID copied', 'ok'), () => {}) }, icon('copy'), 'Copy')) : null,
       el('div.k-charts', chart, conv),
-      el('div.section', el('h2', { text: 'Records' }), el('span.sp'), el('button.btn.small', { onclick: csv, title: 'Download these records as a spreadsheet (CSV)' }, icon('download'), 'Download')),
-      seg, list, moreBox);
+      tabHead, recBox, pplBox);
     paintList();
+    if (S.tab === 'people') people(pplBox, again);
   };
+  // Gift history: everyone you sent Koins to and everyone who sent you some, with their Koru ID, to send again
+  async function people(box, again) {
+    box.replaceChildren(el('div.spinner'));
+    let j; try { j = await T().api('/v1/koins/people'); } catch (e) { box.replaceChildren(K.errorBox(e)); return; }
+    const copy = id => navigator.clipboard?.writeText(id).then(() => K.toast('Koru ID copied', 'ok'), () => {});
+    const row = (p, sent) => el('div.k-person',
+      p.avatar ? el('img', { src: p.avatar, alt: '', referrerpolicy: 'no-referrer' }) : el('b.k-ava', { text: (p.name || '?').charAt(0).toUpperCase() }),
+      el('div.k-person-t', el('b', { text: p.name || 'Someone' }),
+        p.koruId ? el('span.k-pid', el('small.mono', { text: p.koruId }), el('button.k-copy', { title: 'Copy Koru ID', 'aria-label': 'Copy Koru ID', onclick: () => copy(p.koruId) }, icon('copy'))) : el('small.muted', { text: 'No Koru ID yet' }),
+        el('small.muted', { text: `${p.times} gift${p.times === 1 ? '' : 's'} · ${fmt(p.koins)} Koins · last on ${shortDate(p.last, true)}` }),
+        p.note ? el('small.k-pnote', { text: '“' + p.note + '”' }) : null),
+      p.koruId ? el('button.btn.small' + (sent ? '.primary' : ''), { onclick: () => sendKoins(again, p.koruId) }, icon('send'), sent ? 'Send again' : 'Send back') : null);
+    const col = (title, sub, list, sent) => el('div.k-ppl-col', el('h3', { text: title }), el('small.muted', { text: sub }),
+      ...(list.length ? list.map(p => row(p, sent)) : [el('p.muted.k-none', { text: sent ? 'You haven’t sent anyone Koins yet.' : 'Nobody has sent you Koins yet.' })]));
+    box.replaceChildren(el('div.k-ppl', col('You sent to', 'Newest first. Send again with one click.', j.sent || [], true), col('Sent you', 'People who gave you Koins.', j.got || [], false)));
+  }
 
   // ---------- your Koins over time (from your records) and a converter ----------
   // Every record keeps the balance after it, so the line is exact: it steps at each record and is flat in between.
@@ -234,9 +256,9 @@
   // ---------- sending Koins as a gift, to someone's Koru ID ----------
   // Only Koins you bought or earned can be sent, up to a limit a day; they arrive as free Koins (koru-api koins.js gift).
   // Paying for things (Market, services) goes through escrow, never through gifts.
-  function sendKoins(after) {
+  function sendKoins(after, to) {
     const w = S.wallet || {}, g = S.gifts || { max: 500, day: 1000, left: 1000 }, can = Math.min(w.sendable || 0, g.max, g.left);
-    const id = el('input.txt', { placeholder: 'KR-XXXX-XXXX', maxLength: 14, autocomplete: 'off', spellcheck: false });
+    const id = el('input.txt', { placeholder: 'KR-XXXX-XXXX', maxLength: 14, autocomplete: 'off', spellcheck: false, value: to || '' });
     const n = el('input.txt', { type: 'number', min: 1, max: Math.max(1, can), step: 1, placeholder: 'How many' });
     const note = el('input.txt', { placeholder: 'A note (optional)', maxLength: 140 });
     const out = el('p.err', { hidden: true });
@@ -255,7 +277,7 @@
           let who; try { who = await T().api('/v1/koins/gift/check', { method: 'POST', body: { to } }); } catch (er) { b.disabled = false; b.textContent = 'Next'; return say(er.message); }
           close(); confirmSend(who, amount, note.value.trim(), after);
         } }, 'Next'))]);
-    setTimeout(() => id.focus(), 60);
+    setTimeout(() => (to ? n : id).focus(), 60);
   }
   function confirmSend(who, amount, note, after) {
     const request = reqId();   // the same request can't send twice, even if the button is pressed again
@@ -378,12 +400,70 @@
         } }, 'Buy'))]);
   }
 
-  // ---------- premium themes: sent by the server to owners only ----------
+  // ---------- premium themes: sent by the server to owners only (and for a minute to anyone trying one on) ----------
+  // Full themes (Studio's theme studio) carry nearly everything the look editor has; the first, simple ones carry colours,
+  // glows, a transition and a moving background. Either way a theme goes on top of the look you had before premium, and
+  // that look comes back when you stop using it. Your layout and sizes (sidebar, cover size, text size) stay yours.
+  const LAYOUT = ['side', 'sideStyle', 'sideMin', 'sideSize', 'sideLabels', 'coverW', 'fontScale', 'anim', 'glassUi', 'name'];
+  const T2KEYS = ['blur', 'sat', 'sideBlur', 'edgeW', 'shineAmt', 'orbSize', 'orbBlur', 'bgAngle', 'accentAngle', 'glassAngle', 'bgSpeed', 'radius', 'orbMotion',
+    'bg3On', 'bgMove', 'glassGrad', 'sideGrad', 'titleGrad', 'noise', 'bgType', 'accentType', 'feel'];
+  const fontOf = n => K.theme.FONTS.find(f => f[1] === n)?.[0];
+  const noLayout = t => { const o = structuredClone(t); for (const k of LAYOUT) delete o[k]; return o; };
+  // the look you had before any premium theme
+  const before = () => noLayout(K.data.settings.themeBefore || (K.theme.current().premium ? K.theme.BASE : K.theme.current()));
+  function themeLook(t, id) {
+    const p = { ...before(), fx: t.fx || null, premium: id };
+    p.colors = { ...p.colors, ...structuredClone(t.colors) };
+    for (const k of ['accentGlow', 'coverGlow', 'textGlow', 'transition']) if (t[k] != null) p[k] = t[k];
+    if (t.v === 2) {
+      for (const k of T2KEYS) if (t[k] != null) p[k] = t[k];
+      if (fontOf(t.font)) p.font = fontOf(t.font);
+      if (fontOf(t.titleFont)) p.titleFont = fontOf(t.titleFont);
+    }
+    return p;
+  }
   async function applyTheme(id) {
     const j = await T().api('/v1/koins/theme/' + encodeURIComponent(id)), t = j.theme;
-    K.theme.set({ colors: structuredClone(t.colors), accentGlow: t.accentGlow, coverGlow: t.coverGlow, textGlow: t.textGlow ?? 0, transition: t.transition, fx: t.fx, premium: id });
+    endTry(true);
+    if (!K.theme.current().premium) K.data.settings.themeBefore = structuredClone(K.theme.current());
+    K.theme.set(themeLook(t, id));
     await setLook({ theme: id }).catch(() => {});
     K.toast(j.name + ' is on', 'ok');
+  }
+  async function stopTheme() {
+    const b = K.data.settings.themeBefore;
+    if (b) { K.theme.set({ ...noLayout(b), fx: null, premium: null }); delete K.data.settings.themeBefore; K.save('settings'); }
+    else K.theme.usePreset(K.theme.PRESETS[0]);
+    await setLook({ theme: null });
+    K.toast('Back to your own look', 'ok');
+  }
+  // Trying a creator's theme on: on this screen only, for a minute, and nothing is saved or synced.
+  let trying = null;
+  function endTry(quiet) {
+    if (!trying) return;
+    clearInterval(trying.timer); trying.bar.remove(); trying = null;
+    K.theme.apply();
+    if (!quiet) K.toast('Back to your look', 'ok');
+  }
+  async function tryTheme(it, buy) {
+    endTry(true);
+    let j; try { j = await T().api('/v1/koins/theme/' + encodeURIComponent(it.id) + '?try=1'); } catch (e) { K.toast(e.message, 'error'); return; }
+    K.theme.apply({ ...K.theme.current(), ...themeLook(j.theme, it.id) });
+    let left = 60;
+    const secs = el('b', { text: String(left) });
+    const bar = el('div.k-try.glass', K.koin(20), el('span', 'Trying on ', el('b', { text: '“' + it.name + '”' }), el('small.muted', ' · back to your look in ', secs, 's')),
+      buy ? el('button.btn.primary.small', { onclick: () => { endTry(true); buy(); } }, K.koin(14), 'Buy · ' + fmt(it.price)) : null,
+      el('button.btn.small', { onclick: () => endTry() }, 'Stop'));
+    document.body.append(bar);
+    trying = { bar, timer: setInterval(() => { left--; secs.textContent = String(left); if (left <= 0) endTry(); }, 1000) };
+  }
+  // a creator theme's picture in the shop: its background, glows, a glass card, the accent and the moving background
+  function themePic(pv) {
+    if (!pv.full) return el('div.k-pv.theme', el('i', { dataset: { fx: pv.fx || '' }, style: { '--bg': pv.bg || '#111', '--a': pv.accent || '#888', '--b': pv.accent2 || '#ccc' } }));
+    const g = pv.glow || [];
+    return el('div.k-pv.theme', el('div.k-tpv', { style: { '--bg': pv.bg || '#111', '--bg2': pv.bg2 || pv.bg || '#111', '--a': pv.accent || '#888', '--b': pv.accent2 || '#ccc',
+      '--g1': g[0] || '#000', '--g2': g[1] || '#000', '--g3': g[2] || '#000', '--tx': pv.text || '#fff' } },
+      el('span.k-fx', { dataset: { fx: pv.fx || '' } }), el('span.k-mini', el('em'), el('s'), el('s.short'), el('u'))));
   }
   async function setLook(patch) {
     const j = await T().api('/v1/koins/look', { method: 'POST', body: patch });
@@ -425,7 +505,7 @@
             : el('button.btn.small' + (using ? '.on' : ''), { onclick: async e => {
               e.currentTarget.disabled = true;
               try {
-                if (it.kind === 'theme') { if (using) { K.theme.usePreset(K.theme.PRESETS[0]); await setLook({ theme: null }); K.toast('Back to the free looks', 'ok'); } else await applyTheme(it.id); }
+                if (it.kind === 'theme') { if (using) await stopTheme(); else await applyTheme(it.id); }
                 else await setLook({ [it.kind]: using ? null : it.id });
               } catch (er) { K.toast(er.message, 'error'); }
               paint();
@@ -441,7 +521,7 @@
       const mkCard = it => {
         const own = S.owned[it.id], using = it.kind === 'theme' ? cur === it.id : S.look?.[it.kind] === it.id, pv = it.preview || {};
         const look = { name: me.name, avatar: me.avatar, look: it.kind === 'frame' ? { frame: it.id, frameImg: it.pic } : it.kind === 'name' ? { name: it.id, nameColors: pv.colors, nameMove: pv.move } : it.kind === 'badge' ? { badge: it.id, badgeImg: it.pic } : {} };
-        const pic = it.kind === 'theme' ? el('div.k-pv.theme', el('i', { dataset: { fx: pv.fx || '' }, style: { '--bg': pv.bg || '#111', '--a': pv.accent || '#888', '--b': pv.accent2 || '#ccc' } }))
+        const pic = it.kind === 'theme' ? themePic(pv)
           : it.kind === 'frame' ? el('div.k-pv', el('span.k-face' + K.koinLook.face(look), { style: K.koinLook.vars(look) }, me.avatar ? el('img', { src: me.avatar, alt: '', referrerpolicy: 'no-referrer' }) : el('b', { text: (me.name || '?').charAt(0).toUpperCase() })))
           : it.kind === 'name' ? el('div.k-pv', el('b.k-nameprev' + K.koinLook.name(look), { style: K.koinLook.nameVars(look), text: me.name || 'Your name' }))
           : it.kind === 'sticker' ? el('div.k-pv', el('img.k-sticker-big', { src: it.pic, alt: it.name, loading: 'lazy' }))
@@ -451,11 +531,13 @@
           : own ? el('button.btn.small' + (using ? '.on' : ''), { onclick: async e => {
             e.currentTarget.disabled = true;
             try {
-              if (it.kind === 'theme') { if (using) { K.theme.usePreset(K.theme.PRESETS[0]); await setLook({ theme: null }); K.toast('Back to the free looks', 'ok'); } else await applyTheme(it.id); }
+              if (it.kind === 'theme') { if (using) await stopTheme(); else await applyTheme(it.id); }
               else await setLook({ [it.kind]: using ? null : it.id });
             } catch (er) { K.toast(er.message, 'error'); }
             paint();
           } }, using ? (it.kind === 'theme' ? 'Using · stop' : 'Showing · take off') : (it.kind === 'theme' ? 'Use theme' : 'Show it'))
+          : it.kind === 'theme' ? el('div.k-two', el('button.btn.small', { title: 'See it on the whole app for a minute', onclick: () => tryTheme(it, () => confirmBuy(it, paint)) }, icon('eye'), 'Try it'),
+            el('button.btn.primary.small', { onclick: () => confirmBuy(it, paint) }, K.koin(16), fmt(it.price)))
           : el('button.btn.primary.small', { onclick: () => confirmBuy(it, paint) }, K.koin(16), fmt(it.price));
         return el('div.k-item.glass.mk' + (own ? '.own' : ''), pic, el('div.k-item-t', el('b', { text: it.name }), el('small.k-by', { text: `${MK_KIND[it.kind] || ''} by ${it.by?.name || 'a Koru creator'}` }), it.about ? el('small.muted', { text: it.about }) : null, el('small.k-worth2', { text: '≈ ' + money(it.price) })), act);
       };

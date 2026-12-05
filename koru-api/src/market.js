@@ -12,8 +12,20 @@ export const MK_ID = /^(theme|name|frame|badge|sticker)\.mk-[a-z0-9]{10}$/;
 export const STICKER_ID = /^sticker\.mk-[a-z0-9]{10}$/;   // stickers aren't a look: people send them in chat (conversation.js checks they own it)
 const KINDS = { theme: 'Theme', name: 'Name effect', frame: 'Frame', badge: 'Badge', sticker: 'Sticker' };
 const HEX = /^#[0-9a-f]{6}$/i;
-const FX = ['', 'petals', 'rain', 'rays'];
-const THEME_KEYS = ['bg', 'bg2', 'accent', 'accent2', 'text', 'glow'];
+const FX = ['', 'petals', 'rain', 'rays', 'snow', 'stars', 'bubbles', 'embers', 'fireflies', 'aurora'];
+const THEME_KEYS = ['bg', 'bg2', 'accent', 'accent2', 'text', 'glow'];   // the first, simple themes (still valid)
+// Full themes (Studio's theme studio, 5 December 2026): nearly everything Koru Reader's own look editor has (theme.js).
+// Only colours, numbers in fixed ranges, on/off switches and words from fixed lists, so a theme can never carry code.
+export const T2 = {
+  colors: ['bg', 'bg2', 'bg3', 'glow1', 'glow2', 'glow3', 'accent', 'accent2', 'text', 'muted', 'glass', 'glass2', 'edge', 'shine', 'side', 'side2', 'card', 'shadow', 'badge', 'readerBg'],
+  nums: { blur: [0, 60], sat: [100, 260], sideBlur: [0, 60], edgeW: [0, 3], shineAmt: [0, 100], orbSize: [20, 110], orbBlur: [0, 200], accentGlow: [0, 60], coverGlow: [0, 70], textGlow: [0, 24],
+    bgAngle: [0, 360], accentAngle: [0, 360], glassAngle: [0, 360], bgSpeed: [20, 300], radius: [0, 36], orbMotion: [0, 100] },
+  bools: ['bg3On', 'bgMove', 'glassGrad', 'sideGrad', 'titleGrad', 'noise'],
+  words: { bgType: ['linear', 'radial', 'conic', 'solid'], accentType: ['gradient', 'solid'], transition: ['fade', 'slide', 'zoom', 'blur', 'rise'], feel: ['smooth', 'springy', 'snappy'],
+    font: ['Segoe', 'Bahnschrift', 'Trebuchet', 'Verdana', 'Georgia', 'Cascadia', 'Gabriola', 'Ink Free'], titleFont: ['Segoe', 'Bahnschrift', 'Trebuchet', 'Verdana', 'Georgia', 'Cascadia', 'Gabriola', 'Ink Free'] }
+};
+const lum = h => { const n = parseInt(h.slice(1), 16), c = [n >> 16 & 255, n >> 8 & 255, n & 255].map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }); return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+export const contrast = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
 const PIC = { frame: 400 * 1024, badge: 200 * 1024, sticker: 500 * 1024 };
 const TYPES = { 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif' };
 const id36 = n => [...crypto.getRandomValues(new Uint8Array(n))].map(x => 'abcdefghijklmnopqrstuvwxyz0123456789'[x % 36]).join('');
@@ -26,6 +38,20 @@ const parse = t => { try { return JSON.parse(t || 'null'); } catch { return null
 // What a creator sends for each kind, checked and tidied (null if it can't be used)
 export function cleanData(kind, d) {
   d = d && typeof d === 'object' ? d : {};
+  if (kind === 'theme' && d.v === 2) {   // a full theme from the theme studio
+    const c = d.colors && typeof d.colors === 'object' ? d.colors : {}, out = { v: 2, colors: {} };
+    for (const k of T2.colors) {
+      const v = c[k]; if (!Array.isArray(v) || !HEX.test(v[0] || '') || !Number.isFinite(Number(v[1]))) return null;
+      out.colors[k] = [v[0].toLowerCase(), Math.max(0, Math.min(100, Math.round(Number(v[1]))))];
+    }
+    for (const [k, [lo, hi]] of Object.entries(T2.nums)) if (k in d) { const n = Number(d[k]); if (!Number.isFinite(n)) return null; out[k] = Math.max(lo, Math.min(hi, Math.round(n * 2) / 2)); }
+    for (const k of T2.bools) if (k in d) out[k] = d[k] === true;
+    for (const [k, list] of Object.entries(T2.words)) if (k in d) { if (!list.includes(d[k])) return null; out[k] = d[k]; }
+    out.fx = FX.includes(d.fx) ? d.fx : '';
+    // readable: the text on the background (the team still looks at every theme)
+    if (out.colors.text[1] < 60 || contrast(out.colors.text[0], out.colors.bg[0]) < 3) return null;
+    return out;
+  }
   if (kind === 'theme') {
     const c = d.colors && typeof d.colors === 'object' ? d.colors : {};
     if (!THEME_KEYS.every(k => HEX.test(c[k] || ''))) return null;
@@ -40,13 +66,17 @@ export function cleanData(kind, d) {
 }
 // a creator's theme in the Reader's theme format (the same shape as Koru's own premium themes)
 const BASE = { glass: ['#ffffff', 8], edge: ['#ffffff', 16], shine: ['#ffffff', 22], side: ['#ffffff', 7], card: ['#ffffff', 6] };
-export const themeOf = d => { const c = d.colors; return { colors: { ...BASE, bg: [c.bg, 100], bg2: [c.bg2, 100], bg3: [c.bg2, 100], glow1: [c.glow, 60], glow2: [c.accent2, 44], glow3: [c.accent, 46], accent: [c.accent, 100], accent2: [c.accent2, 100], text: [c.text, 100], muted: [c.text, 72], badge: [c.accent2, 100] }, accentGlow: 34, coverGlow: 40, transition: 'fade', fx: d.fx || '' }; };
+export const themeOf = d => d.v === 2 ? themeOf2(d) : themeOf1(d);
+// a full theme as the Reader applies it: fonts by name (the Reader has the font list), everything else as it is
+const themeOf2 = d => { const t = { ...d, v: 2, colors: { ...d.colors } }; return t; };
+const themeOf1 = d => { const c = d.colors; return { colors: { ...BASE, bg: [c.bg, 100], bg2: [c.bg2, 100], bg3: [c.bg2, 100], glow1: [c.glow, 60], glow2: [c.accent2, 44], glow3: [c.accent, 46], accent: [c.accent, 100], accent2: [c.accent2, 100], text: [c.text, 100], muted: [c.text, 72], badge: [c.accent2, 100] }, accentGlow: 34, coverGlow: 40, transition: 'fade', fx: d.fx || '' }; };
 
 export const picUrl = (origin, key) => key ? origin + '/v1/market/pic/' + key : null;
 // how an item shows in the shop (anyone) and, with `mine`, to its creator in Studio
 export function show(i, origin, mine = false) {
   const d = parse(i.data) || {};
-  const preview = i.kind === 'theme' && d.colors ? { bg: d.colors.bg, accent: d.colors.accent, accent2: d.colors.accent2, fx: d.fx || '' } : i.kind === 'name' ? { colors: d.colors || [], move: !!d.move } : null;
+  const hx = v => Array.isArray(v) ? v[0] : v;
+  const preview = i.kind === 'theme' && d.colors ? { bg: hx(d.colors.bg), bg2: hx(d.colors.bg2), accent: hx(d.colors.accent), accent2: hx(d.colors.accent2), glow: d.v === 2 ? [hx(d.colors.glow1), hx(d.colors.glow2), hx(d.colors.glow3)] : [hx(d.colors.glow)], text: hx(d.colors.text), fx: d.fx || '', full: d.v === 2 } : i.kind === 'name' ? { colors: d.colors || [], move: !!d.move } : null;
   return { id: i.id, kind: i.kind, name: i.name, about: i.about, price: i.price, mk: true, by: { name: i.pen_name || 'A Koru creator', id: i.creator_id }, pic: picUrl(origin, i.pic), preview, sales: i.sales,
     ...(mine ? { status: i.status, note: i.note || null, earned: i.earned, data: d, created: i.created, updated: i.updated, listedAt: i.listed_at } : {}) };
 }
@@ -158,7 +188,7 @@ export async function marketStudio({ env, req, p, M, me, url, ctx, creator, staf
     const name = str(b.name, 40), about = str(b.about, 160), price = Number(b.price), data = cleanData(kind, b.data);
     if (!name) return err(400, 'Give it a name.');
     if (!(Number.isInteger(price) && price >= MK.min && price <= MK.max)) return err(400, `Set a price from ${MK.min} to ${MK.max} Koins.`);
-    if (!data) return err(400, kind === 'theme' ? 'Pick all six colours.' : 'Pick two or three colours.');
+    if (!data) return err(400, kind === 'theme' ? (b.data?.v === 2 ? 'Some of the theme isn\'t right. Check that the text is easy to read on the background.' : 'Pick all six colours.') : 'Pick two or three colours.');
     const id = `${kind}.mk-${id36(10)}`;
     await st(env, 'INSERT INTO market_items (id, creator_id, kind, name, about, price, data, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', id, me.id, kind, name, about, price, JSON.stringify(data), now, now).run();
     ctx.waitUntil(audit(env, me.id, 'market.create', id));
@@ -174,7 +204,7 @@ export async function marketStudio({ env, req, p, M, me, url, ctx, creator, staf
     if ('about' in b) set.about = str(b.about, 160);
     if (i.status === 'listed' && ('name' in b || 'data' in b)) return err(409, 'A listed item keeps its look and name. Take it out of the shop to change them (the team checks it again).');
     if ('name' in b) { set.name = str(b.name, 40); if (!set.name) return err(400, 'Give it a name.'); }
-    if ('data' in b) { const d = cleanData(i.kind, b.data); if (!d) return err(400, i.kind === 'theme' ? 'Pick all six colours.' : 'Pick two or three colours.'); set.data = JSON.stringify(d); }
+    if ('data' in b) { const d = cleanData(i.kind, b.data); if (!d) return err(400, i.kind === 'theme' ? (b.data?.v === 2 ? 'Some of the theme isn\'t right. Check that the text is easy to read on the background.' : 'Pick all six colours.') : 'Pick two or three colours.'); set.data = JSON.stringify(d); }
     if (!Object.keys(set).length) return json({ item: await out(i.id) });
     await st(env, `UPDATE market_items SET ${Object.keys(set).map(k => k + ' = ?').join(', ')}, updated = ? WHERE id = ?`, ...Object.values(set), now, i.id).run();
     return json({ item: await out(i.id) });

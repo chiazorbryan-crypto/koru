@@ -51,6 +51,19 @@ try {
   ok('a theme has no picture', (await api(S(`/market/${th.item.id}/pic`), null, maker, png(64, 64))).http === 400);
   ok('the shop doesn\'t show drafts', !(await api('/v1/koins/items')).market.length);
 
+  // full themes from the theme studio (v2)
+  const C2 = { bg: ['#0a0620', 100], bg2: ['#1a0b3a', 100], bg3: ['#0a2140', 100], glow1: ['#ff4fd8', 60], glow2: ['#36e2ff', 50], glow3: ['#7a5cff', 50], accent: ['#ff5fc8', 100], accent2: ['#5ce1ff', 100],
+    text: ['#f6f2ff', 100], muted: ['#d0c6f2', 70], glass: ['#ffffff', 9], glass2: ['#ffffff', 3], edge: ['#ffffff', 20], shine: ['#ffffff', 35], side: ['#ffffff', 7], side2: ['#ffffff', 3],
+    card: ['#0a0620', 55], shadow: ['#000000', 45], badge: ['#ff5fc8', 100], readerBg: ['#05030c', 100] };
+  const V2 = { v: 2, colors: C2, blur: 30, sat: 190, radius: 22, orbBlur: 120, bgType: 'conic', bgAngle: 200, bgMove: true, glassGrad: true, titleGrad: true, font: 'Georgia', titleFont: 'Bahnschrift', transition: 'blur', feel: 'springy', fx: 'stars' };
+  const t2 = await api(S('/market'), { kind: 'theme', name: 'Starlit Glass', about: 'Full theme', price: 120, data: V2 }, maker);
+  ok('a full theme (v2): every colour, glass, background, fonts, a new moving effect', t2.http === 200 && t2.item.data.v === 2 && t2.item.data.colors.glow1[0] === '#ff4fd8' && t2.item.data.bgType === 'conic' && t2.item.data.font === 'Georgia' && t2.item.data.fx === 'stars' && t2.item.preview.full === true && t2.item.preview.glow.length === 3, t2);
+  ok('…numbers are kept in range', (await api(S('/market'), { kind: 'theme', name: 'Huge', price: 50, data: { ...V2, blur: 9999, radius: -5 } }, maker)).item?.data?.blur === 60);
+  ok('…a missing colour is refused', (await api(S('/market'), { kind: 'theme', name: 'Gap', price: 50, data: { ...V2, colors: { ...C2, glass: undefined } } }, maker)).http === 400);
+  ok('…a word not on the list is refused (no code)', (await api(S('/market'), { kind: 'theme', name: 'Bad', price: 50, data: { ...V2, font: 'x;}body{' } }, maker)).http === 400 && (await api(S('/market'), { kind: 'theme', name: 'Bad', price: 50, data: { ...V2, colors: { ...C2, bg: ['url(x)', 100] } } }, maker)).http === 400);
+  ok('…text you can’t read on its background is refused', (await api(S('/market'), { kind: 'theme', name: 'Dim', price: 50, data: { ...V2, colors: { ...C2, text: ['#120a2a', 100] } } }, maker)).http === 400);
+  await api(S(`/market/${t2.item.id}/submit`), {}, maker); await api(S(`/staff/market/${t2.item.id}`), { action: 'approve' }, rev);
+  ok('…anyone can try a listed theme on before buying', (await api(`/v1/koins/theme/${t2.item.id}?try=1`, null, buyer)).theme?.bgType === 'conic' && (await api(`/v1/koins/theme/${t2.item.id}`, null, buyer)).http === 403);
   // the team
   for (const id of [th.item.id, nm.item.id, B]) ok('sent to the team: ' + id.split('.')[0], (await api(S(`/market/${id}/submit`), {}, maker)).item?.status === 'review');
   ok('in review it can\'t be changed', (await api(S(`/market/${B}`), { name: 'Sneaky' }, maker)).http === 409);
@@ -66,7 +79,7 @@ try {
 
   // the shop
   const pub = await api('/v1/koins/items'); const sb = pub.market?.find(i => i.id === B);
-  ok('listed items are in the shop, with the creator\'s name and the picture', pub.market.length === 3 && sb?.by.name === 'Mira' && sb.price === 8 && sb.pic && !('status' in sb) && !('earned' in sb), pub.market);
+  ok('listed items are in the shop, with the creator\'s name and the picture', pub.market.length === 4 && sb?.by.name === 'Mira' && sb.price === 8 && sb.pic && !('status' in sb) && !('earned' in sb), pub.market);
   ok('theme preview colours (not the theme itself) are public', pub.market.find(i => i.kind === 'theme')?.preview?.accent === '#ff66aa', pub.market);
   ok('the creator owns their own items once listed', (await api('/v1/koins/store', null, maker)).owned[B] === 1);
   ok('…and can\'t buy them', (await api('/v1/koins/buy', { item: B, request: rq() }, maker)).http === 400);

@@ -288,23 +288,56 @@ try {
   { // Koru Market: make a theme, send it to the team, the team approves it, it's in the Koin Shop (market.js)
     const me = await ev('ST.token()');
     await go('#/market'); ok('Market: open, with Make something', await until("/Your items/.test(document.querySelector('.view:not(.leave)').innerText)") && await ev("!!document.querySelector('.view:not(.leave) a[href=\"#/market/new\"]')"), await text());
-    await go('#/market/new'); await until("!!document.querySelector('.view:not(.leave) .mk-col')");
-    ok('Market: a theme has six colour pickers and a live preview', await ev("document.querySelectorAll('.view:not(.leave) .mk-col').length===6&&!!document.querySelector('.view:not(.leave) .mk-pvbox .k-pv.theme i')"));
+    await go('#/market/new'); await until("!!document.querySelector('.view:not(.leave) .ts-app')");
+    // the theme studio (themestudio.js): a big live preview, moods, harmonies, a picture, all 20 colours, checks and a premium meter
+    ok('Market: a theme opens the theme studio with a live preview, 12 moods, checks and a meter', await ev("(v=>!!v.querySelector('.ts-pv .lp-app .k-fx')&&v.querySelectorAll('.ts-mood').length===12&&v.querySelectorAll('.ts-check').length>=4&&!!v.querySelector('.ts-meter .ts-tier'))(document.querySelector('.view:not(.leave)'))"));
     ok('Market: every field has a name', await ev("[...document.querySelectorAll('.view:not(.leave) input:not([hidden]),.view:not(.leave) textarea,.view:not(.leave) select')].every(i=>i.labels?.length||i.getAttribute('aria-label'))"));
-    await ev("(()=>{const v=document.querySelector('.view:not(.leave)'),n=v.querySelector('input.txt[type=text]'),p=v.querySelector('input[type=number]');n.value='Test Bloom';n.dispatchEvent(new Event('input',{bubbles:true}));p.value='30';p.dispatchEvent(new Event('input',{bubbles:true}));const c=v.querySelector('.mk-col');c.value='#ff0088';c.dispatchEvent(new Event('input',{bubbles:true}))})()");
+    await shot('17a-theme-studio');
+    await ev("[...document.querySelectorAll('.view:not(.leave) .ts-mood')].find(b=>/Neon city/.test(b.textContent)).click()"); await sleep(300);
+    ok('Market: a mood changes the theme (Neon city: rain)', await ev("document.querySelector('.view:not(.leave) .ts-app .k-fx').dataset.fx==='rain'"));
+    await ev("[...document.querySelectorAll('.view:not(.leave) .ts-tabs button')].find(b=>b.textContent==='Colours').click()"); await sleep(200);
+    ok('Market: all 20 colours, each with its see-through amount and a lock', await ev("(v=>v.querySelectorAll('.ts-crow').length===20&&v.querySelectorAll('.ts-alpha').length===20&&v.querySelectorAll('.ts-lock').length===20)(document.querySelector('.view:not(.leave)'))"));
+    await shot('17b-theme-colours');
+    await ev("(()=>{const v=document.querySelector('.view:not(.leave)'),t=[...v.querySelectorAll('.ts-crow')].find(r=>r.querySelector('.ts-cname b').textContent==='Text').querySelector('.ts-col');t.value='#101010';t.dispatchEvent(new Event('input',{bubbles:true}));t.dispatchEvent(new Event('change',{bubbles:true}))})()");
+    ok('Market: hard-to-read text is flagged', await until("!!document.querySelector('.view:not(.leave) .ts-check.bad')"));
+    await click('Fix readability'); ok('Market: Fix readability makes it readable', await until("![...document.querySelectorAll('.view:not(.leave) .ts-check.bad')].some(c=>/Text/.test(c.innerText))"));
+    await click('Undo'); ok('Market: Undo goes back a step', await until("[...document.querySelectorAll('.view:not(.leave) .ts-check.bad')].some(c=>/Text/.test(c.innerText))")); await click('Redo');
+    await ev("[...document.querySelectorAll('.view:not(.leave) .ts-tabs button')].find(b=>b.textContent==='Motion & type').click()"); await sleep(200);
+    ok('Market: ten moving backgrounds to pick from', await ev("document.querySelectorAll('.view:not(.leave) .ts-fxc').length===10"));
+    await ev("[...document.querySelectorAll('.view:not(.leave) .ts-fxc')].find(b=>/Aurora/.test(b.textContent)).click()"); await sleep(200); await shot('17c-theme-motion');
+    await ev("(()=>{const v=document.querySelector('.view:not(.leave)'),n=v.querySelector('input.txt[type=text]'),p=v.querySelector('input[type=number]');n.value='Test Bloom';n.dispatchEvent(new Event('input',{bubbles:true}));p.value='30';p.dispatchEvent(new Event('input',{bubbles:true}))})()");
     ok('Market: what you get per sale follows the price', /You get 27 Koins per sale/.test(await text()), await text());
     await ev("document.querySelector('.view:not(.leave) form button[type=submit]').click()");
     ok('Market: saved as a draft', await until("/^#\\/market\\/theme\\.mk-/.test(location.hash)&&/Draft/.test(document.querySelector('.view:not(.leave) .head').innerText)"), [await ev('location.hash'), await text()]);
     const id = await ev("location.hash.split('/')[2]");
     await click('Send to the team'); ok('Market: sent to the team', await until("/With the team/.test(document.querySelector('.view:not(.leave) .head')?.innerText||'')"), await text());
     await be(R); await go('#/staff/market'); ok('Market: the team sees it waiting', await until("/Test Bloom/.test(document.querySelector('.view:not(.leave)').innerText)"), await text());
+    ok('Market: the team sees the whole theme in a big preview', await ev("!!document.querySelector('.view:not(.leave) .mk-pv.huge .ts-thumb .lp-app')"));
     await shot('17-market-team');
     await click('Approve'); ok('Market: approved', await until("/Nothing waiting/.test(document.querySelector('.view:not(.leave)').innerText)"), await text());
     await be(me); await go('#/store'); ok('Market: it\'s in the Koin Shop under Made by creators, and the creator owns it', await until("/Made by creators/.test(document.querySelector('.view:not(.leave)').innerText)&&!!document.querySelector('.k-item.mk.own')"), await text());
+    ok('Market: the shop shows the full theme\'s picture', await ev("!!document.querySelector('.k-item.mk .k-tpv .k-mini')"));
     await shot('18-market-shop');
     await go('#/market'); ok('Market: shows as In the shop', await until("/In the shop/.test(document.querySelector('.view:not(.leave) .mk-list')?.innerText||'')"), await text());
     await shot('19-market');
     ok('Market: the item id is the server\'s', /^theme\.mk-[a-z0-9]{10}$/.test(id), id);
+    // the badge and frame makers (makers.js): make one, it's saved as a draft and its picture goes up
+    await go('#/market/new'); await until("!!document.querySelector('.view:not(.leave) .ts-app')");
+    await ev("(()=>{const s=[...document.querySelectorAll('.view:not(.leave) select')].find(x=>[...x.options].some(o=>o.value==='badge'));s.value='badge';s.dispatchEvent(new Event('change',{bubbles:true}))})()");
+    ok('Market: a badge opens the badge maker', await until("!!document.querySelector('.view:not(.leave) .mkr canvas')&&document.querySelectorAll('.view:not(.leave) .mkr-p').length===3"));
+    await ev("[...document.querySelectorAll('.view:not(.leave) .mkr-presets .chip')].find(b=>/Neon star/.test(b.textContent)).click()"); await sleep(400); await shot('19a-badge-maker');
+    await ev("(()=>{const v=document.querySelector('.view:not(.leave)'),n=v.querySelector('input.txt[type=text]');n.value='Test Star';n.dispatchEvent(new Event('input',{bubbles:true}))})()");
+    await click('Use this picture');
+    ok('Market: the made badge is saved with its picture', await until("/^#\\/market\\/badge\\.mk-/.test(location.hash)", 10000) && await until("!!document.querySelector('.view:not(.leave) .mk-pvbox img.k-badge-big')", 10000), [await ev('location.hash'), await text()]);
+    await go('#/market/new'); await until("!!document.querySelector('.view:not(.leave) .ts-app')");
+    await ev("(()=>{const s=[...document.querySelectorAll('.view:not(.leave) select')].find(x=>[...x.options].some(o=>o.value==='frame'));s.value='frame';s.dispatchEvent(new Event('change',{bubbles:true}))})()");
+    await until("!!document.querySelector('.view:not(.leave) .mkr canvas')");
+    await ev("[...document.querySelectorAll('.view:not(.leave) .mkr-presets .chip')].find(b=>/Gold crown/.test(b.textContent)).click()"); await sleep(400);
+    const mid = await ev("(()=>{const c=document.querySelector('.view:not(.leave) .mkr canvas'),x=c.getContext('2d'),d=x.getImageData(256,256,1,1).data,e=x.getImageData(256,256-185,1,1).data;return d[3]===0&&e[3]>0})()");
+    ok('Market: a made frame is see-through in the middle and drawn around it', mid === true, mid); await shot('19b-frame-maker');
+    // the wallet's Gift history tab (reader/js/koins.js)
+    await go('#/wallet'); await until("!!document.querySelector('.k-tabs')"); await click('Gift history');
+    ok('Wallet: Gift history lists who you sent to and who sent you', await until("/You sent to/.test(document.querySelector('.view:not(.leave)').innerText)&&/Sent you/.test(document.querySelector('.view:not(.leave)').innerText)"), await text());
     const lk = await ev(`(()=>{const L=K.koinLook,pic='http://127.0.0.1:8792/v1/market/pic/mk/badge.mk-abcdefghij/abcdefghijkl.png',bad=['javascript:alert(1)','http://evil.example/x.png','http://127.0.0.1:8792/v1/market/pic/mk/a/b") url(x.png'];
       return [!!L.badge({look:{badge:'badge.mk-abcdefghij',badgeImg:pic}}), bad.every(b=>!L.badge({look:{badgeImg:b}})), L.face({look:{frame:'frame.mk-abcdefghij',frameImg:pic}})==='.lk-pic', bad.every(b=>L.face({look:{frame:'frame.mk-abcdefghij',frameImg:b}})===''&&!('--lk-img' in L.vars({look:{frame:'frame.mk-abcdefghij',frameImg:b}}))),
         L.name({look:{name:'name.mk-abcdefghij',nameColors:['#ff0000','#00ff00'],nameMove:true}})==='.lk-grad.lk-move', /#ff0000, #00ff00, #ff0000/.test(L.nameVars({look:{name:'name.mk-abcdefghij',nameColors:['#ff0000','#00ff00']}})['--lk-g']),

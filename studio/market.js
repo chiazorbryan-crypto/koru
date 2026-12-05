@@ -5,16 +5,14 @@
   const { el, get, post, act, field, tag, when, toast } = ST, { head, link, val, area, select, sure } = ST.ui;
   const KINDS = { theme: 'Theme', name: 'Name effect', frame: 'Frame', badge: 'Badge', sticker: 'Sticker' };
   const ABOUT = {
-    theme: 'Colours for the whole app, with a moving background if you like.',
+    theme: 'A whole new look for Koru: every colour, the glass, glows, fonts, motion and a moving background. Make it something people want to pay for.',
     name: 'Your colours on someone\'s name in chat and on their profile.',
     frame: 'A picture around someone\'s profile picture. Use a square PNG with a see-through middle.',
     badge: 'A small picture next to someone\'s name in chat and on their profile. Use a square PNG.',
     sticker: 'A picture people send in chat. Use a square PNG, WebP or GIF (it can move).'
   };
   const STATUS = { draft: ['Draft', ''], review: ['With the team', 'warn'], listed: ['In the shop', 'ok'], rejected: ['Needs changes', 'bad'], removed: ['Removed', 'bad'] };
-  const THEME_KEYS = [['bg', 'Background'], ['bg2', 'Background 2'], ['accent', 'Accent'], ['accent2', 'Accent 2'], ['text', 'Text'], ['glow', 'Glow']];
-  const FX = [['', 'No moving background'], ['petals', 'Petals'], ['rain', 'Rain'], ['rays', 'Sun rays']];
-  const DEF = { theme: { colors: { bg: '#120a1e', bg2: '#251440', accent: '#ff6fb1', accent2: '#ffc2dc', text: '#fff4fa', glow: '#8a5cff' }, fx: '' }, name: { colors: ['#ff6fb1', '#8a5cff'], move: false } };
+  const DEF = { name: { colors: ['#ff6fb1', '#8a5cff'], move: false } };   // a new theme starts from one of the theme studio's moods
   const fmt = n => Number(n || 0).toLocaleString();
   const me = () => ST.me?.user || {};
 
@@ -22,8 +20,9 @@
   function preview(it, big) {
     const u = me(), d = it.data || {}, pv = it.preview || {};
     const colors = d.colors || pv.colors, look = { name: u.name, look: it.kind === 'frame' ? { frame: it.id || 'frame.mk-preview000', frameImg: it.pic } : it.kind === 'name' ? { name: it.id || 'name.mk-preview000', nameColors: colors, nameMove: d.move ?? pv.move } : it.kind === 'badge' ? { badge: it.id, badgeImg: it.pic } : {} };
-    const box = el('div.k-pv.mk-pv' + (big ? '.big' : ''));
-    if (it.kind === 'theme') { const c = d.colors || {}; box.classList.add('theme'); box.append(el('i', { dataset: { fx: d.fx ?? pv.fx ?? '' }, style: { '--bg': c.bg || pv.bg || '#111', '--a': c.accent || pv.accent || '#888', '--b': c.accent2 || pv.accent2 || '#ccc' } })); }
+    const box = el('div.k-pv.mk-pv' + (big === 'huge' ? '.huge' : big ? '.big' : ''));
+    if (it.kind === 'theme' && d.v === 2) box.append(ST.themeStudio.thumb(d));   // a full theme: a little Koru in it (themestudio.js)
+    else if (it.kind === 'theme') { const c = d.colors || {}; box.classList.add('theme'); box.append(el('i', { dataset: { fx: d.fx ?? pv.fx ?? '' }, style: { '--bg': c.bg || pv.bg || '#111', '--a': c.accent || pv.accent || '#888', '--b': c.accent2 || pv.accent2 || '#ccc' } })); }
     else if (it.kind === 'frame') box.append(it.pic ? el('span.k-face' + K.koinLook.face(look), { style: K.koinLook.vars(look) }, u.avatar ? el('img', { src: u.avatar, alt: '', referrerpolicy: 'no-referrer' }) : el('b', { text: (u.name || '?').charAt(0).toUpperCase() })) : el('span.muted', { text: 'Add the picture' }));
     else if (it.kind === 'name') box.append(el('b.k-nameprev' + K.koinLook.name(look), { style: K.koinLook.nameVars(look), text: u.name || 'Your name' }));
     else if (it.kind === 'sticker') box.append(it.pic ? el('img.k-sticker-big', { src: it.pic, alt: '' }) : el('span.muted', { text: 'Add the picture' }));
@@ -48,20 +47,28 @@
   };
   const card = it => el('a.mk-card.glass', { href: '#/market/' + it.id }, preview(it), el('div.mk-card-t', el('b', { text: it.name }), el('small.muted', { text: `${KINDS[it.kind]} · ${fmt(it.price)} Koins` + (it.sales ? ` · ${fmt(it.sales)} sold` : '') }), tag(STATUS[it.status]), it.note && ['rejected', 'removed'].includes(it.status) ? el('small.mk-note', { text: 'Team: ' + it.note }) : null));
 
+  let pendingPic = null;   // a picture made in the badge or frame maker before the item was first saved
   function editor(it, rules) {
+    if (pendingPic && it && pendingPic.kind === it.kind && !it.pic) {
+      const p = pendingPic; pendingPic = null;
+      ST.upload(`/market/${it.id}/pic`, p.file).then(() => { toast('Picture saved', 'ok'); ST.render(); }, er => toast(er.message, 'error'));
+    }
     const fresh = !it, kindSel = select(Object.entries(KINDS), it?.kind || 'theme', { disabled: !fresh });
     const locked = it && ['review', 'removed'].includes(it.status), listedNow = it?.status === 'listed';
     const name = val(it?.name, { maxLength: 40, disabled: locked || listedNow }), about = area(it?.about, { maxLength: 160, rows: 2, disabled: locked });
     const price = el('input.txt', { type: 'number', min: rules.min, max: rules.max, step: 1, value: it?.price || 20, disabled: locked });
     let data = structuredClone(it?.data && Object.keys(it.data).length ? it.data : DEF[it?.kind || 'theme'] || {});
-    const kind = () => kindSel.value, look = el('div.mk-look'), pvBox = el('div.mk-pvbox'), earn = el('small.muted');
-    const draw = () => { pvBox.replaceChildren(preview({ ...(it || {}), kind: kind(), data, pic: it?.pic }, true)); const p = Number(price.value) || 0; earn.textContent = p ? `You get ${fmt(p - Math.round(p * rules.fee))} Koins per sale.` : ''; };
+    const kind = () => kindSel.value, look = el('div.mk-look'), pvBox = el('div.mk-pvbox'), earn = el('small.muted'), mkEdit = el('div.mk-edit', look, pvBox);
+    const draw = () => { if (kind() !== 'theme') pvBox.replaceChildren(preview({ ...(it || {}), kind: kind(), data, pic: it?.pic }, true)); const p = Number(price.value) || 0; earn.textContent = p ? `You get ${fmt(p - Math.round(p * rules.fee))} Koins per sale.` : ''; };
     const colour = (v, set) => el('input.mk-col', { type: 'color', value: v, disabled: locked || listedNow, oninput: e => { set(e.target.value); draw(); } });
     function paintLook() {
       const k = kind(); if (fresh && !data.colors && DEF[k]) data = structuredClone(DEF[k]); if (fresh && !DEF[k]) data = {};
-      if (k === 'theme') look.replaceChildren(el('div.mk-cols', THEME_KEYS.map(([key, label]) => el('label.mk-c', colour(data.colors[key], v => data.colors[key] = v), el('span', { text: label })))),
-        field('Moving background', select(FX, data.fx || '', { disabled: locked || listedNow, onchange: e => { data.fx = e.target.value; draw(); } })));
-      else if (k === 'name') {
+      mkEdit.classList.toggle('theme', k === 'theme'); mkEdit.classList.toggle('maker', k === 'badge' || k === 'frame');
+      if (k === 'theme') {   // the theme studio (themestudio.js); an older, simple theme opens as a full one
+        if (data.v !== 2) data = data.colors ? ST.themeStudio.fromV1(data) : ST.themeStudio.fresh();
+        const ts = ST.themeStudio(data, { locked: locked || listedNow, onChange: d => { data = d; ST.dirty = true; } });
+        data = ts.data(); look.replaceChildren(ts.el);
+      } else if (k === 'name') {
         const row = el('div.mk-cols'), paint = () => row.replaceChildren(...data.colors.map((c, i) => el('label.mk-c', colour(c, v => data.colors[i] = v), el('span', { text: 'Colour ' + (i + 1) }))),
           data.colors.length < 3 && !locked && !listedNow ? el('button.btn.small', { type: 'button', onclick: () => { data.colors.push('#ffffff'); paint(); draw(); } }, '+ Colour') : null,
           data.colors.length > 2 && !locked && !listedNow ? el('button.btn.small', { type: 'button', onclick: () => { data.colors.pop(); paint(); draw(); } }, '− Colour') : null);
@@ -72,8 +79,17 @@
           const f = e.target.files[0]; e.target.value = ''; if (!f) return;
           try { const r = await ST.upload(`/market/${it.id}/pic`, f); it = r.item; toast('Picture saved', 'ok'); draw(); } catch (er) { toast(er.message, 'error'); }
         } });
-        look.replaceChildren(fresh ? el('p.muted', { text: 'Save the draft first, then add the picture.' })
-          : el('div.row', file, el('button.btn', { type: 'button', disabled: !['draft', 'rejected'].includes(it.status), onclick: () => file.click() }, it.pic ? 'Change picture' : 'Add picture'),
+        // badges and frames can be made right here (makers.js); a new item is saved first, then the picture goes up
+        const canPic = fresh || ['draft', 'rejected'].includes(it.status);
+        const mk = (k === 'badge' || k === 'frame') && canPic ? ST.picMaker(k, { use: async f => {
+          if (fresh) {
+            if (!name.value.trim()) return toast('Give it a name first, then press Use this picture again.', 'error');
+            pendingPic = { kind: k, file: f }; await save(); return;
+          }
+          const r = await ST.upload(`/market/${it.id}/pic`, f); it = r.item; ST.dirty = false; toast('Picture saved', 'ok'); draw();
+        } }) : null;
+        look.replaceChildren(mk ? mk.el : null, fresh ? (mk ? null : el('p.muted', { text: 'Save the draft first, then add the picture.' }))
+          : el('div.row', file, el('button.btn', { type: 'button', disabled: !canPic, onclick: () => file.click() }, mk ? 'Or upload your own' : it.pic ? 'Change picture' : 'Add picture'),
             el('small.muted', { text: `Square, 32 to 1024 pixels, PNG, WebP or GIF, up to ${rules.pic[k] / 1024} KB.` + (k === 'frame' ? ' The middle should be see-through: the picture sits around the profile picture, a little bigger than it.' : '') })));
       }
       draw();
@@ -100,7 +116,7 @@
       field('Name', name, listedNow ? 'A listed item keeps its name and look. Take it out of the shop to change them (the team checks it again).' : 'Up to 40 letters.'),
       field('About it', about, 'One line for the shop.'),
       field(`Price in Koins (${rules.min} to ${rules.max})`, price), earn,
-      el('div.mk-edit', look, pvBox)
+      mkEdit
     ], save, fresh ? 'Save draft' : 'Save');
     if (locked) form.querySelector('button[type=submit]').disabled = true;
     return [head(fresh ? 'Make something' : it.name, fresh ? 'It stays a draft until you send it to the team.' : `${KINDS[it.kind]} · ${STATUS[it.status][0]}` + (it.sales ? ` · ${fmt(it.sales)} sold, ${fmt(it.earned)} Koins to you` : ''), link('#/market', 'Back')),
@@ -116,7 +132,7 @@
     const row = it => {
       const note = val('', { placeholder: 'Note for the creator (needed to send back or remove)', maxLength: 300 });
       const go = action => act({ approve: 'Approve', reject: 'Send back', remove: 'Remove' }[action], async () => { await post('/staff/market/' + it.id, { action, note: note.value }); toast({ approve: 'In the shop', reject: 'Sent back to the creator', remove: 'Removed from the shop and from profiles' }[action], 'ok'); ST.render(); }, action === 'approve' ? '.primary' : action === 'remove' ? '.bad' : '');
-      return el('div.mk-rev.glass', preview(it, true), el('div.mk-card-t', el('b', { text: it.name }), el('small.muted', { text: `${KINDS[it.kind]} by ${it.by.name} · ${fmt(it.price)} Koins` + (it.sales ? ` · ${fmt(it.sales)} sold` : '') }), it.about ? el('small', { text: it.about }) : null,
+      return el('div.mk-rev.glass', preview(it, it.kind === 'theme' && it.data?.v === 2 ? 'huge' : true), el('div.mk-card-t', el('b', { text: it.name }), el('small.muted', { text: `${KINDS[it.kind]} by ${it.by.name} · ${fmt(it.price)} Koins` + (it.sales ? ` · ${fmt(it.sales)} sold` : '') }), it.about ? el('small', { text: it.about }) : null,
         it.pic ? el('a.fine', { href: it.pic, target: '_blank', rel: 'noopener' }, 'Open the picture') : null, it.note ? el('small.mk-note', { text: 'Note: ' + it.note }) : null,
         it.mineToo ? el('small.mk-note', { text: 'This is your own item.' }) : null,
         status === 'review' ? el('div.row', note) : status === 'listed' ? el('div.row', note) : null,

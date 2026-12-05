@@ -262,6 +262,20 @@ export async function koins({ env, req, path, M, me, url, h }) {
     await h.audit(env, me.id, 'koins.gift', rec?.by_user ?? null, { amount: Number(b.amount), record: rec?.id });
     return json({ ok: true, again: !!r.again, record: rec ? row(rec) : null, to: r.to, wallet: viewFor(await walletOf(env, me.id), me) });
   }
+  // the wallet's History: the people you sent Koins to (and who sent you some), with their Koru ID for sending again
+  if (path === '/koins/people' && M === 'GET') {
+    const q = dir => env.DB.prepare(`SELECT l.by_user AS uid, COUNT(*) AS times, SUM(ABS(l.promo + l.earned + l.bought)) AS koins, MAX(l.created) AS last,
+        (SELECT l2.note FROM koin_ledger l2 WHERE l2.user_id = l.user_id AND l2.kind = 'gift' AND l2.by_user = l.by_user AND (l2.promo + l2.earned + l2.bought) ${dir} 0 ORDER BY l2.created DESC LIMIT 1) AS note,
+        u.login, u.name, u.nick, u.avatar, u.profile, u.koru_id
+      FROM koin_ledger l JOIN users u ON u.id = l.by_user
+      WHERE l.user_id = ? AND l.kind = 'gift' AND (l.promo + l.earned + l.bought) ${dir} 0
+        AND NOT EXISTS (SELECT 1 FROM blocks k WHERE (k.user_id = l.user_id AND k.blocked_id = l.by_user) OR (k.user_id = l.by_user AND k.blocked_id = l.user_id))
+      GROUP BY l.by_user ORDER BY last DESC LIMIT 100`).bind(me.id).all().then(r => r.results);
+    const out = r => ({ ...person({ id: r.uid, login: r.login, name: r.name, nick: r.nick, avatar: r.avatar, profile: r.profile }), koruId: r.koru_id || null, times: r.times, koins: r.koins, last: r.last,
+      note: String(r.note || '').replace(/^Gift (to|from) [^:]*:? ?/, '') });
+    const [sent, got] = await Promise.all([q('<'), q('>')]);
+    return json({ sent: sent.map(out), got: got.map(out) }, 200, { 'Cache-Control': 'no-store' });
+  }
   // tips to the creator of one of Koru's own works (tips.js)
   if (path === '/koins/tip' && M === 'POST') {
     const b = await body(), r = await tip(env, me, b, h.blocked);
@@ -354,8 +368,9 @@ export async function koins({ env, req, path, M, me, url, h }) {
   if ((m = path.match(/^\/koins\/theme\/(theme\.[a-z0-9-]{1,30})$/)) && M === 'GET') {
     if (MK_ID.test(m[1])) {   // a creator's theme
       const i = await mkItem(env, m[1]); if (!i || i.status === 'removed') return err(404, 'Not found');
-      if (!(await owned())[m[1]]) return err(403, 'You don\'t own that theme.');
-      return json({ id: m[1], name: i.name, by: i.pen_name || null, theme: themeOf(JSON.parse(i.data)) }, 200, { 'Cache-Control': 'private, no-store' });
+      const trying = url?.searchParams?.get('try') === '1' && i.status === 'listed';   // try it on before buying (the colours aren't a secret: the shop shows them)
+      if (!trying && !(await owned())[m[1]] && i.creator_id !== me.id) return err(403, 'You don\'t own that theme.');
+      return json({ id: m[1], name: i.name, by: i.pen_name || null, trying, theme: themeOf(JSON.parse(i.data)) }, 200, { 'Cache-Control': 'private, no-store' });
     }
     if (!THEMES[m[1]]) return err(404, 'Not found');
     if (!(await owned())[m[1]]) return err(403, 'You don\'t own that theme.');
