@@ -12,11 +12,15 @@ import { koruId } from './ids.js';
 export const KOIN_USD = 0.10;            // what one Koin costs when bought (for showing its value; not a cash-out promise)
 const BONUS = 25;                         // once per account
 const MARKET_FEE = 0.10;                  // Koru's share of a released Market order (Market isn't open yet)
-const MAX_GRANT = 1_000_000_000;
+const MAX_GRANT = 1_000_000_000_000;   // a lead's grant at most (the owner raised it to a trillion, 5 December 2026)
 // Gifts: anyone can send Koins to someone's Koru ID. Only Koins you bought or earned can be sent (free Koins from the
 // welcome gift or the team can't, so new accounts can't be farmed and pooled), and they arrive as free Koins: spendable
 // in Koru, never sent on or cashed out. Paying for things (Market, services) goes through escrow, not gifts.
 export const GIFT = { max: 500, day: 1000, inDay: 2000 };   // per gift, sent per 24 hours, received per 24 hours
+// Koru's owner (users.roles has 'owner', set in the database, not in this public code): no Koin limits on gifts, tips or
+// checkouts, and free Koins can be sent too (they still arrive as free Koins). The owner asked, 5 December 2026.
+export const isOwner = u => /(^| )owner( |$)/.test(u?.roles || '');
+const NO_LIMIT = 1e15;
 const DAY = 864e5;
 
 // The store. Prices are here, never in the app.
@@ -55,6 +59,7 @@ export async function walletOf(env, uid) {
   return one(env, 'SELECT * FROM koin_wallets WHERE user_id = ?', uid);
 }
 export const view = w => ({ balance: w.promo + w.earned + w.bought, promo: w.promo, earned: w.earned, bought: w.bought, held: w.held, sendable: w.earned + w.bought });
+const viewFor = (w, u) => isOwner(u) ? { ...view(w), sendable: w.promo + w.earned + w.bought } : view(w);   // the owner can send any of their Koins
 export const row = r => ({ id: r.id, kind: r.kind, amount: r.promo + r.earned + r.bought, promo: r.promo, earned: r.earned, bought: r.bought, balance: r.balance, item: r.item, itemName: ITEMS[r.item]?.name || (r.kind === 'buy' && MK_ID.test(r.item || '') ? r.note : null), ref: r.ref, note: r.note, by: r.by_user && r.by_user !== r.user_id ? r.by_user : null, at: r.created });
 
 // One movement: the balance change and its ledger row, together. `extra` statements run in the same transaction.
@@ -164,25 +169,26 @@ async function recipient(env, to) {
   return one(env, 'SELECT * FROM users WHERE koru_id = ?', id);
 }
 export async function gift(env, { from, to, amount, note, request, blocked }) {
+  const owner = isOwner(from);
   if (!(Number.isInteger(amount) && amount > 0)) return { error: 'Send a whole number of Koins.' };
-  if (amount > GIFT.max) return { error: `You can send up to ${GIFT.max} Koins at a time.` };
+  if (!owner && amount > GIFT.max) return { error: `You can send up to ${GIFT.max} Koins at a time.` };
   const u = await recipient(env, to);
   if (!u) return { error: 'No one has that Koru ID.', status: 404 };
   if (u.id === from.id) return { error: 'That\'s your own Koru ID.' };
   if (blocked && await blocked(env, from.id, u.id)) return { error: 'You can\'t send Koins to this person.', status: 403 };
   const prev = await earlier(env, from.id, request); if (prev) return { again: true, record: prev };
   const t0 = Date.now(), sent = await sentSince(env, from.id, t0 - DAY);
-  if (sent + amount > GIFT.day) return { error: `You can send ${GIFT.day} Koins a day. You have ${Math.max(0, GIFT.day - sent)} left today.`, status: 429 };
-  if (await gotSince(env, u.id, t0 - DAY) + amount > GIFT.inDay) return { error: 'This person can\'t get that many gifted Koins today. Try fewer, or tomorrow.', status: 429 };
+  if (!owner && sent + amount > GIFT.day) return { error: `You can send ${GIFT.day} Koins a day. You have ${Math.max(0, GIFT.day - sent)} left today.`, status: 429 };
+  if (!owner && await gotSince(env, u.id, t0 - DAY) + amount > GIFT.inDay) return { error: 'This person can\'t get that many gifted Koins today. Try fewer, or tomorrow.', status: 429 };
   await walletOf(env, u.id);
   for (let tries = 0; tries < 2; tries++) {
-    const w = await walletOf(env, from.id), s = giftSplit(w, amount);
+    const w = await walletOf(env, from.id), s = owner ? split(w, amount) : giftSplit(w, amount);
     if (!s) return { error: w.earned + w.bought ? `You can send ${w.earned + w.bought} Koins: only Koins you bought or earned can be sent.` : 'Only Koins you bought or earned can be sent. Free Koins (the welcome gift and gifts) are for spending.', status: 402 };
     const t = Date.now(), a = person(from), b = person(u), msg = clean(note, 140).trim();
-    const out = moveStmts(env, from.id, { kind: 'gift', earned: -s.earned, bought: -s.bought, note: `Gift to ${b.name}` + (msg ? `: ${msg}` : ''), by: u.id, request });
+    const out = moveStmts(env, from.id, { kind: 'gift', promo: -(s.promo || 0), earned: -s.earned, bought: -s.bought, note: `Gift to ${b.name}` + (msg ? `: ${msg}` : ''), by: u.id, request });
     const inn = moveStmts(env, u.id, { kind: 'gift', promo: amount, note: `Gift from ${a.name}` + (msg ? `: ${msg}` : ''), by: from.id, ref: out.id });
     try {
-      await env.DB.batch([...out.stmts, ...inn.stmts, limitGuard(env, from.id, SENT_SQL, GIFT.day, t), limitGuard(env, u.id, GOT_SQL, GIFT.inDay, t)]);
+      await env.DB.batch([...out.stmts, ...inn.stmts, ...(owner ? [] : [limitGuard(env, from.id, SENT_SQL, GIFT.day, t), limitGuard(env, u.id, GOT_SQL, GIFT.inDay, t)])]);
       return { record: out.id, to: { name: b.name, koruId: u.koru_id } };
     } catch (e) {
       const k = why(e);
@@ -237,8 +243,8 @@ export async function koins({ env, req, path, M, me, url, h }) {
     const given = gotBonus || !!(await one(env, "SELECT 1 AS x FROM koin_ledger WHERE user_id = ? AND kind = 'bonus' AND request = 'signup'", me.id));
     const recent = await all(env, 'SELECT * FROM koin_ledger WHERE user_id = ? ORDER BY created DESC, rowid DESC LIMIT 20', me.id);
     const sent = await sentSince(env, me.id, Date.now() - DAY);
-    return json({ wallet: view(w), records: recent.map(row), owned: await owned(), look: cleanLook(prof(me).look), perKoin: KOIN_USD, bonus: gotBonus ? BONUS : 0, welcome: given ? null : { koins: BONUS, ...welcomeWait(me, env) },
-      koruId: await koruId(env, me), gifts: { max: GIFT.max, day: GIFT.day, left: Math.max(0, GIFT.day - sent) } }, 200, { 'Cache-Control': 'no-store' });
+    return json({ wallet: viewFor(w, me), records: recent.map(row), owned: await owned(), look: cleanLook(prof(me).look), perKoin: KOIN_USD, bonus: gotBonus ? BONUS : 0, welcome: given ? null : { koins: BONUS, ...welcomeWait(me, env) },
+      koruId: await koruId(env, me), gifts: isOwner(me) ? { max: NO_LIMIT, day: NO_LIMIT, left: NO_LIMIT, owner: true } : { max: GIFT.max, day: GIFT.day, left: Math.max(0, GIFT.day - sent) } }, 200, { 'Cache-Control': 'no-store' });
   }
   // who a Koru ID belongs to, so you can check before sending
   if (path === '/koins/gift/check' && M === 'POST') {
@@ -254,7 +260,7 @@ export async function koins({ env, req, path, M, me, url, h }) {
     if (r.error) return err(r.status || 400, r.error);
     const rec = r.record && typeof r.record === 'object' ? r.record : await one(env, 'SELECT * FROM koin_ledger WHERE id = ?', r.record);
     await h.audit(env, me.id, 'koins.gift', rec?.by_user ?? null, { amount: Number(b.amount), record: rec?.id });
-    return json({ ok: true, again: !!r.again, record: rec ? row(rec) : null, to: r.to, wallet: view(await walletOf(env, me.id)) });
+    return json({ ok: true, again: !!r.again, record: rec ? row(rec) : null, to: r.to, wallet: viewFor(await walletOf(env, me.id), me) });
   }
   // tips to the creator of one of Koru's own works (tips.js)
   if (path === '/koins/tip' && M === 'POST') {
@@ -360,7 +366,7 @@ export async function koins({ env, req, path, M, me, url, h }) {
     const roles = (me.roles || '').split(' ');
     if (!roles.includes('lead')) return err(403, 'Only a team lead can give Koins.');
     const b = await body(), amount = Number(b.amount), note = clean(b.note, 140).trim();
-    if (!(Number.isInteger(amount) && amount > 0 && amount <= MAX_GRANT)) return err(400, 'Give between 1 and 1,000,000,000 Koins.');
+    if (!(Number.isInteger(amount) && amount > 0 && amount <= MAX_GRANT)) return err(400, 'Give between 1 and 1,000,000,000,000 Koins.');
     if (!note) return err(400, 'Say what it\'s for.');
     const who = /^KR-/.test(String(b.to)) ? await one(env, 'SELECT id FROM users WHERE koru_id = ?', String(b.to)) : await one(env, 'SELECT id FROM users WHERE id = ?', Number(b.to));
     if (!who) return err(404, 'No one has that Koru ID.');

@@ -4,7 +4,7 @@
 //
 // POST /v1/koins/tip {work, amount, note?, request}   signed in: tip the work's creator (1 to 1,000 Koins, 5,000 a day)
 // GET  /v1/koins/tips                                 signed in: tips you got for your works (newest 50) and the totals
-import { walletOf, moveStmts, why, view, row, split } from './koins.js';
+import { walletOf, moveStmts, why, view, row, split, isOwner } from './koins.js';
 import { LIVE } from './catalogue.js';
 import { person, clean } from './util.js';
 
@@ -17,7 +17,7 @@ export async function tip(env, me, b, blocked) {
   const amount = Number(b.amount), work = String(b.work || ''), request = typeof b.request === 'string' && REQ.test(b.request) ? b.request : null;
   if (!request || !WORK.test(work)) return { status: 400, error: 'Bad request' };
   if (!(Number.isInteger(amount) && amount >= TIP.min)) return { status: 400, error: 'Tip a whole number of Koins.' };
-  if (amount > TIP.max) return { status: 400, error: `You can tip up to ${TIP.max} Koins at a time.` };
+  if (amount > TIP.max && !isOwner(me)) return { status: 400, error: `You can tip up to ${TIP.max} Koins at a time.` };
   const done = async (rec, again) => ({ ok: true, again: !!again, record: rec ? row(rec) : null, wallet: view(await walletOf(env, me.id)) });
   const prev = await one(env, 'SELECT * FROM koin_ledger WHERE user_id = ? AND request = ?', me.id, request);
   if (prev) return done(prev, true);
@@ -26,7 +26,7 @@ export async function tip(env, me, b, blocked) {
   if (w.owner === me.id) return { status: 400, error: 'That\'s your own work.' };
   if (blocked && await blocked(env, me.id, w.owner)) return { status: 403, error: 'You can\'t tip this creator.' };
   const today = (await one(env, "SELECT COALESCE(-SUM(promo + earned + bought), 0) AS n FROM koin_ledger WHERE user_id = ? AND kind = 'spend' AND item LIKE 'tip.%' AND created > ?", me.id, Date.now() - DAY))?.n || 0;
-  if (today + amount > TIP.day) return { status: 429, error: `You can tip ${TIP.day} Koins a day. You have ${Math.max(0, TIP.day - today)} left today.` };
+  if (today + amount > TIP.day && !isOwner(me)) return { status: 429, error: `You can tip ${TIP.day} Koins a day. You have ${Math.max(0, TIP.day - today)} left today.` };
   await walletOf(env, w.owner);
   const msg = clean(b.note, 140).trim(), from = person(me).name, title = clean(w.title, 80);
   for (let tries = 0; tries < 2; tries++) {

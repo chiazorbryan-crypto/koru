@@ -4,7 +4,7 @@
 // The rule: Koins are added only when Paystack itself says the payment succeeded for the exact amount and currency
 // (its signed webhook, or our own check with Paystack's API), and each payment can add Koins once (ledger request id).
 import { json, err, rand } from './util.js';
-import { walletOf, moveStmts, why, view, row, rates } from './koins.js';
+import { walletOf, moveStmts, why, view, row, rates, isOwner } from './koins.js';
 
 // What can be bought. Prices are set in dollars; the Naira amount is worked out at today's rate when checkout starts.
 export const PACKS = {
@@ -152,7 +152,7 @@ export async function pay({ env, req, path, M, me, url, ctx, audit }) {
     const t = Date.now();
     const bought = (await one(env, "SELECT COALESCE(SUM(koins), 0) AS n FROM koin_payments WHERE user_id = ? AND status = 'paid' AND paid_at > ?", me.id, t - DAY)).n;
     if (bought + p.koins > DAY_KOINS) return err(429, `You can buy up to ${DAY_KOINS} Koins a day. Try a smaller pack, or tomorrow.`);
-    if ((await one(env, 'SELECT COUNT(*) AS n FROM koin_payments WHERE user_id = ? AND created > ?', me.id, t - 3600e3)).n >= HOUR_STARTS) return err(429, 'Too many checkouts started. Try again in an hour.');
+    if (!isOwner(me) && (await one(env, 'SELECT COUNT(*) AS n FROM koin_payments WHERE user_id = ? AND created > ?', me.id, t - 3600e3)).n >= HOUR_STARTS) return err(429, 'Too many checkouts started. Try again in an hour.');
     const prices = await packPrices(env); const price = prices?.find(x => x.id === b.pack);
     if (!price) return err(503, 'Prices aren\'t available right now. Try again in a moment.');
     const reference = 'KRP_' + rand(16).toUpperCase(), amount = price.ngn * 100, origin = url.origin;

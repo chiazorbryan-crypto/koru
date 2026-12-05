@@ -35,7 +35,7 @@ try {
   // a lead's grant
   ok('only a lead can give Koins', (await api('/v1/koins/staff/grant', { to: 9e9 + 880001, amount: 100, note: 'x' }, b)).http === 403);
   ok('a grant needs a reason', (await api('/v1/koins/staff/grant', { to: 9e9 + 880001, amount: 100 }, lead)).http === 400);
-  ok('a grant over the limit is refused', (await api('/v1/koins/staff/grant', { to: 9e9 + 880001, amount: 1_000_000_001, note: 'too much' }, lead)).http === 400);
+  ok('a grant over the limit is refused', (await api('/v1/koins/staff/grant', { to: 9e9 + 880001, amount: 1_000_000_000_001, note: 'too much' }, lead)).http === 400);
   const g = await api('/v1/koins/staff/grant', { to: 9e9 + 880001, amount: 999_999_999, note: 'Owner test grant' }, lead);
   const wg = await api('/v1/koins/wallet', null, a);
   ok('a lead gives 999,999,999 Koins: in the wallet, recorded with who gave them', g.http === 200 && wg.wallet.balance === 1_000_000_009 && wg.records[0].kind === 'grant' && wg.records[0].by === 9e9 + 880003 && wg.records[0].note === 'Owner test grant', wg.records[0]);
@@ -153,6 +153,20 @@ try {
   ok('every wallet matches its records', totals.every(t => t.bal === t.led), totals);
   const hist = await api('/v1/koins/history?limit=3', null, a), hist2 = await api('/v1/koins/history?limit=50&before=' + hist.records.at(-1).at, null, a);
   ok('history pages back through every record', hist.records.length === 3 && hist.more === true && hist2.records.length >= 3 && !hist2.records.some(r => hist.records.find(x => x.id === r.id)), [hist.records.length, hist2.records.length]);
+  // Koru's owner: no limits on gifts, and free Koins can be sent (they arrive as free Koins)
+  const own = await login(880090, ['owner', 'lead']), plain = await login(880091), u91 = 9e9 + 880091;
+  await api('/v1/koins/wallet', null, plain);
+  const og = await api('/v1/koins/staff/grant', { to: 9e9 + 880090, amount: 1_000_000_000_000, note: 'Owner funds' }, own);
+  const ow = await api('/v1/koins/wallet', null, own);
+  ok('a trillion-Koin grant ("Owner funds")', og.http === 200 && ow.wallet.balance === 1_000_000_000_025 && ow.records.some(r => r.kind === 'grant' && r.note === 'Owner funds' && r.amount === 1_000_000_000_000), [og, ow.wallet]);
+  ok('the owner can send all of it, with no gift limits', ow.wallet.sendable === ow.wallet.balance && ow.gifts.owner === true && ow.gifts.left >= 1e12, ow.gifts);
+  const kp = (await api('/v1/koins/wallet', null, plain)).koruId;
+  const big = await api('/v1/koins/gift', { to: kp, amount: 5_000_000, note: 'big', request: rq() }, own);
+  const big2 = await api('/v1/koins/gift', { to: kp, amount: 7_000_000, request: rq() }, own);
+  const pw = await api('/v1/koins/wallet', null, plain);
+  ok('owner gifts of millions of free Koins, twice in a day: they arrive as free Koins', big.http === 200 && big2.http === 200 && pw.wallet.promo === 25 + 12_000_000 && pw.wallet.earned === 0 && pw.wallet.sendable === 0, [big, big2, pw.wallet]);
+  ok('…everyone else keeps the limits (can’t send free Koins)', (await api('/v1/koins/gift', { to: (await api('/v1/koins/wallet', null, own)).koruId, amount: 10, request: rq() }, plain)).http === 402);
+  ok('…and a normal lead can’t send free Koins either', !(await api('/v1/koins/wallet', null, lead)).gifts.owner);
   ok('the server is still healthy', (await api('/health')).ok === true);
 } catch (e) { ok('the tests ran', false, e.stack); }
 stop(); console.log(`${results.filter(Boolean).length} of ${results.length} passed`); process.exit(results.every(Boolean) ? 0 : 1);

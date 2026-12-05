@@ -292,7 +292,7 @@ async function route(req, env, ctx) {
     if (!mm) return err(400, 'Bad test login');
     const u = await saveUser(env, { id: 9e9 + Number(mm[1]), login: b.login, name: 'Tester ' + mm[1], avatar: null });
     // staff roles for test people, only here on the test server
-    if ('roles' in b) await run(env, 'UPDATE users SET roles = ? WHERE id = ?', ['reviewer', 'rights', 'legal', 'publisher', 'recruiter', 'member', 'finance', 'lead'].filter(x => (Array.isArray(b.roles) ? b.roles : []).includes(x)).join(' '), u.id);
+    if ('roles' in b) await run(env, 'UPDATE users SET roles = ? WHERE id = ?', ['reviewer', 'rights', 'legal', 'publisher', 'recruiter', 'member', 'finance', 'lead', 'owner'].filter(x => (Array.isArray(b.roles) ? b.roles : []).includes(x)).join(' '), u.id);
     const token = rand(40), t = Date.now();
     await run(env, 'INSERT INTO sessions (hash, user_id, label, created, last, expires) VALUES (?, ?, ?, ?, ?, ?)', await sha256(token), u.id, 'test', t, t, nextExpiry(t, t));
     return json({ token, user: person(u) });
