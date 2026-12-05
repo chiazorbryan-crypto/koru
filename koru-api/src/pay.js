@@ -1,4 +1,4 @@
-// Buying Koins with a card (Koru-plans/10 and 11). Paystack for now: card payments only, charged in Naira (a Nigerian
+// Buying Koins (Koru-plans/10 and 11). Paystack for now: any method the business has on (card, bank transfer, USSD...), charged in Naira (a Nigerian
 // Paystack account charges in NGN; a card from elsewhere is converted by the buyer's bank). Only this file talks to the
 // payment provider, so Flutterwave could replace Paystack later without touching the wallet.
 // The rule: Koins are added only when Paystack itself says the payment succeeded for the exact amount and currency
@@ -54,6 +54,7 @@ export async function packPrices(env, ctx) {
   return Object.entries(PACKS).map(([id, p]) => ({ id, ...p, ngn: Math.ceil(p.usd * ngn * MARKUP / 50) * 50 }));
 }
 
+const HOW = { card: 'card', bank_transfer: 'bank transfer', bank: 'bank', ussd: 'USSD', qr: 'QR', mobile_money: 'mobile money', apple_pay: 'Apple Pay', payattitude: 'Payattitude' };
 // Add the Koins for a payment, after checking with Paystack. Safe to call any number of times.
 export async function settle(env, reference, audit) {
   const pay = await one(env, 'SELECT * FROM koin_payments WHERE reference = ?', reference);
@@ -74,7 +75,7 @@ export async function settle(env, reference, audit) {
   }
   await walletOf(env, pay.user_id);
   const pot = pay.mode === 'test' && env.ENVIRONMENT !== 'dev' ? 'promo' : 'bought';   // a test card's Koins are free Koins (can't be sent on)
-  const t = Date.now(), m = moveStmts(env, pay.user_id, { kind: 'buy', [pot]: pay.koins, note: `Bought ${pay.koins} Koins (card, ${pay.currency} ${(pay.amount / 100).toLocaleString('en-US')})`, ref: reference, request: 'pay_' + reference });
+  const t = Date.now(), m = moveStmts(env, pay.user_id, { kind: 'buy', [pot]: pay.koins, note: `Bought ${pay.koins} Koins (${HOW[d.channel] || d.channel || 'Paystack'}, ${pay.currency} ${(pay.amount / 100).toLocaleString('en-US')})`, ref: reference, request: 'pay_' + reference });
   m.stmts.push(st(env, "UPDATE koin_payments SET status = 'paid', paid_at = ?, record = ? WHERE reference = ?", t, m.id, reference));
   try { await env.DB.batch(m.stmts); }
   catch (e) { if (why(e) === 'again') return { paid: true, again: true, koins: pay.koins }; throw e; }
@@ -157,7 +158,8 @@ export async function pay({ env, req, path, M, me, url, ctx, audit }) {
     const reference = 'KRP_' + rand(16).toUpperCase(), amount = price.ngn * 100, origin = url.origin;
     await st(env, 'INSERT INTO koin_payments (reference, mode, user_id, pack, koins, amount, currency, usd, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', reference, mode, me.id, b.pack, p.koins, amount, 'NGN', p.usd, t).run();
     let d; try {
-      d = await paystack(env, '/transaction/initialize', { email, amount, currency: 'NGN', reference, channels: ['card'], callback_url: origin + '/v1/pay/done',
+      // every method switched on for the business (card, bank transfer, USSD…): cards aren't active on Koru's Paystack yet (the owner's choice, 5 December 2026)
+      d = await paystack(env, '/transaction/initialize', { email, amount, currency: 'NGN', reference, callback_url: origin + '/v1/pay/done',
         metadata: { koru_user: me.id, pack: b.pack, koins: p.koins, custom_fields: [{ display_name: 'Koins', variable_name: 'koins', value: String(p.koins) }] } });
     } catch (e) {
       // Paystack's own reason is kept (audit log) and shown: it's what the owner needs to fix it in the Paystack dashboard

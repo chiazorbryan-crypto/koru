@@ -30,7 +30,7 @@ try {
   ok('a checkout needs a pack and an email', (await api('/v1/koins/pay', { pack: 'pack.999', email: 'a@b.co' }, a)).http === 400 && (await api('/v1/koins/pay', { pack: 'pack.50' }, a)).http === 400 && (await api('/v1/koins/pay', { pack: 'pack.50', email: 'nope' }, a)).http === 400);
   ok('the app can\'t send its own price or Koins', (await api('/v1/koins/pay', { pack: 'pack.50', email: 'a@b.co', amount: 100, koins: 99999 }, a)).ngn === want(5));
   const c1 = await api('/v1/koins/pay', { pack: 'pack.100', email: 'buyer@example.com' }, a), s1 = started.get(c1.reference);
-  ok('checkout: card only, in Naira, for the server\'s price, back to Koru after paying', c1.http === 200 && /^https:\/\/checkout\.paystack\.com\//.test(c1.url) && s1.currency === 'NGN' && s1.amount === want(10) * 100 && JSON.stringify(s1.channels) === '["card"]' && /\/v1\/pay\/done$/.test(s1.callback_url) && s1.email === 'buyer@example.com', [c1, s1]);
+  ok('checkout: every method Paystack has on (not only card), in Naira, for the server\'s price, back to Koru after paying', c1.http === 200 && /^https:\/\/checkout\.paystack\.com\//.test(c1.url) && s1.currency === 'NGN' && s1.amount === want(10) * 100 && s1.channels === undefined && /\/v1\/pay\/done$/.test(s1.callback_url) && s1.email === 'buyer@example.com', [c1, s1]);
   const k0 = await api('/v1/koins/pay/check?ref=' + c1.reference, undefined, a);
   ok('not paid yet: no Koins', k0.status === 'ongoing' && k0.wallet.bought === 0, k0);
   const bad = await hook({ event: 'charge.success', data: { reference: c1.reference } }, 'sk_test_wrong');

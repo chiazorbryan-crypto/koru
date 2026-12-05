@@ -307,7 +307,7 @@
   }
   K.tipCreator = tipCreator;
   const PACKS = [[50, 5], [100, 10], [250, 25], [500, 50]];
-  // ---------- buying Koins with a card (koru-api pay.js): Paystack, charged in Naira ----------
+  // ---------- buying Koins (koru-api pay.js): Paystack, charged in Naira, any method Paystack has on ----------
   // The server sets every price and adds the Koins only when Paystack confirms the payment; the app just opens the
   // checkout in the browser and asks the server how it went.
   const openOut = url => K.native?.() ? K.api.post('/k/open-external', { url }).catch(() => window.open(url, '_blank')) : window.open(url, '_blank');
@@ -325,7 +325,7 @@
     const out = el('p.err', { hidden: true }), say = t => { out.hidden = !t; out.textContent = t || ''; };
     dialog(close => [el('h3', { text: 'Get Koins' }),
       info.mode === 'test' ? el('div.k-test', { text: 'Test mode: no real money. Use a Paystack test card.' }) : null,
-      el('p.muted', { text: 'Paid by card through Paystack, charged in Naira (₦). If your card isn\'t in Naira, your bank converts it and may add a small fee.' }),
+      el('p.muted', { text: 'Paid through Paystack in Naira (₦): by bank transfer, USSD, card or your bank, whichever Paystack offers you. A card that isn\'t in Naira is converted by your bank, which may add a small fee.' }),
       el('label.k-field', el('span', { text: 'Email for your receipt (Paystack sends it)' }), email),
       el('div.k-packs', ...info.packs.map(p => el('button.k-pack.buy', { type: 'button', onclick: async e => {
         const em = email.value.trim(); if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(em)) return say('Type your email first: Paystack needs it for the receipt.');
