@@ -10,7 +10,7 @@ import crypto from 'node:crypto';
 const OLD = 'https://koru-together.clippilot-api.workers.dev';
 const KEY = fs.readFileSync(path.join(os.homedir(), '.koru-secrets', 'old-export.key'), 'utf8').trim();
 const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-const OUT = process.argv[2] || path.join('C:/Users/Admin/Projects/Koru-backups', stamp);
+const OUT = process.argv[2] || path.join('C:/Users/Admin/Projects/Koru-projects/Koru-backups', stamp);
 fs.mkdirSync(path.join(OUT, 'crews'), { recursive: true });
 fs.mkdirSync(path.join(OUT, 'media'), { recursive: true });
 fs.mkdirSync(path.join(OUT, 'vaults'), { recursive: true });

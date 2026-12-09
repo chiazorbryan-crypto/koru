@@ -15,7 +15,7 @@ if (!base || !tokenFile) { console.log('usage: node scripts/backup-new.mjs <apiB
 const API = base.replace(/\/+$/, '');
 const TOKEN = fs.readFileSync(tokenFile, 'utf8').trim();
 const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-const OUT = outArg || path.join('C:/Users/Admin/Projects/Koru-backups', 'new-' + stamp);
+const OUT = outArg || path.join('C:/Users/Admin/Projects/Koru-projects/Koru-backups', 'new-' + stamp);
 if (fs.existsSync(OUT) && fs.readdirSync(OUT).length) { console.log(`${OUT} isn't empty; pick another folder`); process.exit(2); }
 for (const d of ['crews', 'media', 'vaults', 'studio']) fs.mkdirSync(path.join(OUT, d), { recursive: true });
 
