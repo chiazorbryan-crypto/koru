@@ -141,10 +141,28 @@ export function createBackend({ dataDir, downloadsDir, version = '0.0.0', platfo
   const seriesDir = (provider, slug) => path.join(downloadsDir, safe(provider + '-' + slug));
   const chapterDir = (provider, slug, ch) => path.join(seriesDir(provider, slug), safe(ch));
 
-  async function writeAtomic(file, data) {
-    const tmp = file + '.' + process.pid + '.tmp';
-    await fsp.writeFile(tmp, data);
-    await fsp.rename(tmp, file);
+  // A save survives a power cut: the new file is flushed to the disk before it replaces the old one (without that,
+  // Windows can keep the new name with empty contents after a sudden shutdown, which once wiped someone's settings,
+  // sign-in and reading stats). The previous copy is kept as <file>.bak, and reading falls back to it (readStore).
+  let tmpSeq = 0;
+  const writing = new Map();   // one save at a time per file
+  async function writeAtomic(file, data, keepBak = false) {
+    const run = (writing.get(file) || Promise.resolve()).catch(() => {}).then(async () => {
+      const tmp = file + '.' + process.pid + '.' + (++tmpSeq) + '.tmp';
+      const fh = await fsp.open(tmp, 'w');
+      try { await fh.writeFile(data); await fh.sync(); } finally { await fh.close(); }
+      if (keepBak) { try { await fsp.rename(file, file + '.bak'); } catch {} }
+      await fsp.rename(tmp, file);
+    });
+    writing.set(file, run);
+    try { await run; } finally { if (writing.get(file) === run) writing.delete(file); }
+  }
+  // a saved file, or its last good copy if the file is missing, empty or damaged
+  async function readStore(file) {
+    for (const f of [file, file + '.bak']) {
+      try { const b = await fsp.readFile(f); const s = b.toString('utf8'); if (s.trim() && s.charCodeAt(0) !== 0) { JSON.parse(s); return b; } } catch {}
+    }
+    return null;
   }
 
   // Slow or patchy connections: wait longer and try again before giving up.
@@ -436,12 +454,12 @@ export function createBackend({ dataDir, downloadsDir, version = '0.0.0', platfo
       if (store) {
         const file = path.join(dataDir, store[1] + '.json');
         if (method === 'GET') {
-          try { return { status: 200, type: 'application/json', body: await fsp.readFile(file) }; }
-          catch { return { status: 200, type: 'application/json', body: 'null' }; }
+          const b = await readStore(file);
+          return { status: 200, type: 'application/json', body: b || 'null' };
         }
         if (method === 'PUT') {
           JSON.parse(req.body); // only valid JSON is saved
-          await writeAtomic(file, req.body);
+          await writeAtomic(file, req.body, true);
           return json(200, { ok: true });
         }
       }

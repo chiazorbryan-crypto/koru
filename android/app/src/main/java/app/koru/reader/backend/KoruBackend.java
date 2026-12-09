@@ -172,14 +172,27 @@ public final class KoruBackend {
     if (store.matches()) {
       File file = new File(dataDir, store.group(1) + ".json");
       if (method.equals("GET")) {
-        try {
-          if (file.isFile()) return new Res(200, "application/json", Js.readFile(file, 256L << 20));
-        } catch (IOException ignored) {}
+        // the saved file, or its last good copy if it's missing, empty or damaged (a phone switching off mid-save)
+        for (File f : new File[] { file, new File(dataDir, store.group(1) + ".json.bak") }) {
+          try {
+            if (!f.isFile()) continue;
+            byte[] b = Js.readFile(f, 256L << 20);
+            String s = new String(b, StandardCharsets.UTF_8);
+            if (s.trim().isEmpty() || s.charAt(0) == 0) continue;
+            Js.parseJson(s);
+            return new Res(200, "application/json", b);
+          } catch (Exception ignored) {}
+        }
         return new Res(200, "application/json", "null".getBytes(StandardCharsets.UTF_8));
       }
       if (method.equals("PUT")) {
         Js.parseJson(body);   // only valid JSON is saved
-        synchronized (this) { Js.writeAtomic(file, body.getBytes(StandardCharsets.UTF_8)); }
+        synchronized (this) {
+          File bak = new File(dataDir, store.group(1) + ".json.bak");
+          if (file.isFile()) //noinspection ResultOfMethodCallIgnored
+            file.renameTo(bak);   // the last good copy (the new one is synced to the disk before it takes its place)
+          Js.writeAtomic(file, body.getBytes(StandardCharsets.UTF_8));
+        }
         return Res.ok();
       }
     }

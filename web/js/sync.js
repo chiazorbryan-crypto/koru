@@ -67,6 +67,35 @@
     return out;
   }
   K.streakKeep = mine => mergeKeep([mine, ...Object.values(others).map(o => o?.keep)]);
+  // This device's own copy on your account, put back into what it has: a device that lost its saved stats (a power cut,
+  // a reset) never sends fewer reading days than it already saved, which once cut someone's streak from 25 to 13.
+  // Per day the fuller record wins; nothing is added twice. Answers whether anything came back.
+  function keepOwn(own) {
+    if (!own || typeof own !== 'object') return false;
+    const st = K.data.stats || (K.data.stats = {});
+    let got = false;
+    const days = st.days || (st.days = {});
+    for (const [d, v] of Object.entries(own.days || {})) {
+      if (!v || typeof v !== 'object') continue;
+      const m = days[d];
+      if (!m || (v.ms || 0) > (m.ms || 0) || (v.ch || 0) > (m.ch || 0)) { days[d] = clone(!m || (v.ms || 0) >= (m.ms || 0) ? v : m); if (m) days[d].ch = Math.max(v.ch || 0, m.ch || 0); got = true; }
+    }
+    const series = st.series || (st.series = {});
+    for (const [k, v] of Object.entries(own.series || {})) if (v && (!series[k] || (v.ms || 0) > (series[k].ms || 0))) { series[k] = clone(v); got = true; }
+    const badges = st.badges || (st.badges = {});
+    for (const [k, at] of Object.entries(own.badges || {})) if (!badges[k]) { badges[k] = at; got = true; }
+    const marks = st.marks || (st.marks = {});
+    for (const [k, n] of Object.entries(own.marks || {})) if ((n || 0) > (marks[k] || 0)) { marks[k] = n; got = true; }
+    const sb = st.sb || (st.sb = {});
+    for (const [k, b] of Object.entries(own.sb || {})) if (b && (!sb[k] || (b.lvl || 0) > (sb[k].lvl || 0))) { sb[k] = clone(b); got = true; }
+    if (own.keep && typeof own.keep === 'object') {
+      const k = st.keep || (st.keep = {}); k.restored ||= {}; k.used ||= {}; k.pauses ||= [];
+      for (const d of Object.keys(own.keep.restored || {})) if (own.keep.restored[d] && !k.restored[d]) { k.restored[d] = true; got = true; }
+      for (const [m, n] of Object.entries(own.keep.used || {})) if ((Number(n) || 0) > (k.used[m] || 0)) { k.used[m] = Number(n) || 0; got = true; }
+      if ((Number(own.keep.pausesAt) || 0) > (Number(k.pausesAt) || 0) && Array.isArray(own.keep.pauses)) { k.pauses = clone(own.keep.pauses); k.pausesAt = own.keep.pausesAt; got = true; }
+    }
+    return got;
+  }
   // everything you read, on this PC and the others (only differs from K.data.stats with GitHub sync)
   K.statsAll = () => { const list = Object.values(others); return list.length ? mergeStats([K.data.stats, ...list]) : K.data.stats; };
 
@@ -134,6 +163,10 @@
         // back on this device after it was cleared: what it had saved comes back as its own
         const own = fresh && (a.files || []).find(o => o?.device === myDev() && o.v === 1);
         if (own) { for (const t of TYPES) K.data[t] = clone(own.data?.[t] || {}); if (own.stats) K.data.stats = clone(own.stats); Object.assign(removed, clone(own.removed || {})); merging = true; try { for (const t of [...TYPES, 'stats']) K.save(t); } finally { merging = false; } }
+        else {
+          const mine = (a.files || []).find(o => o?.device === myDev() && o.v === 1);
+          if (mine?.stats && keepOwn(mine.stats)) { merging = true; try { K.save('stats'); } finally { merging = false; } document.dispatchEvent(new CustomEvent('koru-streak')); }
+        }
         if (fresh) ls.set(OWNER, who());
       }
       catch (e) { acctErr = e.message; if (!info?.mode) throw e; }

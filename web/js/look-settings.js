@@ -151,7 +151,7 @@
         try { if (await T().setWallpaper(file)) { K.toast('Wallpaper set', 'ok'); draw(); } else K.toast('That picture is too big to keep. Try a smaller one.', 'error'); }
         catch { K.toast('Couldn\'t open that picture.', 'error'); }
       };
-      grid.append(panel('palette', 'Wallpaper', t.glassUi === false ? 'Wallpapers show in the Liquid glass style.' : 'Your own picture behind the glass. It stays on this PC.',
+      grid.append(panel('palette', 'Wallpaper', t.glassUi === false ? 'Wallpapers show in the Liquid glass style.' : 'Your own picture behind the glass. It stays on this ' + (K.info?.platform === 'android' ? 'phone.' : 'PC.'),
         el('div.row', { style: { marginBottom: '6px' } },
           el('button.btn.small.primary', { onclick: () => wallIn.click() }, icon('upload'), T().hasWallpaper() ? 'Change picture' : 'Choose a picture'),
           T().hasWallpaper() ? el('button.btn.small', { onclick: async () => { await T().setWallpaper(null); K.toast('Wallpaper removed'); draw(); } }, icon('trash'), 'Remove') : null, wallIn),

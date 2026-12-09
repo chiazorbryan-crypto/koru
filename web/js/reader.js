@@ -946,7 +946,7 @@
         }
         if (!document.documentElement.classList.contains('lite') && K.setLite && !sessionStorage.getItem('koru-lite-asked')) {
           sessionStorage.setItem('koru-lite-asked', '1');
-          K.toast('Scrolling stutters on this PC. Light mode in Settings → Graphics can help (your ambient light stays on).');
+          K.toast('Scrolling stutters on this ' + (K.info?.platform === 'android' ? 'phone' : 'PC') + '. Light mode in Settings → Graphics can help (your ambient light stays on).');
         }
       };
       const guardTick = t => {

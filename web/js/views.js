@@ -991,7 +991,7 @@
     if (!K.dl.series) await K.refreshDownloads();
     const find = () => (K.dl.series || []).find(x => x.provider === provider && x.seriesSlug === slug);
     let s = find();
-    if (!s) { root.append(el('div.empty', K.fox(), el('h3', { text: 'Not downloaded' }), el('p', { text: 'This series has no saved chapters on this PC.' }),
+    if (!s) { root.append(el('div.empty', K.fox(), el('h3', { text: 'Not downloaded' }), el('p', { text: 'This series has no saved chapters on this ' + (K.info?.platform === 'android' ? 'phone.' : 'PC.') }),
       el('a.btn', { href: '#/downloads' }, icon('back'), 'Back to downloads'))); return; }
     let newest = localStorage.getItem('koru-localsort') !== 'old', picking = false;
     const picked = new Set();
@@ -1007,7 +1007,7 @@
         el('div.wrap',
           el('div.poster', img(cover, s.title, '', 320)),
           el('div.info',
-            el('span.tag', { text: (P(provider)?.name || provider) + ' · saved on this PC' }),
+            el('span.tag', { text: (P(provider)?.name || provider) + (K.info?.platform === 'android' ? ' · saved on this phone' : ' · saved on this PC') }),
             el('h1', { text: s.title }),
             el('div.muted', { text: `${s.chapters.length} chapters downloaded · ${K.bytes(s.bytes)} · ${read} read` }),
             el('div.sprog', el('i', { style: { width: Math.round(read / s.chapters.length * 100) + '%' } })),
