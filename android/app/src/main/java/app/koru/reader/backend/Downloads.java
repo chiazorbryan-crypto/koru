@@ -24,6 +24,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -56,6 +58,8 @@ final class Downloads {
   private final String rootCanon;
   private final ExecutorService runner = Executors.newFixedThreadPool(2, daemon("koru-dl"));
   private final ExecutorService io = Executors.newCachedThreadPool(daemon("koru-io"));
+  private final ScheduledExecutorService later = Executors.newSingleThreadScheduledExecutor(daemon("koru-dl-retry"));
+  private static final long[] RETRY_MS = {4000, 12000, 30000};
   private final List<Job> queue = new ArrayList<>();   // jobs waiting or running, in order (guarded by itself)
   private final ConcurrentHashMap<String, Object> locks = new ConcurrentHashMap<>();
 
@@ -101,6 +105,8 @@ final class Downloads {
     volatile boolean cancelled;
     volatile boolean paused;          // pause asked for: stops after the pages in flight, keeps the rest for later
     volatile long finishedAt;
+    volatile long waitUntil;          // turned away by the site: waiting until then to carry on
+    int tries;
     String[] files;                   // pages saved so far (kept while paused, so it carries on from there)
     final AtomicLong bytes = new AtomicLong();
     final AtomicBoolean running = new AtomicBoolean();
@@ -109,7 +115,8 @@ final class Downloads {
 
   private static JSONObject jobView(Job j) {
     return Js.obj("id", j.id, "seriesTitle", j.seriesTitle, "chapterName", j.chapterName, "provider", j.provider, "seriesSlug", j.seriesSlug,
-      "chapterSlug", j.chapterSlug, "done", j.done.get(), "total", j.pages.size(), "state", j.state, "error", j.error, "auto", j.auto);
+      "chapterSlug", j.chapterSlug, "done", j.done.get(), "total", j.pages.size(), "state", j.state, "error", j.error, "auto", j.auto,
+      "retry", "queued".equals(j.state) && j.waitUntil > System.currentTimeMillis());
   }
 
   /** Finished jobs stay visible for a minute so the Downloads page can show them. Call with the queue locked. */
@@ -310,6 +317,15 @@ final class Downloads {
       }
       job.state = "done";
     } catch (Exception e) {
+      // The site turned some pages away (often "too many at once" while a whole range downloads): instead of giving up on
+      // the chapter, it waits and carries on with the pages still missing, up to 3 times; the next chapters go meanwhile.
+      if (!job.cancelled && job.tries < RETRY_MS.length) {
+        long wait = RETRY_MS[job.tries++];
+        job.waitUntil = System.currentTimeMillis() + wait;
+        job.state = "queued";
+        later.schedule(() -> runner.execute(() -> run(job)), wait, TimeUnit.MILLISECONDS);
+        return;
+      }
       Js.deleteRecursive(part);
       job.files = null;
       job.state = job.cancelled ? "cancelled" : "failed";

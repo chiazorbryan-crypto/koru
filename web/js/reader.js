@@ -277,6 +277,7 @@
     const ambSize = (w, h) => [CW, Math.max(1, Math.min(1024, Math.round(CW * h / w)))];
 
     const pagesBox = el('div.pages', { tabIndex: 0 });
+    let ownAt = 0; const own = () => { ownAt = performance.now(); };   // Koru moved the strip itself (see the status-bar guard below)
     const strip = el('div.strip', { style: { maxWidth: opt.mode === 'strip' ? opt.width + 'px' : 'none', gap: opt.gap + 'px' } });
     pagesBox.append(strip);
     // a page getting its real size (or the window resizing) moves the pages below it: measure again once
@@ -641,8 +642,8 @@
     if (opt.mode === 'strip') strip.append(end);
 
     // bottom bar
-    const goNext = () => { if (!s.next) return; const g = segs.find(x => x.chapter.slug === s.next.slug); if (g) pg(g.start)?.scrollIntoView({ block: 'start' }); else goChapter(s.next); };
-    const goPrev = () => { if (!s.prev) return; const g = segs.find(x => x.chapter.slug === s.prev.slug); if (g) pg(g.start)?.scrollIntoView({ block: 'start' }); else goChapter(s.prev); };
+    const goNext = () => { if (!s.next) return; const g = segs.find(x => x.chapter.slug === s.next.slug); if (g) own(), pg(g.start)?.scrollIntoView({ block: 'start' }); else goChapter(s.next); };
+    const goPrev = () => { if (!s.prev) return; const g = segs.find(x => x.chapter.slug === s.prev.slug); if (g) own(), pg(g.start)?.scrollIntoView({ block: 'start' }); else goChapter(s.prev); };
     const prevBtn = el('button.btn.icon', { title: 'Previous chapter', disabled: !s.prev, onclick: goPrev }, icon('back'));
     const nextBtn = el('button.btn.icon', { title: 'Next chapter', disabled: !s.next, onclick: goNext }, icon('next'));
     const slider = el('input', { type: 'range', min: 1, max: s.pages.length, value: startPage + 1, step: 1 });
@@ -812,7 +813,7 @@
         // right to left: the first page of the pair is on the right
         if (e > i) { pg(opt.rtl ? e : i)?.classList.add('sl'); pg(opt.rtl ? i : e)?.classList.add('sr'); }
       } else if (!fromScroll) {
-        pg(i)?.scrollIntoView({ block: 'start' });
+        own(); pg(i)?.scrollIntoView({ block: 'start' });
       }
       saveSoon();
     }
@@ -834,7 +835,7 @@
     const doJump = () => {
       const p = jump && pg(jump.i);
       if (!p) return;
-      pagesBox.style.scrollBehavior = 'auto';
+      pagesBox.style.scrollBehavior = 'auto'; own();
       pagesBox.scrollTop = p.offsetTop + jump.off * p.offsetHeight - pagesBox.clientHeight * 0.4;
     };
     const stopJump = () => { jump = null; };
@@ -862,6 +863,7 @@
         pagesBox.style.scrollBehavior = 'auto';
         const target = p.offsetTop + Math.max(0, Math.min(0.999, off || 0)) * p.offsetHeight - pagesBox.clientHeight * 0.4;
         // far away (a new chapter, a big jump): go straight there; close by: glide, like the friend is scrolling your screen
+        own();
         if (Math.abs(target - pagesBox.scrollTop) > pagesBox.clientHeight * 3) { glide = null; pagesBox.scrollTop = target; }
         else glideTo(target);
       } else if (i !== s.page) setPage(i);
@@ -887,7 +889,7 @@
         const want = glide.target + glide.v * Math.min(ahead, 200) * Math.max(0, Math.min(1, (400 - ahead) / 200));
         const d = want - pagesBox.scrollTop;
         if (Math.abs(d) < 0.5 && t - glide.at > 1500) { glide = null; return; }
-        pagesBox.scrollTop += d * Math.min(1, dt / 110);
+        own(); pagesBox.scrollTop += d * Math.min(1, dt / 110);
         requestAnimationFrame(step);
       };
       requestAnimationFrame(step);
@@ -965,6 +967,25 @@
         ticking = true;
         requestAnimationFrame(() => { ticking = false; const y = pagesBox.scrollTop; if (Math.abs(y - lastY) > 80) { if (y > lastY && !box?.classList.contains('hide-ui')) box?.classList.add('hide-ui'); lastY = y; } });
       }, { passive: true });
+      // Many phones scroll an app to its top when you tap the status bar (Xiaomi, OnePlus, OPPO, realme, Huawei…). In the
+      // long strip the top is the chapter you opened, so a stray tap up there threw you chapters back. A rush to the top
+      // that no finger, key or Koru itself made is undone at once: you stay where you were.
+      if (phone) {
+        let inputAt = 0, touching = false, keepY = pagesBox.scrollTop, prevY = keepY, holdUntil = 0;
+        const putBack = () => { pagesBox.style.scrollBehavior = 'auto'; pagesBox.scrollTo({ top: keepY, behavior: 'instant' }); prevY = keepY; };   // 'instant' also stops a glide
+        const input = () => { inputAt = performance.now(); };
+        for (const ev of ['touchstart', 'touchmove', 'wheel', 'pointerdown', 'keydown']) box.addEventListener(ev, input, { passive: true, capture: true });
+        box.addEventListener('touchstart', () => { touching = true; }, { passive: true, capture: true });
+        for (const ev of ['touchend', 'touchcancel']) box.addEventListener(ev, () => { touching = false; input(); }, { passive: true, capture: true });
+        pagesBox.addEventListener('scroll', () => {
+          const y = pagesBox.scrollTop, now = performance.now(), H = pagesBox.clientHeight || 1, up = y < prevY;
+          prevY = y;
+          if (touching || now - inputAt < 2000 || now - ownAt < 1500 || jump || zm.z > 1) { keepY = y; return; }   // you (or a fling you started), or Koru
+          if (now < holdUntil) { if (y < keepY - H * 0.5) putBack(); return; }   // just put back: a glide still going doesn't win
+          if (y < H * 1.5 && keepY > H * 4) { holdUntil = now + 1500; putBack(); return; }   // heading for the very top from further down, by itself
+          if (!up) keepY = y;   // moving down by itself (auto-scroll) is where you are; moving up by itself never is
+        }, { passive: true });
+      }
       s.cleanup = () => { close?.disconnect(); io.disconnect(); line.disconnect(); far.disconnect(); atEnd.disconnect(); nearEnd.disconnect(); cdSeen.disconnect(); stopCountdown(false); files.clear(); st.fill(''); strip.querySelectorAll('.pg').forEach(w => { if (job[Number(w.dataset.i)]) freeSlices(w); }); };
     }
 
@@ -1088,7 +1109,7 @@
         const n = d > 0 ? b + d : a + d;
         if (n >= s.pages.length) { s.page = s.pageEnd = s.pages.length - 1; s.finished = true; saveProgress(); if (s.next && cdOn()) { box.append(end); setTimeout(startCountdown, 60); } else if (s.next && opt.autoNext) goChapter(s.next); else box.append(end); return; }
         setPage(n);
-      } else pagesBox.scrollBy({ top: d * pagesBox.clientHeight * 0.85 / zm.z, behavior: 'smooth' });   // zoomed: a screenful of what you see
+      } else { own(); pagesBox.scrollBy({ top: d * pagesBox.clientHeight * 0.85 / zm.z, behavior: 'smooth' }); }   // zoomed: a screenful of what you see
     };
     // Zoom: Ctrl + wheel, Ctrl + = / - / 0, double-click, and drag to look around while zoomed. The pages area
     // is moved by one transform (scale + shift) set once per frame; sizes are read once per gesture, never per
@@ -1102,7 +1123,7 @@
     const zPaint = () => {
       zm.raf = 0;
       if (state !== s) return;
-      if (zm.scrollTo != null) { pagesBox.scrollTop = zm.scrollTo; zm.scrollTo = null; }
+      if (zm.scrollTo != null) { own(); pagesBox.scrollTop = zm.scrollTo; zm.scrollTo = null; }
       const on = zm.z > 1;
       const t = on ? `translate3d(${zm.x.toFixed(1)}px, ${zm.y.toFixed(1)}px, 0) scale(${zm.z.toFixed(4)})` : '';
       if (t === zm.painted) return;

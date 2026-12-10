@@ -171,7 +171,7 @@ export function createBackend({ dataDir, downloadsDir, version = '0.0.0', platfo
   async function siteFetch(u, accept = 'application/json', opts = {}) {
     if (!allowedUrl(u)) throw Object.assign(new Error('That site is not one of Koru\'s sources.'), { status: 403 });
     let lastErr;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    for (let attempt = 0; attempt < 4; attempt++) {
       try {
         const headers = { 'User-Agent': USER_AGENT, Accept: accept };
         const ref = refererFor(u); if (ref) headers.Referer = ref;
@@ -186,12 +186,18 @@ export function createBackend({ dataDir, downloadsDir, version = '0.0.0', platfo
         try { r = await fetchImpl(u, { headers, signal, redirect: 'follow' }); } catch (e) { watch?.done(); throw e; }
         if (watch) { watch.kick(); r.watch = watch; }
         if (r.url && !allowedUrl(r.url)) throw Object.assign(new Error('The site redirected somewhere unexpected.'), { status: 502, final: true });
-        if ([502, 503, 504, 522, 524].includes(r.status) && attempt < 2) { r.watch?.done(); lastErr = new Error('The site is busy (' + r.status + ').'); await new Promise(res => setTimeout(res, 1500 * (attempt + 1))); continue; }
+        // busy, or "too many requests" (many chapters at once): wait as long as the site asks (up to 20 s), then again
+        if ([429, 502, 503, 504, 522, 524].includes(r.status) && attempt < 3) {
+          r.watch?.done(); lastErr = new Error('The site is busy (' + r.status + ').');
+          const ra = Number(r.headers.get('retry-after'));
+          await new Promise(res => setTimeout(res, ra > 0 ? Math.min(20, ra) * 1000 : (r.status === 429 ? 3000 : 1500) * (attempt + 1)));
+          continue;
+        }
         return r;
       } catch (e) {
         if (e.final) throw e;
         lastErr = e;
-        await new Promise(res => setTimeout(res, 1200 * (attempt + 1)));
+        if (attempt < 3) await new Promise(res => setTimeout(res, 1200 * (attempt + 1)));
       }
     }
     const host = (() => { try { return new URL(u).hostname.replace(/^api\./, ''); } catch { return 'the site'; } })();
@@ -215,7 +221,7 @@ export function createBackend({ dataDir, downloadsDir, version = '0.0.0', platfo
 
   function jobView(j) {
     return { id: j.id, seriesTitle: j.seriesTitle, chapterName: j.chapterName, provider: j.provider, seriesSlug: j.seriesSlug,
-      chapterSlug: j.chapterSlug, done: j.done, total: j.pages.length, state: j.state, error: j.error || null, auto: !!j.auto };
+      chapterSlug: j.chapterSlug, done: j.done, total: j.pages.length, state: j.state, error: j.error || null, auto: !!j.auto, retry: j.state === 'queued' && j.waitUntil > Date.now() };
   }
 
   const seriesLocks = new Map();   // one series.json write at a time per series
@@ -291,6 +297,14 @@ export function createBackend({ dataDir, downloadsDir, version = '0.0.0', platfo
       await fsp.rename(part, dir);
       job.state = 'done';
     } catch (e) {
+      // The site turned some pages away (often "too many at once" while a whole range downloads): instead of giving up on
+      // the chapter, it waits and carries on with the pages still missing, up to 3 times; the next chapters go meanwhile.
+      if (!job.cancelled && (job.tries || 0) < RETRY_MS.length) {
+        const wait = RETRY_MS[job.tries || 0];
+        job.tries = (job.tries || 0) + 1; job.waitUntil = Date.now() + wait; job.state = 'queued';
+        setTimeout(pump, wait + 50);
+        return;
+      }
       await fsp.rm(part, { recursive: true, force: true }).catch(() => {});
       job.files = null;
       job.state = job.cancelled ? 'cancelled' : 'failed';
@@ -299,10 +313,10 @@ export function createBackend({ dataDir, downloadsDir, version = '0.0.0', platfo
   }
 
   // Two chapters download at once, like the phone app (3 pages at a time each); a series' own files are written one at a time.
-  const AT_ONCE = 2;
+  const AT_ONCE = 2, RETRY_MS = [4000, 12000, 30000];
   async function pump() {
     while (running.size < AT_ONCE) {
-      const job = queue.find(j => j.state === 'queued');
+      const job = queue.find(j => j.state === 'queued' && !(j.waitUntil > Date.now()));   // in order; one waiting to try again lets the next go
       if (!job) return;
       job.state = 'downloading';
       running.add(job);

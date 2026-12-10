@@ -97,12 +97,15 @@ final class SiteFetch {
   /** Slow or patchy connections: wait longer and try again before giving up. The caller closes the result. */
   static Resp fetch(String u, String accept) throws KError, IOException {
     if (!allowedUrl(u)) throw new KError(403, "That site is not one of Koru's sources.");
-    for (int attempt = 0; attempt < 3; attempt++) {
+    for (int attempt = 0; attempt < 4; attempt++) {
       try {
         Resp r = open(u, accept);
-        if (busy(r.status) && attempt < 2) {
+        // busy, or "too many requests" (many chapters at once): wait as long as the site asks (up to 20 s), then again
+        if ((busy(r.status) || r.status == 429) && attempt < 3) {
+          long wait = (r.status == 429 ? 3000L : 1500L) * (attempt + 1);
+          try { long ra = Long.parseLong(String.valueOf(r.conn.getHeaderField("Retry-After")).trim()); if (ra > 0) wait = Math.min(20, ra) * 1000L; } catch (NumberFormatException ignored) {}
           r.close();
-          Js.sleep(1500L * (attempt + 1));
+          Js.sleep(wait);
           continue;
         }
         return r;
@@ -110,7 +113,7 @@ final class SiteFetch {
         throw e;
       } catch (IOException | RuntimeException e) {
         if (Thread.currentThread().isInterrupted()) throw new IOException("Interrupted");
-        if (attempt < 2) Js.sleep(1200L * (attempt + 1));
+        if (attempt < 3) Js.sleep(1200L * (attempt + 1));
       }
     }
     throw unreachable(u);

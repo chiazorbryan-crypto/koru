@@ -219,14 +219,23 @@
   K.downloadChapters = async function (series, chapters, opts = {}) {
     let queued = 0;
     const todo = chapters.filter(c => !c.locked && !K.dl.index.has(`${series.provider}:${series.slug}:${c.slug}`));
-    // up to 3 page lists at a time (gentle on the site), so the downloader never sits waiting for the next chapter
+    // up to 2 page lists at a time (gentle on the site), so the downloader never sits waiting for the next chapter.
+    // A site that turns a list away (busy, or too many requests while a whole range is asked for) is asked again a few
+    // times, a little later each time; the chapters are still queued in order.
     let busy = 0; const wait = [];
+    const pagesOf = async c => {
+      for (let t = 0; ; t++) {
+        try { return await P(series.provider).pages(series.slug, c.slug); }
+        catch (e) { if (e.locked || e.status === 404 || t >= 3) throw e; await new Promise(r => setTimeout(r, [2500, 7000, 15000][t])); }
+      }
+    };
     const lists = todo.map(async c => {
-      while (busy >= 3) await new Promise(r => wait.push(r));
+      while (busy >= 2) await new Promise(r => wait.push(r));
       busy++;
-      try { return await P(series.provider).pages(series.slug, c.slug); } finally { busy--; wait.shift()?.(); }
+      try { return await pagesOf(c); } finally { busy--; wait.shift()?.(); }
     });
     lists.forEach(p => p.catch(() => {}));
+    const failed = [];
     for (const [i, c] of todo.entries()) {
       try {
         const pages = await lists[i];
@@ -234,9 +243,11 @@
           chapterSlug: c.slug, chapterName: c.name, number: c.number, pages: pages.map(p => p.url), auto: !!opts.auto });
         queued++;
         pollQueue();
-      } catch (e) { if (!opts.auto) K.toast(`${c.name}: ${e.message}`, 'error'); }
+      } catch (e) { failed.push({ c, e }); }
     }
     if (queued && !opts.auto) K.toast(queued === 1 ? 'Download started' : `${queued} chapters queued`, 'ok');
+    if (failed.length && !opts.auto) K.toast(failed.length === 1 ? `${failed[0].c.name}: ${failed[0].e.message}`
+      : `${failed.length} chapters couldn't be fetched (${failed.slice(0, 3).map(f => f.c.name).join(', ')}${failed.length > 3 ? '…' : ''}). The site may be busy: try them again in a minute.`, 'error');
     return queued;
   };
   // Chapters Koru saved by itself are removed once you've read them (if that's on); yours always stay.
@@ -924,7 +935,7 @@
     }
     function updateRow(R, j) {
       R.job = j;
-      R.info.textContent = j.state === 'queued' ? 'Waiting' : j.state === 'paused' ? `Paused · ${j.done} / ${j.total} pages` : j.state === 'failed' ? (j.error || 'Failed') : j.state === 'done' ? 'Saved' : `${j.done} / ${j.total} pages`;
+      R.info.textContent = j.state === 'queued' ? (j.retry ? `Trying again in a moment · ${j.done} / ${j.total} pages` : 'Waiting') : j.state === 'paused' ? `Paused · ${j.done} / ${j.total} pages` : j.state === 'failed' ? (j.error || 'Failed') : j.state === 'done' ? 'Saved' : `${j.done} / ${j.total} pages`;
       if (R.st === j.state) return;
       R.st = j.state;
       R.el.dataset.state = j.state;
